@@ -52,7 +52,7 @@ the CoCo brand, and a Windows-only CI build. The primary test platform is Window
 | `common/` | Code shared by client and service (logger, crypto utils). |
 | `recipes/`, `conanfile.py`, `cmake/` | Conan 2 recipes for native dependencies (OpenVPN, OpenSSL, libssh, awg-*, xray bindings, tun2socks, wintun, ...), CMake platform settings, packaging (CPack, signing). |
 | `deploy/` | `build.sh` / `build.bat` (the only supported build entry points), installer scripts (Qt IFW, WiX), OS service files. |
-| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on push to `main`), `deploy.yml` / `tag-*.yml` (inherited from upstream, multi-platform, currently failing on branches; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
+| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on pull requests and pushes to `main`), `deploy.yml` / `tag-*.yml` (inherited from upstream, multi-platform, started by hand only; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
 | `docs/` | This documentation set (`docs/ai/`, `docs/integration/`, `ROADMAP.md`) and upstream PlantUML workflows. |
 
 ## 3. Runtime model
