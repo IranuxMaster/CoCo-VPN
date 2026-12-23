@@ -1,9 +1,9 @@
 name: 'Deploy workflow'
 
 on:
-  push:
-    branches-ignore:
-      - main
+  # By hand only: on every branch push it started all platforms, its iOS and macOS jobs failed, and its Android jobs
+  # waited 24 hours for an `android-runner` that no machine provides.
+  workflow_dispatch:
 
 env:
   QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/ # https://download.qt.io/static/mirrorlist/
