@@ -87,3 +87,24 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+      # Installs the installer just built, opens the app, takes a screenshot and uninstalls (deploy/smoke/windows-smoke.ps1).
+      # After the upload, so a smoke failure never costs the installer.
+      - name: Smoke test (install, open, uninstall)
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          try {
+            & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
+          } finally {
+            Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload smoke test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-smoke
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: warn
+          retention-days: 7
