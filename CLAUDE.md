@@ -20,7 +20,15 @@ workflow trigger, cache or deploy step.
 
 ### Status for this repository
 
-`IranuxMaster/CoCo-VPN` is **public**, so by the rule above its workflows stay on GitHub-hosted runners
-(`ubuntu-*`, `windows-latest`, `macos-*`) and must not be moved to `[self-hosted, ...]` fleet labels while it
-stays public. Note that `.github/workflows/deploy.yml` (inherited from upstream) still has Android jobs on
-`runs-on: android-runner`, a self-hosted label that is not a fleet label; those jobs only run if a runner with that label is registered.
+Rule from the owner (2026-12-23): do not run GitHub Actions or runners directly on GitHub. All CI work (actions,
+runners and anything related) goes through the CI Fleet project. This replaces the earlier note here that this
+repository's workflows simply stay on GitHub-hosted runners.
+
+- `IranuxMaster/CoCo-VPN` is **public**, and the fleet does not run public repositories on home runners. How the
+  rule applies here is the fleet's decision, asked in the fleet request `IranuxMaster/ci-fleet#100`. Read its answer first.
+- Until it is answered, do not edit workflows or any `runs-on`, do not register runners, and do not start or
+  re-run a workflow. Need a build? Ask in that request.
+- Check the triggers before you push: `.github/workflows/deploy.yml` starts a full multi-platform run on every push
+  to any branch except `main`, and `windows-build.yml` starts on every push to `main`. Put `[skip ci]` in the
+  message of the last commit of a push so that it starts no run.
+- `deploy.yml` (inherited from upstream) sends its Android jobs to `android-runner`, which is not a fleet label.
