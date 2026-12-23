@@ -43,9 +43,9 @@ and is the first candidate for a test once it moves out of the UI controller (KN
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `windows-build.yml` | push to `main`, manual | Builds the Windows IFW installer and uploads it as an artifact (1 day). Tests are off (`AMNEZIA_BUILD_TESTS: OFF`). |
+| `windows-build.yml` | pull requests and pushes to `main` (docs-only changes skipped), manual | Builds the Windows IFW installer and uploads it as an artifact (1 day). Tests are off (`AMNEZIA_BUILD_TESTS: OFF`). |
 | `android-build.yml` | push to `main` and pull requests touching Android, UI or core code; manual | Builds a signed arm64-v8a APK (7 days). Signs with `ANDROID_RELEASE_KEYSTORE_BASE64` / `_KEY_ALIAS` / `_KEY_PASS` when set, otherwise with a throwaway key made in the run. |
-| `deploy.yml` | push to any branch except `main` / `graphify`, unless only docs or AI tooling changed | Upstream's full multi-platform build and test matrix. Fails on CoCo branches today (missing secrets and self-hosted runners such as `android-runner`); see KNOWN_ISSUES KI-06. |
+| `deploy.yml` | manual | Upstream's full multi-platform build and test matrix. Fails in this repository today (missing secrets and self-hosted runners such as `android-runner`); see KNOWN_ISSUES KI-06. |
 | `tag-deploy.yml`, `tag-upload.yml` | tags / manual | Upstream release jobs, not adapted to CoCo. |
 | `ai-docs.yml` | pull requests touching `client/` or the code map | `tools/codemap/build_codemap.py --check` |
 | `graphify.yml` | push to `main` touching source | Rebuilds the Graphify graph and publishes it to the `graphify` branch |
