@@ -1,0 +1,125 @@
+# Installs the built Windows installer the way a user would (unattended), starts the app, takes a screenshot,
+# then uninstalls. It replaces the manual "does the installer install and does the app open" check.
+# It proves nothing about a VPN connection: no server is configured.
+# Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string]$InstallerPath,
+    [Parameter(Mandatory)] [string]$OutputDirectory,
+    [string]$InstallRoot = 'C:\CoCoVPN-smoke',
+    [int]$AliveSeconds = 30
+)
+
+$ErrorActionPreference = 'Stop'
+$InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+$report = Join-Path $OutputDirectory 'smoke.txt'
+Set-Content -LiteralPath $report -Value "Windows smoke test of $([IO.Path]::GetFileName($InstallerPath)), $(Get-Date -Format s)" -Encoding utf8
+$failures = New-Object System.Collections.Generic.List[string]
+
+function Note([string]$line) { Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8 }
+function Check([bool]$passed, [string]$what) {
+    if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) }
+}
+
+function Save-Screenshot([string]$name) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+        $path = Join-Path $OutputDirectory $name
+        $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        $graphics.Dispose(); $bitmap.Dispose()
+        Note "  screenshot $name ($($bounds.Width)x$($bounds.Height))"
+        return $true
+    } catch {
+        Note "  screenshot $name failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) {
+    $out = Join-Path $OutputDirectory "$name.out.log"
+    $err = Join-Path $OutputDirectory "$name.err.log"
+    $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+    if (-not $process.WaitForExit($seconds * 1000)) {
+        $process.Kill()
+        Note "  $name did not finish in $seconds s"
+        return -1
+    }
+    Note "  $name exit code $($process.ExitCode)"
+    return $process.ExitCode
+}
+
+# 1. Install
+$exit = Run 'install' $InstallerPath @('install', '--root', $InstallRoot, '--accept-licenses', '--default-answer', '--confirm-command') 900
+Check ($exit -eq 0) 'installer finished with exit code 0'
+
+$serviceExe = Get-ChildItem -LiteralPath $InstallRoot -Filter '*-service.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+Check ($null -ne $serviceExe) 'the service executable is installed'
+if ($null -eq $serviceExe) {
+    Get-ChildItem -LiteralPath $InstallRoot -ErrorAction SilentlyContinue | ForEach-Object { Note "  found: $($_.Name)" }
+    throw "Smoke test stopped: nothing usable was installed to $InstallRoot."
+}
+$serviceName = $serviceExe.BaseName
+$appName = $serviceName -replace '-service$', ''
+$appExe = Join-Path $InstallRoot "$appName.exe"
+Note "  app: $appName, service: $serviceName"
+Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
+Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
+$dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
+Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
+Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object { Note "  exe: $($_.Name) $($_.Length) bytes" }
+
+# 2. Service
+$service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+Check ($null -ne $service) "the Windows service $serviceName is registered"
+if ($null -ne $service -and $service.Status -ne 'Running') {
+    Note "  service status after install: $($service.Status); starting it"
+    try { Start-Service -Name $serviceName; $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Note "  start failed: $($_.Exception.Message)" }
+    $service.Refresh()
+}
+Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName is running"
+
+# 3. App
+$app = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($null -eq $app) {
+    Note '  the installer did not start the app; starting it'
+    $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
+} else {
+    Note '  the installer started the app'
+}
+$deadline = (Get-Date).AddSeconds($AliveSeconds)
+$window = [IntPtr]::Zero
+while ((Get-Date) -lt $deadline -and -not $app.HasExited) {
+    Start-Sleep -Seconds 2
+    $app.Refresh()
+    if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $window = $app.MainWindowHandle }
+}
+Check (-not $app.HasExited) "$appName.exe is still running after $AliveSeconds s"
+if ($app.HasExited) { Note "  app exit code $($app.ExitCode)" }
+Check ($window -ne [IntPtr]::Zero) "$appName.exe opened a window"
+if (-not $app.HasExited) { $app.Refresh(); Note "  window title: '$($app.MainWindowTitle)', working set $([int]($app.WorkingSet64 / 1MB)) MB" }
+Check (Save-Screenshot 'app-running.png') 'screenshot of the running app saved'
+
+# Windows' own record of a crash, if any
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match [regex]::Escape($appName) } |
+    ForEach-Object { Note "  crash event: $(($_.Message -split "`n")[0..2] -join ' | ')" ; $failures.Add('Windows recorded an application crash') }
+
+# 4. Uninstall
+Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+$exit = Run 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
+Check ($exit -eq 0) 'uninstaller finished with exit code 0'
+Start-Sleep -Seconds 5
+Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) "the Windows service $serviceName is removed"
+Check (-not (Test-Path -LiteralPath $appExe)) "$appName.exe is removed"
+
+if ($failures.Count -gt 0) {
+    Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
+    exit 1
+}
+Note 'RESULT: PASSED'
