@@ -3,6 +3,9 @@ import com.android.build.api.dsl.SettingsExtension
 pluginManagement {
     repositories {
         google()
+        // Google's mirror of Maven Central: Central rate-limits shared CI addresses (HTTP 429), and
+        // Gradle fails on a 429 instead of trying the next repository, so the mirror comes first.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
         gradlePluginPortal()
     }
@@ -15,6 +18,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") // see pluginManagement
         mavenCentral()
     }
 }
