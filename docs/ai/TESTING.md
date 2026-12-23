@@ -43,7 +43,7 @@ and is the first candidate for a test once it moves out of the UI controller (KN
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `windows-build.yml` | pull requests and pushes to `main` (docs-only changes skipped), manual | Builds the Windows IFW installer and uploads it as an artifact (1 day), then installs it on the runner, checks the service and that the app opens a window, takes a screenshot and uninstalls (`deploy/smoke/windows-smoke.ps1`; evidence in the `windows-smoke` artifact, 7 days). No VPN connection is made. Qt tests are off (`AMNEZIA_BUILD_TESTS: OFF`). |
+| `windows-build.yml` | pull requests and pushes to `main` (docs-only changes skipped), manual | Builds the Windows IFW installer and uploads it as an artifact (1 day), then installs it from the command line on the runner, starts the service and the app itself (the installer's Finish button, which starts them for a user, is not exercised), checks the app's window, takes a screenshot and uninstalls (`deploy/smoke/windows-smoke.ps1`; evidence in the `windows-smoke` artifact, 7 days). No VPN connection is made. Qt tests are off (`AMNEZIA_BUILD_TESTS: OFF`). |
 | `android-build.yml` | push to `main` and pull requests touching Android, UI or core code; manual | Builds a signed arm64-v8a APK (7 days). Signs with `ANDROID_RELEASE_KEYSTORE_BASE64` / `_KEY_ALIAS` / `_KEY_PASS` when set, otherwise with a throwaway key made in the run. |
 | `deploy.yml` | manual | Upstream's full multi-platform build and test matrix. Fails in this repository today (missing secrets and self-hosted runners such as `android-runner`); see KNOWN_ISSUES KI-06. |
 | `tag-deploy.yml`, `tag-upload.yml` | tags / manual | Upstream release jobs, not adapted to CoCo. |

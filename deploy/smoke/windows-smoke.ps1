@@ -1,5 +1,7 @@
-# Installs the built Windows installer the way a user would (unattended), starts the app, takes a screenshot,
-# then uninstalls. It replaces the manual "does the installer install and does the app open" check.
+# Installs the built Windows installer from the command line, starts the service and the app, takes a screenshot,
+# then uninstalls. Not the user's click path: the installer starts the service and the app from its Finish button
+# (componentscript.js), which a command-line install does not press, so this script starts them itself. The wizard
+# pages and that automatic start still need a hands-on check.
 # It proves nothing about a VPN connection: no server is configured.
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
@@ -77,16 +79,16 @@ Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object {
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 Check ($null -ne $service) "the Windows service $serviceName is registered"
 if ($null -ne $service -and $service.Status -ne 'Running') {
-    Note "  service status after install: $($service.Status); starting it"
+    Note "  NOT TESTED the installer's own service start: status after install is $($service.Status); this script starts it"
     try { Start-Service -Name $serviceName; $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Note "  start failed: $($_.Exception.Message)" }
     $service.Refresh()
 }
-Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName is running"
+Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName can run"
 
 # 3. App
 $app = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $app) {
-    Note '  the installer did not start the app; starting it'
+    Note "  NOT TESTED the installer's own app start; this script starts it"
     $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
 } else {
     Note '  the installer started the app'
@@ -101,7 +103,11 @@ while ((Get-Date) -lt $deadline -and -not $app.HasExited) {
 Check (-not $app.HasExited) "$appName.exe is still running after $AliveSeconds s"
 if ($app.HasExited) { Note "  app exit code $($app.ExitCode)" }
 Check ($window -ne [IntPtr]::Zero) "$appName.exe opened a window"
-if (-not $app.HasExited) { $app.Refresh(); Note "  window title: '$($app.MainWindowTitle)', working set $([int]($app.WorkingSet64 / 1MB)) MB" }
+$app.Refresh()
+$title = if ($app.HasExited) { '' } else { $app.MainWindowTitle }
+Check ($title -like '*CoCo VPN*') "the window is the app's own (title '$title')"
+Check (-not $app.HasExited -and $app.Responding) "$appName.exe is responding"
+if (-not $app.HasExited) { Note "  window title: '$($app.MainWindowTitle)', working set $([int]($app.WorkingSet64 / 1MB)) MB" }
 Check (Save-Screenshot 'app-running.png') 'screenshot of the running app saved'
 
 # Windows' own record of a crash, if any
@@ -117,6 +123,8 @@ Check ($exit -eq 0) 'uninstaller finished with exit code 0'
 Start-Sleep -Seconds 5
 Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) "the Windows service $serviceName is removed"
 Check (-not (Test-Path -LiteralPath $appExe)) "$appName.exe is removed"
+$left = @(Get-Process -Name $appName, $serviceName -ErrorAction SilentlyContinue)
+Check ($left.Count -eq 0) "no app or service process is left running$(if ($left) { ": $($left.Name -join ', ')" })"
 
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"

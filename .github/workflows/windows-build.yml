@@ -94,8 +94,11 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
-          Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" | Add-Content $env:GITHUB_STEP_SUMMARY
+          try {
+            & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
+          } finally {
+            Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
 
       - name: Upload smoke test evidence
         if: always()
