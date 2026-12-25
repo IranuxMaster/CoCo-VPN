@@ -411,9 +411,11 @@ void CoreSignalHandlers::initAndroidConnectionHandler()
     });
     connect(AndroidController::instance(), &AndroidController::importConfigFromOutside, this, [this](QString data) {
         emit m_coreController->m_pageController->goToPageHome();
-        m_coreController->m_importController->extractConfigFromData(data);
+        const bool isExtracted = m_coreController->m_importController->extractConfigFromData(data);
         data.clear();
-        emit m_coreController->m_pageController->goToPageViewConfig();
+        if (isExtracted) { // CoCo: otherwise the reason is shown, and the page would be empty
+            emit m_coreController->m_pageController->goToPageViewConfig();
+        }
     });
 #endif
 }

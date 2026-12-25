@@ -194,7 +194,7 @@ private slots:
         QVERIFY(!importer()->isQrDecodingActive());
 
         importer()->startDecodingQr();
-        result = importer()->parseQrCodeChunk(vpnKey(subscription()));
+        result = importer()->parseQrCodeChunk(QString::fromUtf8(base64(compressed)));
         QVERIFY(!result.success);
         verifyRefused(result.importResult);
         QVERIFY(!importer()->isQrDecodingActive());
