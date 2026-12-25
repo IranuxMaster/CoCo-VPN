@@ -9,6 +9,7 @@
 #include "core/utils/commonStructs.h"
 #include "core/protocols/vpnProtocol.h"
 #include "core/controllers/serversController.h"
+#include "ui/utils/pressGuard.h"
 
 class ConnectionUiController : public QObject
 {
@@ -63,6 +64,7 @@ private:
 
     ConnectionController* m_connectionController;
     ServersController* m_serversController;
+    PressGuard m_pressGuard;
 
     bool m_isConnected = false;
     bool m_isConnectionInProgress = false;
