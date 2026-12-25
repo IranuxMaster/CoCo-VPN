@@ -506,6 +506,14 @@ open class AmneziaVpnService : VpnService() {
             return
         }
 
+        // CoCo: the app never sends an Amnezia subscription (amneziaApiPolicy.h), but the tile, the notification and
+        // always-on start the last configuration, which an earlier version may have saved.
+        if (config.optInt("config_version") != 0) {
+            onError("Amnezia subscriptions are not supported")
+            protocolState.value = DISCONNECTED
+            return
+        }
+
         try {
             vpnProto = VpnProto.get(config.getString("protocol"))
         } catch (e: Exception) {

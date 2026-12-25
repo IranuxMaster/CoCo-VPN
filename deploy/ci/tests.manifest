@@ -12,6 +12,7 @@ DnsttProtocolTest 7
 XraySerializationTest 8
 LogMaskTest 15
 OldLogTest 3
+AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
 ReconnectTest 28
 OpenSSLLibraryTest 5
