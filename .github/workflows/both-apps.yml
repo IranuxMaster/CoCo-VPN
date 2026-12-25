@@ -1,0 +1,39 @@
+# Temporary, never merged: both VPN apps on one machine. It uses an installer that a pull request of this repository has
+# already built.
+name: Two apps measuring run
+
+on:
+  pull_request:
+    paths:
+      - 'docs/measure/**'
+      - '.github/workflows/both-apps.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: both-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INSTALLER_ARTIFACT: '17874948483'
+
+jobs:
+  Measure:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$INSTALLER_ARTIFACT/zip" > installer/setup.exe
+          ls -l installer; head -c 2 installer/setup.exe
+      - name: Measure
+        shell: pwsh
+        run: |
+          & .\docs\measure\both-apps-guard.ps1 -InstallerPath "$PWD\installer\setup.exe" -OutputDirectory "$env:RUNNER_TEMP\measure"
