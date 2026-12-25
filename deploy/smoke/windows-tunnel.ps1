@@ -200,6 +200,7 @@ function Get-LibraryRoutines {
     return [pscustomobject]@{
         Started = [regex]::Matches($text, 'Routine: receive incoming [^\0]{1,40} - started').Count
         Ended = [regex]::Matches($text, 'Routine: receive incoming [^\0]{1,40} - stopped').Count
+        Closed = [regex]::Matches($text, 'forcibly closed').Count
     }
 }
 
@@ -231,7 +232,7 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
         $isBack = (Get-TunnelPage $config.peerIp 180) -eq $config.token
         Note "  measured: page after the restart: $isBack, after $([int]((Get-Date) - $since).TotalSeconds) s"
         $after = Get-LibraryRoutines
-        Note "  measured: library routines before $($before.Started)/$($before.Ended), after $($after.Started)/$($after.Ended)"
+        Note "  measured: library routines before $($before.Started)/$($before.Ended)/$($before.Closed), after $($after.Started)/$($after.Ended)/$($after.Closed)"
         $null = Wait-Service $service @('disconnected', 'activationFailed') 2
 
         Send-Service $service @{ type = 'deactivate' }
