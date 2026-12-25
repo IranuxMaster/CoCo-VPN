@@ -44,6 +44,10 @@ class IpcInterface
     SLOT( bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) );
     SLOT( bool stopNetworkCheck() );
 
+    // CoCo, for an app that shares the PC with AmneziaVPN
+    SLOT( bool isAmneziaVpnConnected() );
+    SLOT( int appSplitTunnelState() ); // Daemon::AppSplitTunnelState
+
     SIGNAL( connectionLose() );
     SIGNAL( wakeup() );
     SIGNAL( networkChanged() );
