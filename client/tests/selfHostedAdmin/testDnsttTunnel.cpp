@@ -301,8 +301,9 @@ private slots:
         const auto server = m_coreController->m_serversRepository->selfHostedAdminConfig(m_serverId);
         QVERIFY(server.has_value());
         QVERIFY(!server->containers.contains(DockerContainer::Dnstt));
+        // The header line shows that docker answered.
         const QString name = ContainerUtils::containerToString(DockerContainer::Dnstt);
-        QCOMPARE(runDocker({ "ps", "-a", "--filter", "name=" + name, "--format", "{{.Names}}" }), QString());
+        QCOMPARE(runDocker({ "ps", "-a", "--filter", "name=" + name, "--format", "table {{.Names}}" }), QString("NAMES"));
     }
 
     void installsContainer()
