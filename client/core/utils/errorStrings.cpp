@@ -80,7 +80,7 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::TunnelActivationFailedTrafficBlocked): errorMessage = QObject::tr("The VPN connection was lost or failed. KillSwitch is blocking the internet until you connect again or disconnect. To use another server, disconnect first"); break;
     case (ErrorCode::TunnelNoAnswer): errorMessage = QObject::tr("The server did not answer. It may be blocked on this network. Try another connection method or another server"); break;
     case (ErrorCode::TunnelNoAnswerTrafficBlocked): errorMessage = QObject::tr("The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server"); break;
-    case (ErrorCode::TunnelLostNoAnswer): errorMessage = QObject::tr("The VPN connection was lost and the server did not answer. Your internet now works without the VPN"); break;
+    case (ErrorCode::TunnelLostNoAnswer): errorMessage = QObject::tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server"); break;
 
     case (ErrorCode::ImportInvalidConfigError): errorMessage = QObject::tr("The config does not contain any containers and credentials for connecting to the server"); break;
     case (ErrorCode::ImportBackupFileUseRestoreInstead): errorMessage = QObject::tr("Backup files cannot be imported here. Use 'Restore from backup' instead."); break;

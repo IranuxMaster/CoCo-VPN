@@ -100,7 +100,7 @@ void NotificationHandler::onConnectionError(amnezia::ErrorCode error)
     // This says more than "VPN Disconnected", which would replace it.
     m_connected = false;
     notifyInternal(ConnectionLost, tr("CoCo VPN"),
-                   tr("The VPN connection was lost and the server did not answer. Your internet now works without the VPN."), 10000);
+                   tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server."), 10000);
 }
 
 void NotificationHandler::onTranslationsUpdated()

@@ -444,8 +444,8 @@ Already installed containers were found on the server. All installed containers 
     </message>
     <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
-        <source>The VPN connection was lost and the server did not answer. Your internet now works without the VPN.</source>
-        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. اینترنت شما الان بدون ⁦VPN⁩ کار می‌کند.</translation>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server.</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.</translation>
     </message>
     <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
@@ -6442,8 +6442,8 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
-        <source>The VPN connection was lost and the server did not answer. Your internet now works without the VPN</source>
-        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. اینترنت شما الان بدون ⁦VPN⁩ کار می‌کند</translation>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>

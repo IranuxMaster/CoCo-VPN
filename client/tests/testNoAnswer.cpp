@@ -89,7 +89,7 @@ private slots:
         notifications.setConnectionState(Vpn::ConnectionState::Disconnected);
 
         QCOMPARE(notifications.messages,
-                 QStringList { "The VPN connection was lost and the server did not answer. Your internet now works without the VPN." });
+                 QStringList { "The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server." });
     }
 
     void aFailedFirstConnectionIsNotNotified()
