@@ -183,10 +183,10 @@ Push-Location "$PSScriptRoot\tunnel-peer"; & go build -mod=readonly -o "$env:RUN
    inbounds = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
    outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$xrayDir\server.json"
 $rule = New-NetFirewallRule -DisplayName 'CoCo VPN test server' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
-$rule2 = New-NetFirewallRule -DisplayName 'CoCo VPN test peer' -Direction Inbound -Protocol UDP -LocalPort 51883 -Action Allow
+$rule2 = New-NetFirewallRule -DisplayName 'CoCo VPN test peer' -Direction Inbound -Protocol UDP -LocalPort 31883 -Action Allow
 $target = Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -NoNewWindow
 $xray = Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err"
-$awg = (Start-Peer "$env:RUNNER_TEMP\tunnel-peer.exe" 51883 $true)
+$awg = (Start-Peer "$env:RUNNER_TEMP\tunnel-peer.exe" 31883 $true)
 Start-Sleep -Seconds 2
 Note "  servers run: xray $(-not $xray.HasExited), target $(-not $target.HasExited)"
 
@@ -195,7 +195,7 @@ $c = $awg.Config
 # Nothing listens on this port, so the app stays at 'Connecting...'.
 $conf = (@('[Interface]', "PrivateKey = $($c.clientPrivateKey)", "Address = $($c.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280') +
     @($c.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }) +
-    @('[Peer]', "PublicKey = $($c.peerPublicKey)", "PresharedKey = $($c.presharedKey)", "AllowedIPs = $($c.peerIp)/32", "Endpoint = ${localIp}:51899", 'PersistentKeepalive = 25')) -join "`n"
+    @('[Peer]', "PublicKey = $($c.peerPublicKey)", "PresharedKey = $($c.presharedKey)", "AllowedIPs = $($c.peerIp)/32", "Endpoint = ${localIp}:31899", 'PersistentKeepalive = 25')) -join "`n"
 
 try {
     # The first start creates the settings, the second one reads them. Without the date the app switches its log off again.
