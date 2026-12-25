@@ -92,6 +92,9 @@ void CoreSignalHandlers::initErrorMessagesHandler()
 {
     connect(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred, this, [this](ErrorCode errorCode) {
         emit m_coreController->m_pageController->showErrorMessage(errorCode);
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+        m_coreController->m_notificationHandler->onConnectionError(errorCode);
+#endif
         m_coreController->m_connectionController->setConnectionState(Vpn::ConnectionState::Disconnected);
     });
     connect(m_coreController->m_connectionUiController, &ConnectionUiController::keptBesideAmneziaVpn, m_coreController->m_pageController,
@@ -417,9 +420,11 @@ void CoreSignalHandlers::initAndroidConnectionHandler()
     });
     connect(AndroidController::instance(), &AndroidController::importConfigFromOutside, this, [this](QString data) {
         emit m_coreController->m_pageController->goToPageHome();
-        m_coreController->m_importController->extractConfigFromData(data);
+        const bool isExtracted = m_coreController->m_importController->extractConfigFromData(data);
         data.clear();
-        emit m_coreController->m_pageController->goToPageViewConfig();
+        if (isExtracted) { // CoCo: otherwise the reason is shown, and the page would be empty
+            emit m_coreController->m_pageController->goToPageViewConfig();
+        }
     });
 #endif
 }

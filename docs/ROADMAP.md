@@ -19,7 +19,7 @@ next product step, P2 later. Owner decisions are listed in §4 and block the ite
 | S1 | Windows hands-on test of batch accounts, templates and sharing; fix what it finds | Every CoCo feature is untested in the app | `CHANGELOG.md` |
 | S2 | ~~Move the batch off the GUI thread, with progress and Cancel~~ Done (Android port PR); the runner stays inside `ExportUiController` until S3 | KI-03 (fixed), KI-13 | plan: `docs/plans/S2-batch-off-gui-thread.md` |
 | S3 | Extract account groups, template rendering and batch orchestration from `ExportUiController` into `client/core/`, with Qt tests for rendering and file names | KI-04, first CoCo tests | `ARCHITECTURE.md` §7 |
-| S4 | Decide and apply the Amnezia Premium / Free policy: hide those pages and the gateway calls in CoCo builds (a CMake option such as `COCO_DISABLE_AMNEZIA_API`), until webpack replaces them | KI-01, decision O1 | |
+| S4 | ~~Amnezia Premium / Free policy: hide those pages and the gateway calls in CoCo builds~~ Done: `CLIENT_ENABLE_AMNEZIA_API 0` in `client/cmake/branding/common.cmake`; the upstream code stays in the source | O1 | `ARCHITECTURE.md` §4 |
 | S5 | CoCo update feed: a signed manifest and the update controller reading it | KI-02 | |
 | S6 | CI: `deploy.yml` trimmed to what CoCo ships (or disabled); the test job exists (`linux-tests.yml`) | KI-06 | `docs/ai/TESTING.md` |
 | S7 | Keep account groups in step with the server: mark a method revoked when the client is revoked, and offer "check all accounts" | KI-05 | |
@@ -80,7 +80,7 @@ CoCo's users share accounts with other people, so the account tools are the prod
 
 | ID | Question | Blocks |
 |---|---|---|
-| O1 | Hide Amnezia Premium / Free in CoCo, or keep it as an option? | S4, W6 |
+| O1 | ~~Hide Amnezia Premium / Free in CoCo, or keep it as an option?~~ Decided: off in CoCo builds (S4) | W6 |
 | O2 | Where is the CoCo update manifest hosted (`iranux.site` or webpack.ir), and who signs it? | S5 |
 | O3 | Does CoCo ask for the server's login (sudo) password on webpack servers, or does webpack add a device sudo rule? Proposed: CoCo sets the password at purchase and installs a NOPASSWD sudoers file (`docs/plans/W5-buy-vps-in-app.md`) | W3, W5 |
 | O4 | Which platforms ship after Windows, and in which order? | C1, C2, S6 |
