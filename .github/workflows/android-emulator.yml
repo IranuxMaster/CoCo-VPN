@@ -17,7 +17,6 @@ on:
       - 'recipes/amnezia-libxray/**'
       - 'recipes/awg-android/**'
       - 'recipes/dnstt/**'
-      - 'recipes/libssh/**'
       - 'recipes/openvpn-pt-android/**'
       - 'deploy/ci/android-*'
       - '.github/workflows/android-emulator.yml'

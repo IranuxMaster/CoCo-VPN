@@ -17,22 +17,7 @@ collect() {
     adb shell dumpsys window windows > "$EVIDENCE/windows.txt" 2>&1 || true
     adb exec-out screencap -p > "$EVIDENCE/last-screen.png" 2>/dev/null || true
 }
-
-# On a failure the job log also shows what Android did with the app: starts, ends and crashes of its processes.
-explain() {
-    echo "::group::Android's record of the app"
-    adb logcat -d -b events 2> /dev/null | grep -E 'am_|wm_' | grep "$PACKAGE" | tail -n 40 || true
-    adb logcat -d -b crash 2> /dev/null | tail -n 80 || true
-    adb logcat -d -s ActivityManager:I ActivityTaskManager:I AndroidRuntime:E DEBUG:F libc:F 2> /dev/null | grep "$PACKAGE" | tail -n 40 || true
-    echo "::endgroup::"
-}
-
-finish() {
-    local code=$?
-    collect
-    [ "$code" = 0 ] || explain
-}
-trap finish EXIT
+trap collect EXIT
 
 # The job log is the only evidence some readers can open, so it carries a small copy of the picture.
 preview() {
