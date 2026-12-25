@@ -4,11 +4,10 @@
 #include <QPointer>
 #include <QProcess>
 #include <QScopedPointer>
+#include <QTimer>
 
 #include "core/utils/dnstt/dnsttUtils.h"
 #include "vpnProtocol.h"
-
-class XrayProtocol;
 
 // CoCo DNS tunnel on desktop (docs/plans/D1-dns-tunnel.md). It wraps the XRay client instead of changing it:
 //   1. picks a DNS resolver and routes its address around the tunnel (so dnstt's own queries never enter the TUN),
@@ -26,7 +25,14 @@ public:
     ErrorCode start() override;
     void stop() override;
 
+protected:
+    // Separate from start() for the tests, which have neither dnstt-client nor the service.
+    virtual VpnProtocol *createInnerProtocol(const QJsonObject &configuration);
+    ErrorCode startInnerProtocol(const QJsonObject &configuration);
+    void onDnsttClientExited(int exitCode);
+
 private:
+    void handleClientFailure();
     ErrorCode startDnsttClient(const amnezia::dnstt::Resolver &resolver, int localPort);
     void stopDnsttClient();
     bool addResolverRoute(const QString &ip);
@@ -42,9 +48,12 @@ private:
     QList<amnezia::dnstt::Resolver> m_resolvers;
 
     QScopedPointer<QProcess> m_dnsttProcess;
-    QScopedPointer<XrayProtocol> m_xray;
+    QScopedPointer<VpnProtocol> m_xray;
     QString m_routedResolverIp;
     bool m_stopping = false;
+    bool m_isStartingInner = false;
+    bool m_hasClientFailed = false;
+    QTimer m_clientFailureTimer;
 };
 
 #endif // DNSTTPROTOCOL_H
