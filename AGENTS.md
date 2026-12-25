@@ -23,6 +23,7 @@ Then only what the task needs:
 | Build, test, CI | `docs/ai/TESTING.md` |
 | Connecting to webpack.ir (Iranux-Bash-Runner) services | `docs/integration/WEBPACK.md` |
 | What comes next | `docs/ROADMAP.md` |
+| Taking a fix from upstream (Amnezia): which paths follow it, how a port is tested, last review | `docs/UPSTREAM.md` |
 | How to plan a change before coding (method and plan format, usable by any agent) | `.claude/agents/planner.md`; saved plans in `docs/plans/` |
 | What changed in CoCo (Persian, for the owner) | `CHANGELOG.md` |
 | Product summary for users (Persian) | `README.md` |
@@ -54,7 +55,7 @@ they are large and rarely relevant.
   `client/server_scripts/` with `$VAR` placeholders (`scriptsRegistry`, `SshSession::replaceVars`)
   and validate the value first.
 - **Upstream.** Keep upstream files' structure; put CoCo features in new files where possible
-  (`ARCHITECTURE.md` §6). Do not reformat files you do not change (`.clang-format` exists, but
+  (`ARCHITECTURE.md` §6, policy in `docs/UPSTREAM.md`). Do not reformat files you do not change (`.clang-format` exists, but
   upstream files are not uniformly formatted).
 - **Text and RTL.** Every new string needs its `fa_IR` translation; check layouts right-to-left;
   accept Persian and Arabic digits in numeric input (CoCo already does this for batch counts).
