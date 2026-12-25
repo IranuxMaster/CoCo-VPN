@@ -729,7 +729,7 @@ function Test-AllTunnels {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882', '51886' -Action Allow
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882', '31886' -Action Allow
     try {
         Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
@@ -739,7 +739,7 @@ function Test-AllTunnels {
         Test-App 'app' $peerExe $localIp 51882
         Test-KillSwitch 'kill switch' $peerExe $localIp 51880
         # After the app round, which imports the first server and sets the language.
-        Test-OpenVpn 'OpenVPN' $localIp 51886
+        Test-OpenVpn 'OpenVPN' $localIp 31886
     } finally {
         $rule | Remove-NetFirewallRule
     }
