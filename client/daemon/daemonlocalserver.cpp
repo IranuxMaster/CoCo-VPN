@@ -54,6 +54,12 @@ bool DaemonLocalServer::initialize() {
   m_clientsGoneTimer.setInterval(CLIENTS_GONE_MSEC);
   connect(&m_clientsGoneTimer, &QTimer::timeout, this,
           [] { Daemon::instance()->clientsGone(); });
+  // The tunnel can also end after the app has gone.
+  connect(Daemon::instance(), &Daemon::activationLost, this, [this] {
+    if (m_clients == 0) {
+      m_clientsGoneTimer.start();
+    }
+  });
 
   connect(&m_server, &QLocalServer::newConnection, [&] {
     logger.debug() << "New connection received";
