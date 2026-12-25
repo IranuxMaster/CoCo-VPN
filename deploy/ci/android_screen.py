@@ -1,6 +1,9 @@
-"""Says whether a raw Android screenshot (adb exec-out screencap) shows a page or a blank window.
+"""Reads raw Android screenshots (adb exec-out screencap) for the emulator test.
 
-Exit code 0: a page. 1: blank. 2: not a readable screenshot.
+page FILE    exit code 0 when the picture shows a page, 1 when the window is blank
+button FILE  prints "x y", the middle of the lowest wide light button; exit code 1 when there is none
+
+Exit code 2: not a readable screenshot.
 """
 import struct
 import sys
@@ -9,30 +12,70 @@ from collections import Counter
 RGBA_8888 = 1
 MIN_COLOURS = 24
 MAX_SHARE = 0.995
+BUTTON_COLOUR = (0xD7, 0xD8, 0xDB)  # AmneziaStyle.color.paleGray, the default of BasicButtonType
+MIN_BUTTON_SHARE = 0.015  # of the screen height
 
 
-def is_page(data):
-    if len(data) < 16:
-        raise ValueError("no picture")
-    width, height, pixel_format = struct.unpack_from("<III", data)
-    header = len(data) - width * height * 4  # 12 bytes on old Android versions, 16 on newer ones
-    if pixel_format != RGBA_8888 or header not in (12, 16):
-        raise ValueError(f"unexpected picture: {width}x{height}, format {pixel_format}, {len(data)} bytes")
+class Screen:
+    def __init__(self, data):
+        if len(data) < 16:
+            raise ValueError("no picture")
+        self.width, self.height, pixel_format = struct.unpack_from("<III", data)
+        self.header = len(data) - self.width * self.height * 4  # 12 bytes on old Android versions, 16 on newer ones
+        if pixel_format != RGBA_8888 or self.header not in (12, 16):
+            raise ValueError(f"unexpected picture: {self.width}x{self.height}, format {pixel_format}, {len(data)} bytes")
+        self.data = data
 
-    # Leave out the status bar and the navigation bar, which Android draws itself.
-    colours = Counter()
-    for y in range(height // 10, height - height // 10, 4):
-        start = header + y * width * 4
-        colours.update(struct.iter_unpack("<I", data[start:start + width * 4]))
-    share = colours.most_common(1)[0][1] / sum(colours.values())
-    print(f"{len(colours)} colours, the main one covers {share:.1%}")
-    return len(colours) >= MIN_COLOURS and share <= MAX_SHARE
+    def row(self, y):
+        start = self.header + y * self.width * 4
+        return self.data[start:start + self.width * 4]
+
+    def is_page(self):
+        # Leave out the status bar and the navigation bar, which Android draws itself.
+        colours = Counter()
+        for y in range(self.height // 10, self.height - self.height // 10, 4):
+            colours.update(struct.iter_unpack("<I", self.row(y)))
+        share = colours.most_common(1)[0][1] / sum(colours.values())
+        print(f"{len(colours)} colours, the main one covers {share:.1%}")
+        return len(colours) >= MIN_COLOURS and share <= MAX_SHARE
+
+    def button(self):
+        # The text is in the middle, so a button row is one that has the button's colour near both ends.
+        columns = [self.width * percent // 100 for percent in (12, 16, 20, 80, 84, 88)]
+
+        def in_button(y):
+            row = self.row(y)
+            return all(abs(row[x * 4 + i] - BUTTON_COLOUR[i]) <= 3 for x in columns for i in range(3))
+
+        bottom = None
+        for y in range(self.height - 1, -2, -1):
+            if y >= 0 and in_button(y):
+                if bottom is None:
+                    bottom = y
+            elif bottom is not None:
+                if bottom - y >= self.height * MIN_BUTTON_SHARE:
+                    return self.width // 2, (bottom + y + 1) // 2
+                bottom = None
+        return None
+
+
+def main(command, path):
+    with open(path, "rb") as picture:
+        screen = Screen(picture.read())
+    if command == "page":
+        return 0 if screen.is_page() else 1
+    if command == "button":
+        place = screen.button()
+        if place is None:
+            return 1
+        print(*place)
+        return 0
+    raise ValueError(f"unknown command {command}")
 
 
 if __name__ == "__main__":
     try:
-        with open(sys.argv[1], "rb") as picture:
-            sys.exit(0 if is_page(picture.read()) else 1)
-    except (OSError, ValueError) as error:
+        sys.exit(main(*sys.argv[1:3]))
+    except (OSError, TypeError, ValueError) as error:
         print(error, file=sys.stderr)
         sys.exit(2)
