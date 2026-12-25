@@ -22,6 +22,18 @@ execute_process(
     COMMAND ${CONAN_COMMAND} export "${CMAKE_SOURCE_DIR}/recipes/go" --version 1.23.12
 )
 
-execute_process(
-    COMMAND ${CONAN_COMMAND} remote add amnezia "https://artifactory.amnezia.org/artifactory/api/conan/client-prebuilts" --force
-)
+# CoCo: COCO_CONAN_NO_PREBUILTS=1 leaves out Amnezia's package server, so every recipe builds from source
+if("$ENV{COCO_CONAN_NO_PREBUILTS}")
+    message(STATUS "Amnezia's Conan remote is off: recipes build from source")
+    execute_process(
+        COMMAND ${CONAN_COMMAND} remote remove amnezia
+        OUTPUT_QUIET ERROR_QUIET
+    )
+    # OpenVPN 2.7.0 turns warnings into errors, and MSVC 19.52 has new warnings about it. cl.exe reads _CL_ after its
+    # own arguments. Not done in the recipe: that would also replace the prebuilt OpenVPN in ordinary builds.
+    set(ENV{_CL_} "$ENV{_CL_} /WX-")
+else()
+    execute_process(
+        COMMAND ${CONAN_COMMAND} remote add amnezia "https://artifactory.amnezia.org/artifactory/api/conan/client-prebuilts" --force
+    )
+endif()
