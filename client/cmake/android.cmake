@@ -49,8 +49,12 @@ set(SOURCES ${SOURCES}
 
 
 find_package(awg-android REQUIRED)
-set(LIBS ${LIBS} amnezia::awg-android)
-set_property(TARGET ${PROJECT} APPEND PROPERTY QT_ANDROID_EXTRA_LIBS ${AMNEZIA_ANDROID_LIBWG_PATH} ${AMNEZIA_ANDROID_LIBWG_QUICK_PATH})
+# The VPN libraries are packaged, not linked: Qt loads every linked library and every QT_ANDROID_EXTRA_LIBS entry into
+# the app's UI process, and these carry Go runtimes that only the VPN service processes need. The Kotlin code loads
+# them by name where they are used (Wireguard.kt, OpenVpn.kt, AmneziaActivity.kt). The jniLibs folders are git-ignored.
+get_filename_component(_awg_package_dir ${AMNEZIA_ANDROID_LIBWG_PATH}/../.. ABSOLUTE)
+file(COPY ${_awg_package_dir}/lib/libwg-go.so ${AMNEZIA_ANDROID_LIBWG_PATH} ${AMNEZIA_ANDROID_LIBWG_QUICK_PATH}
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/wireguard/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 find_package(amnezia-libxray REQUIRED)
 file(COPY ${AMNEZIA_LIBXRAY_PATH} DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/xray/libXray)
@@ -62,8 +66,10 @@ find_package(dnstt REQUIRED)
 file(COPY ${DNSTT_CLIENT_PATH} DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/xray/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 find_package(openvpn-pt-android REQUIRED)
-set(LIBS ${LIBS} amnezia::openvpn-pt-android)
-set_property(TARGET ${PROJECT} APPEND PROPERTY QT_ANDROID_EXTRA_LIBS ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH})
+get_filename_component(_ovpn_lib_dir ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH} DIRECTORY)
+file(COPY ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH}
+    ${_ovpn_lib_dir}/libovpn3.so ${_ovpn_lib_dir}/libovpnutil.so ${_ovpn_lib_dir}/librsapss.so
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/openvpn/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 set(APP_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
 
