@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts the CoCo VPN test APK on the running emulator, opens its second page and reads the Persian text there,
-# then opens an OpenVPN file, which the Android app must refuse, and an AmneziaWG file, with which it must connect.
+# then opens an OpenVPN file, which the Android app must refuse, and an AmneziaWG and an XRay file, with which it must connect.
 # Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots,
-# $FIXTURE the directory android-awg-server.sh filled.
+# $FIXTURE the directory android-awg-server.sh and android-xray-server.sh filled.
 set -euo pipefail
 
 : "${APK:?Set APK to the x86_64 test APK}"
 : "${EVIDENCE:?Set EVIDENCE to a directory for logs and screenshots}"
-: "${FIXTURE:?Set FIXTURE to the directory of android-awg-server.sh}"
+: "${FIXTURE:?Set FIXTURE to the directory of the android-*-server.sh scripts}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 PACKAGE=site.iranux.cocovpn
 ACTIVITY=$PACKAGE/org.amnezia.vpn.AmneziaActivity
@@ -21,19 +21,28 @@ collect() {
     adb exec-out screencap -p > "$EVIDENCE/last-screen.png" 2>/dev/null || true
 }
 
-# The keys of $FIXTURE/client.conf in every form a log could hold: as in the file, as JSON writes them, and in hex.
+# Every secret of this run: from the connection files, and the ones the app made for itself ($FIXTURE/made-by-app).
+secrets() {
+    sed -nE 's/^(PrivateKey|PresharedKey|HeaderProtectionKey) *= *//p' "$FIXTURE/client.conf"
+    sed -nE 's/.*"(id|shortId)": *"([^"]+)".*/\2/p' "$FIXTURE/xray.json"
+    if [ -f "$FIXTURE/made-by-app" ]; then cat "$FIXTURE/made-by-app"; fi
+}
+
+# The secrets on stdin in every form a log could hold: as they are, as JSON writes them, and base64 keys in hex.
 key_forms() {
     local key
-    sed -nE 's/^(PrivateKey|PresharedKey|HeaderProtectionKey) *= *//p' "$FIXTURE/client.conf" | while read -r key; do
+    while read -r key; do
         echo "$key"
         echo "${key//\//\\/}"
-        base64 -d <<< "$key" | od -An -v -tx1 | tr -d ' \n'
-        echo
+        if [ "${#key}" = 44 ]; then
+            base64 -d <<< "$key" | od -An -v -tx1 | tr -d ' \n'
+            echo
+        fi
     done | sort -u
 }
 
 # Cuts those keys out of what goes to the job log, which is public.
-hide_keys() { KEYS=$(key_forms) perl -pe 'BEGIN { $k = join "|", map quotemeta, split /\n/, $ENV{KEYS} } s/$k/[key]/gi'; }
+hide_keys() { KEYS=$(secrets | key_forms) perl -pe 'BEGIN { $k = join "|", map quotemeta, split /\n/, $ENV{KEYS} } s/$k/[key]/gi'; }
 
 # On a failure the job log also shows what Android did with the app: starts, ends and crashes of its processes.
 explain() {
@@ -187,10 +196,76 @@ save_logs() {
     adb shell "grep -qx saveLogs=true '$file'" || fail "The log switch was not saved"
 }
 
-# True when the emulator reaches the address that exists only inside the VPN server.
+# through_tunnel ADDRESS ANSWER: true when the emulator gets the text of the file ANSWER from an address that exists
+# only inside the VPN server.
 through_tunnel() {
-    timeout 20 adb shell "su shell nc -w 5 -W 5 10.8.1.0 8000" < /dev/null 2> /dev/null | tr -d '\r' > "$EVIDENCE/answer.txt" || true
-    cmp -s "$EVIDENCE/answer.txt" "$FIXTURE/answer"
+    timeout 20 adb shell "su shell nc -w 5 -W 5 $1 8000" < /dev/null 2> /dev/null | tr -d '\r' > "$EVIDENCE/answer.txt" || true
+    cmp -s "$EVIDENCE/answer.txt" "$2"
+}
+
+# connect_with NAME FILE ADDRESS ANSWER: opens a connection file in the app, connects, and checks with through_tunnel
+# that data goes through the tunnel then, and neither before nor after.
+connect_with() {
+    local name=$1 connected=
+    if through_tunnel "$3" "$4"; then fail "The server's inner address answers without a VPN, so it proves nothing"; fi
+    open_file "$2"
+    # "trusted sources", from the warning of PageSetupWizardViewConfig.qml
+    wait_for_text "$name-import-page" 'منابع'
+    PID=$(app_pid)
+    [ -n "$PID" ] || fail "The app stopped while opening the file"
+    tap_button connect
+    wait_for_ring "$name-home-page" off
+    # shellcheck disable=SC2086
+    adb shell input tap $RING
+    for _ in $(seq 15); do
+        if through_tunnel "$3" "$4"; then connected=yes; break; fi
+        sleep 2
+    done
+    adb shell dumpsys connectivity > "$EVIDENCE/$name-connectivity.txt" || true
+    if [ -z "$connected" ]; then
+        preview "the app without a connection"
+        case $name in
+            awg) sudo docker exec coco-ci-awg awg show awg0 | grep -E 'handshake|transfer' || echo "The server saw no handshake" ;;
+            xray) sudo docker top coco-ci-xray || true ;;
+        esac
+        adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|AmneziaActivity' | tail -60 | hide_keys || true
+        fail "No traffic through the tunnel"
+    fi
+    echo "Traffic goes through the tunnel"
+    wait_for_ring "$name-connected-page" on
+    check_app
+    if [ "$name" = xray ]; then
+        # The app makes a name and a password for its own local proxy.
+        adb shell cat "/data/data/$PACKAGE/cache/config.json" \
+            | python3 -I -c 'import json, sys
+for inbound in json.load(sys.stdin)["inbounds"]:
+    for account in inbound["settings"].get("accounts", []):
+        print(account["user"], account["pass"], sep="\n")' > "$FIXTURE/made-by-app"
+        [ "$(wc -l < "$FIXTURE/made-by-app")" -ge 2 ] || fail "The app's own proxy has no password"
+    fi
+
+    echo "Disconnects"
+    # shellcheck disable=SC2086
+    adb shell input tap $RING
+    for _ in $(seq 10); do
+        sleep 2
+        if ! through_tunnel "$3" "$4"; then connected=; break; fi
+    done
+    [ -z "$connected" ] || fail "The tunnel still works after disconnecting"
+    wait_for_ring "$name-disconnected-page" off
+    check_app
+}
+
+# Everything the app and Android logged since the start of the test.
+read_logs() {
+    adb logcat -d > "$FIXTURE/logs"
+    adb shell "cat /data/data/$PACKAGE/cache/logs/*.log" >> "$FIXTURE/logs" || fail "The app wrote no log file"
+}
+
+# True when the logs hold one of the secrets on stdin.
+logs_hold() {
+    key_forms > "$FIXTURE/keys"
+    grep -qiFf "$FIXTURE/keys" "$FIXTURE/logs"
 }
 
 echo "Amnezia's gateway is not in the app"
@@ -271,59 +346,33 @@ wait_for_text openvpn-refused 'OpenVPN' 'پروتکل' 'دستگاه'
 check_app
 
 echo "Connects with an AmneziaWG file"
-if through_tunnel; then fail "The server's inner address answers without a VPN, so it proves nothing"; fi
 # Android's own question before the first VPN connection, answered in advance
 adb shell appops set "$PACKAGE" ACTIVATE_VPN allow
 # Opened while the app is closed, as after a restart of the phone
 adb shell am force-stop "$PACKAGE"
 save_logs
-open_file "$FIXTURE/client.conf"
-# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
-wait_for_text awg-import-page 'منابع'
-PID=$(app_pid)
-[ -n "$PID" ] || fail "The app stopped while opening the file"
-tap_button connect
-wait_for_ring home-page off
-# shellcheck disable=SC2086
-adb shell input tap $RING
-connected=
-for _ in $(seq 15); do
-    if through_tunnel; then connected=yes; break; fi
-    sleep 2
-done
-adb shell dumpsys connectivity > "$EVIDENCE/connectivity.txt" || true
-if [ -z "$connected" ]; then
-    preview "the app without a connection"
-    sudo docker exec coco-ci-awg awg show awg0 | grep -E 'handshake|transfer' || echo "The server saw no handshake"
-    adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|AmneziaActivity' | tail -60 | hide_keys || true
-    fail "No traffic through the tunnel"
-fi
-echo "Traffic goes through the tunnel"
-wait_for_ring connected-page on
-check_app
+connect_with awg "$FIXTURE/client.conf" 10.8.1.0 "$FIXTURE/answer"
 
-echo "Disconnects"
-# shellcheck disable=SC2086
-adb shell input tap $RING
-for _ in $(seq 10); do
-    sleep 2
-    if ! through_tunnel; then connected=; break; fi
-done
-[ -z "$connected" ] || fail "The tunnel still works after disconnecting"
-wait_for_ring disconnected-page off
-check_app
+echo "Connects with an XRay file"
+connect_with xray "$FIXTURE/xray.json" 192.31.196.1 "$FIXTURE/xray-answer"
 
 echo "Reads what the app and Android logged"
-adb logcat -d > "$FIXTURE/logs"
-adb shell "cat /data/data/$PACKAGE/cache/logs/*.log" >> "$FIXTURE/logs" || fail "The app wrote no log file"
-# Without these lines, one from the app and one from its VPN service, the check would have nothing to look at.
-for line in 'AndroidVpnProtocol::start()' 'Start VPN connection'; do
+read_logs
+# Without these lines, one from the app and two from its VPN services, the check would have nothing to look at.
+for line in 'AndroidVpnProtocol::start()' 'Start VPN connection' 'Run XRay'; do
     grep -qF "$line" "$FIXTURE/logs" || fail "Missing in the logs: $line"
 done
-key_forms > "$FIXTURE/keys"
-[ "$(wc -l < "$FIXTURE/keys")" -ge 6 ] || fail "The connection file has fewer keys than expected"
-if grep -qiFf "$FIXTURE/keys" "$FIXTURE/logs"; then fail "The logs do not pass the check"; fi
+# Three of AmneziaWG, two of XRay, two the app made
+[ "$(secrets | wc -l)" = 7 ] || fail "The connections have another number of secrets than expected"
+if secrets | logs_hold; then fail "The logs do not pass the check"; fi
 echo "Read $(wc -l < "$FIXTURE/logs") lines"
+# The search has to find a secret when there is one: two made-up values, one in Android's log and one in the app's.
+PLANTED_ANDROID=$(openssl rand -base64 32)
+PLANTED_APP=$(openssl rand -base64 32)
+adb shell "log -t CocoCi 'planted $PLANTED_ANDROID'; echo 'planted $PLANTED_APP' >> /data/data/$PACKAGE/cache/logs/amneziaVPN.log"
+read_logs
+logs_hold <<< "$PLANTED_ANDROID" || fail "The search does not find a value planted in Android's log"
+logs_hold <<< "$PLANTED_APP" || fail "The search does not find a value planted in the app's log"
 
 # Not a check: shows whether later tests can find buttons by name instead of by position.
 if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
@@ -332,4 +381,4 @@ if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
     grep -oE '(text|content-desc|class)="[^"]+"' "$EVIDENCE/ui.xml" | sort | uniq -c | head -40 || true
 fi
 
-echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file and connected with an AmneziaWG file"
+echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file and connected with an AmneziaWG and an XRay file"

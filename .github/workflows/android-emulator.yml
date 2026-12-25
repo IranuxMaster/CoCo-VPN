@@ -13,6 +13,7 @@ on:
       - 'client/cmake/android.cmake'
       - 'client/core/controllers/selfhosted/importController.*'
       - 'client/server_scripts/awg/**'
+      - 'client/server_scripts/xray/**'
       - 'client/ui/qml/main2.qml'
       - 'client/ui/qml/Pages2/PageHome.qml'
       - 'client/ui/qml/Pages2/PageStart.qml'
@@ -170,10 +171,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Start an AmneziaWG server on this machine
+      - name: Start an AmneziaWG and an XRay server on this machine
         env:
-          FIXTURE: ${{ runner.temp }}/awg-server
-        run: bash deploy/ci/android-awg-server.sh
+          FIXTURE: ${{ runner.temp }}/vpn-servers
+        run: bash deploy/ci/android-awg-server.sh && bash deploy/ci/android-xray-server.sh
 
       - name: Test on the emulator
         # v2.38.0
@@ -181,7 +182,7 @@ jobs:
         env:
           APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
-          FIXTURE: ${{ runner.temp }}/awg-server
+          FIXTURE: ${{ runner.temp }}/vpn-servers
         with:
           api-level: 34
           arch: x86_64
