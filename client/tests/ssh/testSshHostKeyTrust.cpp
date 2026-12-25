@@ -1,5 +1,6 @@
 #include <QHostAddress>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -21,6 +22,14 @@ namespace
     const QString keyA(43, QLatin1Char('A'));
     const QString keyB(43, QLatin1Char('B'));
 
+    // The system's programs have to use the system's OpenSSL, not the one LD_LIBRARY_PATH may give this test.
+    QProcessEnvironment systemProgramEnvironment()
+    {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.remove("LD_LIBRARY_PATH");
+        return environment;
+    }
+
     // A private sshd on localhost with its own host keys and one accepted user key.
     class LocalSshd
     {
@@ -35,6 +44,7 @@ namespace
             QFile::remove(path(name));
             QFile::remove(path(name) + ".pub");
             QProcess keygen;
+            keygen.setProcessEnvironment(systemProgramEnvironment());
             keygen.start("ssh-keygen", { "-q", "-t", type, "-N", "", "-f", path(name) });
             keygen.waitForFinished();
             if (name == QLatin1String("user")) {
@@ -63,6 +73,7 @@ namespace
             }
             config.close();
 
+            m_process.setProcessEnvironment(systemProgramEnvironment());
             m_process.setProcessChannelMode(QProcess::MergedChannels);
             m_process.start(sshdPath(), { "-D", "-e", "-f", path("sshd_config") });
             if (!m_process.waitForStarted()) {
