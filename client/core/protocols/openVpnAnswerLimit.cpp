@@ -24,6 +24,8 @@ void OpenVpnAnswerLimit::setConfig(const QString &config)
     m_state.clear();
     m_answerDeadline = 0;
     m_handshakeSeconds = m_times.trySeconds;
+    m_retrySeconds = 1;
+    m_signInSeconds = 0;
     const int number = ++m_configNumber;
 
     int remoteCount = 0;
@@ -56,6 +58,8 @@ void OpenVpnAnswerLimit::setConfig(const QString &config)
             hasTcp = hasTcp || words.at(1).startsWith("tcp");
         } else if (option == "hand-window") {
             m_handshakeSeconds = std::clamp(words.at(1).toInt(), m_handshakeSeconds, m_times.waitSeconds);
+        } else if (option == "connect-retry") {
+            m_retrySeconds = std::clamp(words.at(1).toInt(), m_retrySeconds, m_times.waitSeconds);
         } else if (option == "connect-timeout" || option == "server-poll-timeout") {
             // In a block it is the time of one address, and the others keep theirs.
             connectSeconds = isInBlock ? std::max(connectSeconds, words.at(1).toInt()) : words.at(1).toInt();
@@ -87,6 +91,19 @@ void OpenVpnAnswerLimit::readLine(const QString &line)
         m_answerDeadline = std::max(m_answerDeadline, m_clock.elapsed() + qint64(seconds) * m_times.secondMsec);
         updateTimer();
     }
+    if (state == "AUTH_PENDING" && state != m_state) {
+        // ">STATE:<time>,AUTH_PENDING,timeout 180,...". Without a number OpenVPN waits for one more handshake.
+        int seconds = m_handshakeSeconds;
+        const QStringList words = line.split(',');
+        for (const QString &word : words) {
+            if (word.startsWith("timeout ")) {
+                seconds = word.section(' ', 1, 1).toInt();
+            }
+        }
+        m_signInSeconds = std::max(m_signInSeconds, std::clamp(seconds, m_handshakeSeconds, m_times.waitSeconds));
+        m_answerDeadline = std::max(m_answerDeadline, m_clock.elapsed() + qint64(m_signInSeconds) * m_times.secondMsec);
+        updateTimer();
+    }
     m_state = state;
 }
 
@@ -100,12 +117,13 @@ int OpenVpnAnswerLimit::waitSeconds() const
 {
     // The longer TCP time matters only when another address comes after it: an open port answers long before.
     const int trySeconds = m_addressCount > 1 ? std::max(m_handshakeSeconds, m_connectSeconds) : m_handshakeSeconds;
-    return int(std::min(qint64(trySeconds) * m_addressCount, qint64(m_times.waitSeconds)));
+    const qint64 seconds = qint64(trySeconds) * m_addressCount + qint64(m_retrySeconds) * (m_addressCount - 1);
+    return int(std::min(seconds, qint64(m_times.waitSeconds)));
 }
 
 int OpenVpnAnswerLimit::totalSeconds() const
 {
-    return waitSeconds() + 2 * m_handshakeSeconds + m_times.routeSeconds;
+    return waitSeconds() + 2 * m_handshakeSeconds + m_signInSeconds + m_times.routeSeconds;
 }
 
 void OpenVpnAnswerLimit::updateTimer()

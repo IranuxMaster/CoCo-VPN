@@ -27,13 +27,14 @@ private slots:
         QTest::addColumn<int>("seconds");
         QTest::newRow("one address") << "client\nproto udp\nremote 192.0.2.1 1194\n" << 60;
         QTest::newRow("one address, TCP") << "proto tcp-client\nremote 192.0.2.1 443\n" << 60;
-        QTest::newRow("two addresses") << "remote 192.0.2.1 1194\r\nremote 192.0.2.2 1194\r\n" << 120;
-        QTest::newRow("two addresses, TCP") << "remote 192.0.2.1 443 tcp\nremote 192.0.2.2 443 tcp\n" << 240;
-        QTest::newRow("two addresses, own TCP time") << "connect-timeout 10\nproto tcp\nremote 192.0.2.1 1\nremote 192.0.2.2 1\n" << 120;
+        QTest::newRow("two addresses") << "remote 192.0.2.1 1194\r\nremote 192.0.2.2 1194\r\n" << 121;
+        QTest::newRow("two addresses, long pause") << "connect-retry 60\nremote 192.0.2.1 1194\nremote 192.0.2.2 1194\n" << 180;
+        QTest::newRow("two addresses, TCP") << "remote 192.0.2.1 443 tcp\nremote 192.0.2.2 443 tcp\n" << 241;
+        QTest::newRow("two addresses, own TCP time") << "connect-timeout 10\nproto tcp\nremote 192.0.2.1 1\nremote 192.0.2.2 1\n" << 121;
         QTest::newRow("two addresses, TCP time of one")
                 << "<connection>\nremote 192.0.2.1 443 tcp\n</connection>\n"
                    "<connection>\nremote 192.0.2.2 443 tcp\nconnect-timeout 10\n</connection>\n"
-                << 240;
+                << 241;
         QTest::newRow("longer handshake") << "hand-window 90\nremote 192.0.2.1 1194\n" << 90;
         QTest::newRow("shorter handshake") << "hand-window 5\nremote 192.0.2.1 1194\n" << 60;
         QTest::newRow("comment") << "# remote 192.0.2.9 1194\nremote 192.0.2.1 1194\n" << 60;
@@ -118,6 +119,20 @@ private slots:
         limit.readLine(state("CONNECTED"));
         QTest::qWait(500);
         QCOMPARE(expired.count(), 0);
+    }
+
+    // The server asks for more time, for example until the user confirms on a phone.
+    void aSlowSignInGetsTheTimeTheServerAsksFor()
+    {
+        OpenVpnAnswerLimit limit { fastTimes() };
+        QSignalSpy expired(&limit, &OpenVpnAnswerLimit::expired);
+        limit.setConfig("remote 192.0.2.1 1194\n");
+        limit.readLine(state("WAIT"));
+        limit.readLine(state("GET_CONFIG"));
+        limit.readLine(">STATE:1766700000,AUTH_PENDING,timeout 180,,,,,");
+        QTest::qWait(700); // the server's 180 seconds are 900 ms here
+        QCOMPARE(expired.count(), 0);
+        QVERIFY(expired.wait(1000));
     }
 
     // Answers once and falls silent, again and again.

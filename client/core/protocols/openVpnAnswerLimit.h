@@ -48,6 +48,8 @@ private:
     int m_addressCount = 1;
     int m_handshakeSeconds = 0;
     int m_connectSeconds = 0; // 0 without TCP
+    int m_retrySeconds = 1; // OpenVPN's pause before the next address
+    int m_signInSeconds = 0; // more time that the server asked for, such as to confirm on a phone
     QString m_state;
     qint64 m_answerDeadline = 0;
     bool m_isStopped = false;

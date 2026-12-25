@@ -317,6 +317,10 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
         if (line.contains(">INFO:OpenVPN Management Interface")) {
             sendInitialData();
         } else if (line.startsWith(">STATE")) {
+            if (m_connectionState == Vpn::ConnectionState::Error) {
+                // OpenVPN can report its end after the error, which must stay on the page.
+                continue;
+            }
             if (line.contains("CONNECTED,SUCCESS")) {
                 sendByteCount();
                 stopTimeoutTimer();
