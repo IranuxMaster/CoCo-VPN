@@ -8,7 +8,7 @@ WebpackShopTest 17
 DnsttUtilsTest 24
 XraySerializationTest 8
 ConfigFormatVersionTest 8
-ReconnectTest 9
+ReconnectTest 17
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12

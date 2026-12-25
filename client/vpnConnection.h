@@ -70,7 +70,7 @@ signals:
 
 protected slots:
     void onBytesChanged(quint64 receivedBytes, quint64 sentBytes);
-    void onConnectionStateChanged(Vpn::ConnectionState state);
+    virtual void onConnectionStateChanged(Vpn::ConnectionState state);
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
