@@ -6152,8 +6152,8 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="20"/>
-        <source>This connection method works only on one port, and another program on your server is using it. Stop that program or install another connection method.</source>
-        <translation>این روش اتصال فقط روی یک پورت مشخص کار می‌کند و برنامهٔ دیگری روی سرور شما از آن پورت استفاده می‌کند. آن برنامه را متوقف کنید یا روش اتصال دیگری نصب کنید.</translation>
+        <source>Another program on your server is using a port that this connection method needs, and that port cannot be changed. Stop that program or install another connection method.</source>
+        <translation>برنامهٔ دیگری روی سرور شما از پورتی استفاده می‌کند که این روش اتصال لازم دارد و آن پورت قابل تغییر نیست. آن برنامه را متوقف کنید یا روش اتصال دیگری نصب کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="20"/>

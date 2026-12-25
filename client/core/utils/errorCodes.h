@@ -41,7 +41,7 @@ namespace amnezia
         ServerContainerRuntimeNotSupported = 218,
         ContainerRuntimeServiceNotRunning = 219,
         DnsttPublicKeyReadFailed = 220, // CoCo DNS tunnel
-        ServerFixedPortBusyError = 221, // CoCo: busy port of a method whose port cannot be changed, such as the DNS tunnel
+        ServerFixedPortBusyError = 221, // CoCo: busy port of a method whose port cannot be changed, such as the DNS tunnel or TProxy
 
         // Ssh connection errors
         SshRequestDeniedError = 300,

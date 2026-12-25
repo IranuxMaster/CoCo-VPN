@@ -87,11 +87,12 @@ namespace
         return script;
     }
 
-    // "Choose another port" helps only where the user can choose one.
+    // "Choose another port" helps only where the user can choose one. The install page of TProxy hides the port.
     ErrorCode portErrorFor(DockerContainer container, ErrorCode error)
     {
-        if (error == ErrorCode::ServerPortAlreadyAllocatedError
-            && !ProtocolUtils::defaultPortChangeable(ContainerUtils::defaultProtocol(container))) {
+        const bool canChoosePort = container != DockerContainer::TProxy
+                && ProtocolUtils::defaultPortChangeable(ContainerUtils::defaultProtocol(container));
+        if (error == ErrorCode::ServerPortAlreadyAllocatedError && !canChoosePort) {
             return ErrorCode::ServerFixedPortBusyError;
         }
         return error;
