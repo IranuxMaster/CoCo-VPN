@@ -49,8 +49,16 @@ set(SOURCES ${SOURCES}
 
 
 find_package(awg-android REQUIRED)
-set(LIBS ${LIBS} amnezia::awg-android)
-set_property(TARGET ${PROJECT} APPEND PROPERTY QT_ANDROID_EXTRA_LIBS ${AMNEZIA_ANDROID_LIBWG_PATH} ${AMNEZIA_ANDROID_LIBWG_QUICK_PATH})
+# The VPN libraries are packaged, not linked. Qt loads every linked library and every QT_ANDROID_EXTRA_LIBS entry into
+# the app's screen process; libwg-go.so and libck-ovpn-plugin.so each carry a Go runtime, and two of them in one process
+# crash it now and then (they share one thread-local slot, and one's signal handler runs on the other's threads). Only
+# the VPN service processes need those two, one each. The Kotlin code loads the libraries by name where they are used
+# (Wireguard.kt, OpenVpn.kt, and AmneziaActivity.kt for librsapss.so, which has no Go code). libwg.so and libwg-quick.so
+# are programs that nothing in the app starts; they stay in the APK as before. deploy/ci/android_libraries.py checks the
+# APK. The jniLibs folders are git-ignored.
+get_filename_component(_awg_package_dir ${AMNEZIA_ANDROID_LIBWG_PATH}/../.. ABSOLUTE)
+file(COPY ${_awg_package_dir}/lib/libwg-go.so ${AMNEZIA_ANDROID_LIBWG_PATH} ${AMNEZIA_ANDROID_LIBWG_QUICK_PATH}
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/wireguard/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 find_package(amnezia-libxray REQUIRED)
 file(COPY ${AMNEZIA_LIBXRAY_PATH} DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/xray/libXray)
@@ -62,8 +70,10 @@ find_package(dnstt REQUIRED)
 file(COPY ${DNSTT_CLIENT_PATH} DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/xray/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 find_package(openvpn-pt-android REQUIRED)
-set(LIBS ${LIBS} amnezia::openvpn-pt-android)
-set_property(TARGET ${PROJECT} APPEND PROPERTY QT_ANDROID_EXTRA_LIBS ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH})
+get_filename_component(_ovpn_lib_dir ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH} DIRECTORY)
+file(COPY ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH}
+    ${_ovpn_lib_dir}/libovpn3.so ${_ovpn_lib_dir}/libovpnutil.so ${_ovpn_lib_dir}/librsapss.so
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/openvpn/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
 set(APP_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
 
