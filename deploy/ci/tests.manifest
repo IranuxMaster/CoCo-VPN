@@ -23,7 +23,7 @@ UiAllowedDnsModelAndControllerTest 3
 UiApiServicesModelAndControllerTest 3
 UiNewsModelAndControllerTest 3
 # group server: installs containers on the test server, which is emptied before each one
-SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
+SelfHostedServerSetupTest 6 wireguard-private-key,wireguard-preshared-key
 MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
 DnsttTunnelTest 9 dns-tunnel-private-key,client-id
 # group data:   imports the keys MultipleExportsTest exported
