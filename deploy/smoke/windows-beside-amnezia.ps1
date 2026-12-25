@@ -190,6 +190,9 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
 
         # AmneziaVPN is connected, and nothing checks that yet.
         Remove-Item -LiteralPath "$settings\Servers" -Recurse -Force -ErrorAction SilentlyContinue
+        # An earlier round leaves the app in Persian; the texts below are English.
+        if (-not (Test-Path -LiteralPath "$settings\Conf")) { New-Item -Path "$settings\Conf" -Force | Out-Null }
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appLanguage' -PropertyType String -Value 'en_US' -Force | Out-Null
         $lines = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280')
         $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
         $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
