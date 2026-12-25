@@ -20,6 +20,8 @@
 
 #ifdef Q_OS_WIN
     #include "tapcontroller_win.h"
+    #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
+    #include "../client/platforms/windows/daemon/windowsdaemon.h"
 #endif
 
 
@@ -320,4 +322,22 @@ bool IpcServer::xrayStop()
 #endif
 
     return Xray::getInstance().stopXray();
+}
+
+bool IpcServer::isAmneziaVpnConnected()
+{
+#ifdef Q_OS_WIN
+    return AmneziaVpnWatch::isConnected();
+#else
+    return false;
+#endif
+}
+
+int IpcServer::appSplitTunnelState()
+{
+#ifdef Q_OS_WIN
+    return WindowsDaemon::instance()->appSplitTunnelState();
+#else
+    return 0;
+#endif
 }

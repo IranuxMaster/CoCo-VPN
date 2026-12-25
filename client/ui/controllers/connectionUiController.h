@@ -20,6 +20,7 @@ public:
     Q_PROPERTY(QString connectionStateText READ connectionStateText NOTIFY connectionStateChanged)
 
     Q_PROPERTY(bool isTrafficBlocked READ isTrafficBlocked NOTIFY trafficBlockedChanged)
+    Q_PROPERTY(bool isBesideAmneziaVpn READ isBesideAmneziaVpn NOTIFY besideAmneziaVpnChanged)
 
     explicit ConnectionUiController(ConnectionController* connectionController,
                                     ServersController* serversController,
@@ -31,6 +32,7 @@ public:
     bool isConnectionInProgress() const;
     QString connectionStateText() const;
     bool isTrafficBlocked() const;
+    bool isBesideAmneziaVpn() const;
 
 public slots:
     void toggleConnection();
@@ -48,6 +50,8 @@ public slots:
 signals:
     void connectionStateChanged();
     void trafficBlockedChanged();
+    void besideAmneziaVpnChanged();
+    void keptBesideAmneziaVpn(const QString &message);
 
     void connectionErrorOccurred(ErrorCode errorCode);
 
@@ -67,6 +71,7 @@ private:
     bool m_isConnected = false;
     bool m_isConnectionInProgress = false;
     bool m_isTrafficBlocked = false;
+    bool m_isBesideAmneziaVpn = false;
     QString m_connectionStateText = tr("Connect");
 
     Vpn::ConnectionState m_state;
