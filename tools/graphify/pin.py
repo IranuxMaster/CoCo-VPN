@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate tools/graphify/requirements.txt with hashes (copied from Iranux-Bash-Runner, where it was written).
+"""Regenerate tools/graphify/requirements.txt with hashes.
 
 CoCo VPN builds the graph on ubuntu-latest; the Windows-resolved set below also installs there (checked on
 CPython 3.13, Linux x64), because every file PyPI serves for each release is hashed.

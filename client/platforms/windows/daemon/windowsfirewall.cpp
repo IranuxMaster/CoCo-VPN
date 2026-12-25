@@ -52,6 +52,9 @@ constexpr uint8_t MED_WEIGHT = 7;
 constexpr uint8_t HIGH_WEIGHT = 13;
 constexpr uint8_t MAX_WEIGHT = 15;
 
+// CoCo: the name that the rules of blockAll() are kept under.
+constexpr const char* BLOCK_ALL_PEER = "blockall";
+
 bool ensureSublayer(HANDLE wfp, const GUID& key, const wchar_t* name,
                     const wchar_t* description) {
   FWPM_SUBLAYER0* maybeLayer = nullptr;
@@ -401,6 +404,68 @@ bool WindowsFirewall::disableKillSwitch() {
   return KillSwitch::instance()->disableKillSwitch();
 }
 
+bool WindowsFirewall::blockAll(const QStringList& allowedDnsServers) {
+  DWORD result = FwpmTransactionBegin(m_sessionHandle, NULL);
+  if (result != ERROR_SUCCESS) {
+    logger.error() << "FwpmTransactionBegin0 failed. Return value:.\n"
+                   << result;
+    return m_blockingAll;
+  }
+
+  const QList<uint64_t> previousActiveRules = m_activeRules;
+  const QMultiMap<QString, uint64_t> previousPeerRules = m_peerRules;
+  m_activeRules.clear();
+  m_peerRules.clear();
+
+  // The blocks weigh less than the permits. The tunnel runs from the service's
+  // own executable, so a new attempt can still reach the server.
+  bool ok = blockTrafficTo(IPAddress("0.0.0.0/0"), LOW_WEIGHT, "Block Internet",
+                           BLOCK_ALL_PEER) &&
+            blockTrafficTo(IPAddress("::/0"), LOW_WEIGHT, "Block Internet",
+                           BLOCK_ALL_PEER) &&
+            allowDHCPTraffic(MED_WEIGHT, "Allow DHCP Traffic") &&
+            allowHyperVTraffic(MAX_WEIGHT, "Allow Hyper-V Traffic") &&
+            allowTrafficForAppOnAll(getCurrentPath(), MAX_WEIGHT,
+                                    "Allow all for the VPN service") &&
+            allowLoopbackTraffic(MED_WEIGHT,
+                                 "Allow Loopback traffic on device %1");
+  for (const QString& dns : allowedDnsServers) {
+    const QHostAddress address(dns);
+    if (ok && !address.isNull()) {
+      ok = allowTrafficTo(address, 53, HIGH_WEIGHT, "Allow DNS-Server",
+                          BLOCK_ALL_PEER);
+    }
+  }
+  if (ok) {
+    for (const auto& filterID : previousPeerRules.values()) {
+      FwpmFilterDeleteById0(m_sessionHandle, filterID);
+    }
+    for (const auto& filterID : previousActiveRules) {
+      FwpmFilterDeleteById0(m_sessionHandle, filterID);
+    }
+    result = FwpmTransactionCommit0(m_sessionHandle);
+    ok = result == ERROR_SUCCESS;
+  }
+  if (!ok) {
+    logger.error() << "Failed to block all traffic:" << result;
+    FwpmTransactionAbort0(m_sessionHandle);
+    m_activeRules = previousActiveRules;
+    m_peerRules = previousPeerRules;
+    return m_blockingAll;
+  }
+
+  m_blockingAll = true;
+  logger.info() << "All traffic is blocked";
+  return true;
+}
+
+void WindowsFirewall::endBlock(bool removeRules) {
+  if (m_blockingAll && removeRules) {
+    disablePeerTraffic(BLOCK_ALL_PEER);
+  }
+  m_blockingAll = false;
+}
+
 bool WindowsFirewall::allowAllTraffic() {
     auto result = FwpmTransactionBegin(m_sessionHandle, NULL);
     auto cleanup = qScopeGuard([&] {
@@ -431,6 +496,7 @@ bool WindowsFirewall::allowAllTraffic() {
     }
     m_peerRules.clear();
     m_activeRules.clear();
+    m_blockingAll = false;
     logger.debug() << "Firewall Disabled!";
     return true;
 }

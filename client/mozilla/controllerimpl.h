@@ -76,6 +76,10 @@ class ControllerImpl : public QObject {
                  const QDateTime& connectionTimestamp = QDateTime());
   void disconnected();
 
+  // CoCo: the service could not bring the tunnel up. "trafficBlocked" is set when
+  // it keeps traffic blocked until the user disconnects or a connection succeeds.
+  void activationFailed(bool trafficBlocked);
+
   // This method should be emitted after a checkStatus() call.
   // "serverIpv4Gateway" is the current VPN tunnel gateway.
   // "deviceIpv4Address" is the address of the VPN client.

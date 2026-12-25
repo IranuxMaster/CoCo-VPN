@@ -6399,6 +6399,16 @@ Features:
         <translation>آدرس خالی برای اتصال ⁦VPN⁩ در دسترس نیست.</translation>
     </message>
     <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN tunnel could not be started. Check the server settings and try again</source>
+        <translation>تونل ⁦VPN⁩ راه‌اندازی نشد. تنظیمات سرور را بررسی کنید و دوباره امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection failed. KillSwitch is blocking the internet until you connect again or disconnect</source>
+        <translation>اتصال ⁦VPN⁩ برقرار نشد. «قطع اضطراری اینترنت» تا اتصال دوباره یا خروج از اتصال، اینترنت را بسته نگه می‌دارد</translation>
+    </message>
+    <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
         <source>This version of CoCo VPN does not support OpenVPN on this device. Ask for a profile with another protocol, such as AmneziaWG or XRay.</source>
         <translation>این نسخهٔ CoCo VPN روی این دستگاه از OpenVPN پشتیبانی نمی‌کند. پروفایلی با پروتکل دیگر، مثل AmneziaWG یا XRay، بخواهید.</translation>
@@ -7199,6 +7209,19 @@ For more detailed information, you can
         <location filename="../ui/qml/Controls2/TextFieldWithHeaderType.qml" line="145"/>
         <source>The field can&apos;t be empty</source>
         <translation>این فیلد نمی‌تواند خالی باشد.</translation>
+    </message>
+</context>
+<context>
+    <name>TrafficBlockedNotice</name>
+    <message>
+        <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
+        <source>The VPN connection failed and KillSwitch is blocking the internet. Connect again, or disconnect to use the internet without the VPN.</source>
+        <translation>اتصال ⁦VPN⁩ برقرار نشد و «قطع اضطراری اینترنت» اینترنت را بسته است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ از اتصال خارج شوید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
+        <source>Disconnect and unblock the internet</source>
+        <translation>خروج از اتصال و باز کردن اینترنت</translation>
     </message>
 </context>
 <context>

@@ -61,6 +61,9 @@ public:
     virtual ErrorCode start() = 0;
     virtual void stop() = 0;
 
+    // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
+    virtual void keepTrafficBlocked() {}
+
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
     QString textConnectionState() const;
@@ -77,6 +80,7 @@ signals:
     void connectionStateChanged(Vpn::ConnectionState state);
     void timeoutTimerEvent();
     void protocolError(amnezia::ErrorCode e);
+    void trafficBlockedChanged(bool blocked);
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
 
 public slots:

@@ -62,6 +62,7 @@ signals:
     void bytesChanged(quint64 receivedBytes, quint64 sentBytes);
     void connectionStateChanged(Vpn::ConnectionState state);
     void vpnProtocolError(amnezia::ErrorCode error);
+    void trafficBlockedChanged(bool blocked);
 
     void serviceIsNotReady();
 
@@ -91,6 +92,13 @@ private:
 #endif
 
    Vpn::ConnectionState m_connectionState;
+
+   bool m_trafficBlocked = false;
+   void setTrafficBlocked(bool blocked);
+
+   QString m_lastHostName;
+   QString m_lastHostAddress;
+   void setServerAddress(const QString &hostName, const QString &address);
 
    void createProtocolConnections();
 

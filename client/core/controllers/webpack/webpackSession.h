@@ -22,7 +22,7 @@ namespace webpack
         QString walletCurrency;
     };
 
-    // The webpack.ir device session (API_REFERENCE section 3.4b): password or Google sign-in, the
+    // The webpack.ir device session: password or Google sign-in, the
     // rotating refresh token, sign-out. Keeps only the refresh token and the profile (in the Store,
     // encrypted); the access token lives in memory. Refreshes one at a time: a replayed refresh token
     // ends the session on the site.
