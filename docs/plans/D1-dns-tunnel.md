@@ -91,7 +91,8 @@ Why xray inside the tunnel and not SSH or a bare SOCKS port (as the webpack tool
   none, the same outbound and DNS rules as XRay) the way `XrayConfigurator::writeServerConfigForSetup`
   does.
 - `run_container.sh`: publishes **only** `-p $DNSTT_LISTEN_IP:53:53/udp`, where `DNSTT_LISTEN_IP` is
-  the source address of the host's default route (`ip -4 route get 1.1.1.1`). Binding the interface
+  the address the app connects to when the server has it itself, otherwise the address of the default route in the
+  main table. Binding the interface
   address instead of `0.0.0.0` avoids the clash with systemd-resolved's stub on `127.0.0.53`, so,
   unlike the webpack tool, CoCo never edits resolved or `/etc/resolv.conf`. It works behind cloud NAT
   because traffic arrives on that private address. Before running, the script fails with a clear
