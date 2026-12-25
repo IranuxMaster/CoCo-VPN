@@ -51,9 +51,10 @@ set(SOURCES ${SOURCES}
 find_package(awg-android REQUIRED)
 # The VPN libraries are packaged, not linked. Qt loads every linked library and every QT_ANDROID_EXTRA_LIBS entry into
 # the app's screen process; libwg-go.so and libck-ovpn-plugin.so each carry a Go runtime, and two of them in one process
-# crash it now and then (they share one thread-local slot, and one's signal handler runs on the other's threads). Only the VPN service processes
-# need them, one each. The Kotlin code loads the libraries by name where they are used (Wireguard.kt, OpenVpn.kt,
-# AmneziaActivity.kt). deploy/ci/android_libraries.py checks the APK. The jniLibs folders are git-ignored.
+# crash it now and then (they share one thread-local slot, and one's signal handler runs on the other's threads). Only
+# the VPN service processes need them, one each. The Kotlin code loads the libraries by name where they are used
+# (Wireguard.kt, OpenVpn.kt, AmneziaActivity.kt). deploy/ci/android_libraries.py checks the APK. The jniLibs folders are
+# git-ignored.
 get_filename_component(_awg_package_dir ${AMNEZIA_ANDROID_LIBWG_PATH}/../.. ABSOLUTE)
 file(COPY ${_awg_package_dir}/lib/libwg-go.so ${AMNEZIA_ANDROID_LIBWG_PATH} ${AMNEZIA_ANDROID_LIBWG_QUICK_PATH}
     DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/wireguard/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
