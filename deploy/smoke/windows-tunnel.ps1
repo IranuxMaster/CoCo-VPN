@@ -582,6 +582,25 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     }
 }
 
+# A picture of the longest system notice as Windows shows it, to see whether it is cut off. Same call as Qt's tray icon.
+function Show-LongNotice {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $texts = @{
+        en = 'The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server.'
+        fa = 'اتصال VPN قطع شد و سرور پاسخ نداد. VPN دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.'
+    }
+    foreach ($language in $texts.Keys) {
+        $icon = New-Object System.Windows.Forms.NotifyIcon
+        $icon.Icon = [System.Drawing.SystemIcons]::Information
+        $icon.Visible = $true
+        $icon.ShowBalloonTip(10000, 'CoCo VPN', $texts[$language], [System.Windows.Forms.ToolTipIcon]::None)
+        for ($i = 0; $i -lt 30; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+        $null = Save-Screenshot "notice-$language.png" -InLog
+        $icon.Dispose()
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -602,6 +621,7 @@ function Test-AllTunnels {
         Test-Restart 'the server restarts while connected, WireGuard' $peerExe $localIp 51883 $false $false
         Test-Restart 'the server restarts while connected, AmneziaWG' $peerExe $localIp 51884 $true $false
         Test-Restart 'the server restarts while connected, kill switch' $peerExe $localIp 51885 $true $true
+        Show-LongNotice
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 51882
         Test-KillSwitch 'kill switch' $peerExe $localIp 51880
