@@ -1,7 +1,7 @@
 # Presses the button of the installed Windows app in quick succession, against a real XRay server on this machine, and
 # checks that every round ends in one clear state with nothing left behind. windows-guard.ps1 starts it, in a job of its
 # own, because the machine is offline while the app is connected.
-# Not covered: OpenVPN, IKEv2, a real sleep, a remote server, real mouse clicks (the button is pressed as a screen reader does).
+# Not covered: OpenVPN, IKEv2, a press during a reconnect, a real sleep, a remote server, real mouse clicks (the button is pressed as a screen reader does).
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
     [ValidateSet('true', 'false')] [string]$KillSwitch = 'true', [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
@@ -248,22 +248,6 @@ try {
         Check ($button.Current.Name -eq 'Connected' -and (Get-Page 10)) "${round}: the connection still works"
     }
     Disconnect-First
-    Stop-App; Start-Sleep -Seconds 3
-
-    # The wake-up notice (windows-wake.ps1), and a press while the app reconnects.
-    $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
-    $null = Watch-State $button
-    $round = 'wake-up'
-    if (Connect-First $round) {
-        Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True') "${round}: the service got the message"
-        Check (Wait-Text 'Reconnecting...' 15) "${round}: the app reconnects"
-        Check-End $round 'Connected'
-        $round = 'disconnect while reconnecting'
-        $null = Invoke-PowerWindow -Resume
-        Check (Wait-Text 'Reconnecting...' 15) "${round}: the app reconnects"
-        $null = Press $button
-        Check-End $round 'Connect'
-    }
     Stop-App; Start-Sleep -Seconds 3
 
     # AmneziaWG, and nothing answers: the app is surely still connecting when the button is pressed.

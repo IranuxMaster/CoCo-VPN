@@ -4,12 +4,9 @@
 
 #include "windowsnetworkwatcher.h"
 
-#include <powrprof.h>
-
 #include <QNetworkInformation>
 #include <QScopeGuard>
 
-#include "core/utils/networkUtilities.h"
 #include "leakdetector.h"
 #include "logger.h"
 #include "networkwatcherimpl.h"
@@ -20,40 +17,15 @@
 
 namespace {
 Logger logger("WindowsNetworkWatcher");
-
-constexpr const wchar_t* powerWindowClass = L"PowerMonitorClass";
-
-// After a wake-up the network needs a moment. How soon to look for it, and how soon to look again.
-constexpr int wakeupDelayMsec = 3000;
-constexpr int wakeupRetryMsec = 2000;
-
-// Windows calls this on a thread of its own, so it only passes the notice on to the thread of the window.
-ULONG CALLBACK powerCallback(PVOID context, ULONG type, PVOID setting) {
-  Q_UNUSED(setting);
-  PostMessage(static_cast<HWND>(context), WM_POWERBROADCAST, type, 0);
-  return ERROR_SUCCESS;
-}
 }
 
 WindowsNetworkWatcher::WindowsNetworkWatcher(QObject* parent)
-    : NetworkWatcherImpl(parent), m_wakeupTimer(this) {
+    : NetworkWatcherImpl(parent) {
   MZ_COUNT_CTOR(WindowsNetworkWatcher);
-
-  m_wakeupTimer.setSingleShot(true);
-  connect(&m_wakeupTimer, &QTimer::timeout, this, &WindowsNetworkWatcher::reportWakeup);
 }
 
 WindowsNetworkWatcher::~WindowsNetworkWatcher() {
   MZ_COUNT_DTOR(WindowsNetworkWatcher);
-
-  if (m_powerNotification) {
-    UnregisterSuspendResumeNotification(m_powerNotification);
-  }
-  if (m_powerWindow) {
-    SetWindowLongPtr(m_powerWindow, GWLP_USERDATA, 0);
-    DestroyWindow(m_powerWindow);
-    UnregisterClass(powerWindowClass, GetModuleHandle(NULL));
-  }
 
   if (m_wlanHandle) {
     WlanCloseHandle(m_wlanHandle, nullptr);
@@ -63,13 +35,13 @@ WindowsNetworkWatcher::~WindowsNetworkWatcher() {
 LRESULT WindowsNetworkWatcher::PowerWndProcCallback(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
   auto obj = reinterpret_cast<WindowsNetworkWatcher*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
   if (!obj){
+    logger.debug() << "obj not casted";
     return DefWindowProc(hwnd, uMsg, wParam, lParam);
   }
   switch (uMsg) {
   case WM_POWERBROADCAST:
-    // This one comes after every sleep. PBT_APMRESUMESUSPEND follows it only when a person is there, maybe much later.
-    if (wParam == PBT_APMRESUMEAUTOMATIC) {
-        obj->onResumed();
+    if (wParam == PBT_APMRESUMESUSPEND) {
+        emit obj->wakeup();
     }
     break;
   default:
@@ -81,8 +53,6 @@ LRESULT WindowsNetworkWatcher::PowerWndProcCallback(HWND hwnd, UINT uMsg, WPARAM
 void WindowsNetworkWatcher::initialize() {
   logger.debug() << "initialize";
 
-  // First, and on its own: it must also work on a computer without Wi-Fi.
-  watchPower();
 
   DWORD negotiatedVersion;
   if (WlanOpenHandle(2, nullptr, &negotiatedVersion, &m_wlanHandle) !=
@@ -100,56 +70,26 @@ void WindowsNetworkWatcher::initialize() {
     return;
   }
 
-  logger.debug() << "callback registered";
-}
-
-void WindowsNetworkWatcher::watchPower() {
+  const wchar_t* className = L"PowerMonitorClass";
   WNDCLASS wc = { 0 };
   wc.lpfnWndProc = &WindowsNetworkWatcher::PowerWndProcCallback;
   wc.hInstance = GetModuleHandle(NULL);
-  wc.lpszClassName = powerWindowClass;
+  wc.lpszClassName = className;
+  wc.cbWndExtra = sizeof(WindowsNetworkWatcher*);
 
   if (!RegisterClass(&wc)) {
-    WindowsUtils::windowsLog("Failed to register the power window class");
+    logger.debug() << "Failed to register window class in createPowerMonitorWindow.";
     return;
   }
 
-  m_powerWindow = CreateWindowEx(0, powerWindowClass, L"Power Monitor", 0, 0, 0, 0, 0, NULL, NULL, GetModuleHandle(NULL), NULL);
-  if (!m_powerWindow) {
-    WindowsUtils::windowsLog("Failed to create the power window");
+  HWND hwnd = CreateWindowEx(0, className, L"Power Monitor", 0, 0, 0, 0, 0, NULL, NULL, GetModuleHandle(NULL), static_cast<LPVOID>(this));
+  if (!hwnd) {
+    logger.debug() << "Failed to create window in createPowerMonitorWindow.";
     return;
   }
-  SetWindowLongPtr(m_powerWindow, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+  SetWindowLongPtr(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 
-  // This runs in a service, and the broadcast that windows of the user get does not reach the windows of a service.
-  // So Windows is asked for the notice directly.
-  DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS parameters = { 0 };
-  parameters.Callback = powerCallback;
-  parameters.Context = m_powerWindow;
-  m_powerNotification = RegisterSuspendResumeNotification(&parameters, DEVICE_NOTIFY_CALLBACK);
-  if (!m_powerNotification) {
-    WindowsUtils::windowsLog("Failed to register for suspend and resume notices");
-    return;
-  }
-
-  logger.debug() << "Watching for wake-ups";
-}
-
-void WindowsNetworkWatcher::onResumed() {
-  logger.debug() << "The computer woke up";
-  m_wakeupTimer.start(wakeupDelayMsec);
-}
-
-// Reconnecting without a network would fail and end a tunnel that could have recovered.
-void WindowsNetworkWatcher::reportWakeup() {
-  const QNetworkInterface iface = NetworkUtilities::getGatewayAndIface().second;
-  if (!iface.isValid() || !iface.flags().testFlag(QNetworkInterface::IsUp)) {
-    m_wakeupTimer.start(wakeupRetryMsec);
-    return;
-  }
-
-  logger.debug() << "The network is back after a wake-up";
-  emit wakeup();
+  logger.debug() << "callback registered";
 }
 
 // static
