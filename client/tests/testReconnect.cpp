@@ -1,5 +1,6 @@
 #include <QEventLoop>
 #include <QSharedPointer>
+#include <QSignalSpy>
 #include <QTest>
 #include <QTimer>
 
@@ -80,7 +81,21 @@ class FakeConnection : public VpnConnection
 {
 public:
     FakeConnection() : VpnConnection(nullptr, nullptr) { }
+    using VpnConnection::onAmneziaVpnState;
     using VpnConnection::onServerChange;
+
+    bool isAmneziaVpnConnected() const override
+    {
+        if (const auto action = std::exchange(duringTheQuestion, nullptr)) {
+            action();
+        }
+        return otherVpnConnected;
+    }
+    bool isKillSwitchEnabled() const override { return killSwitch; }
+
+    bool otherVpnConnected = false;
+    bool killSwitch = false;
+    mutable std::function<void()> duringTheQuestion; // the service is asked, which runs the event loop
 
     void use(const QSharedPointer<VpnProtocol> &protocol)
     {
@@ -442,6 +457,112 @@ private slots:
 
         QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
         QCOMPARE(m_protocol->starts, 1);
+    }
+
+    // AmneziaVPN is connected: only one of the two apps may be.
+    void noConnectionBesideAnotherVpn()
+    {
+        m_connection->disconnectFromVpn();
+        m_connection->otherVpnConnected = true;
+
+        m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject());
+
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::AmneziaVpnConnected);
+
+        m_connection->otherVpnConnected = false;
+        m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject());
+        QVERIFY(m_connection->lastError() != ErrorCode::AmneziaVpnConnected);
+    }
+
+    void cancelDuringTheQuestion()
+    {
+        m_connection->disconnectFromVpn();
+        m_connection->otherVpnConnected = true;
+        m_connection->duringTheQuestion = [&] { m_connection->disconnectFromVpn(); };
+
+        m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject());
+
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+    }
+
+    void aRefusalKeepsTheBlock()
+    {
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        QSignalSpy beside(m_connection.data(), &VpnConnection::besideAmneziaVpnChanged);
+        m_connection->otherVpnConnected = true;
+
+        m_connection->reconnectToVpn();
+        m_connection->reconnectToVpn(); // the next network change
+        QCOMPARE(beside.count(), 1);
+        m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject());
+
+        QCOMPARE(m_connection->lastError(), ErrorCode::AmneziaVpnConnected);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_protocol->stops, 1);
+        QCOMPARE(blocked.count(), 0);
+    }
+
+    void aConnectionWithoutKillSwitchGivesWay()
+    {
+        QSignalSpy kept(m_connection.data(), &VpnConnection::keptBesideAmneziaVpn);
+
+        m_connection->onAmneziaVpnState(true);
+
+        QCOMPARE(m_protocol->stops, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::DisconnectedForAmneziaVpn);
+        QCOMPARE(kept.count(), 0);
+    }
+
+    // Ending this connection would open the internet. The user is told once.
+    void aConnectionWithKillSwitchIsKept()
+    {
+        m_connection->killSwitch = true;
+        m_connection->otherVpnConnected = true;
+        QSignalSpy kept(m_connection.data(), &VpnConnection::keptBesideAmneziaVpn);
+
+        m_connection->onAmneziaVpnState(true);
+        m_connection->onAmneziaVpnState(true);
+        m_connection->reconnectToVpn();
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(kept.count(), 1);
+        QCOMPARE(m_protocol->starts, 1);
+        QCOMPARE(m_protocol->stops, 0);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+
+        // AmneziaVPN has disconnected: the reconnect that was skipped runs now, and later ones as before.
+        m_connection->otherVpnConnected = false;
+        m_connection->onAmneziaVpnState(false);
+        QCOMPARE(m_protocol->starts, 2);
+        m_connection->onAmneziaVpnState(false);
+        QCOMPARE(m_protocol->starts, 2);
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 3);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    void aTunnelThatEndsBesideAnotherVpn()
+    {
+        m_connection->killSwitch = true;
+        m_connection->otherVpnConnected = true;
+        QSignalSpy beside(m_connection.data(), &VpnConnection::besideAmneziaVpnChanged);
+        m_connection->onAmneziaVpnState(true);
+
+        emit m_protocol->trafficBlockedChanged(true);
+        m_protocol->setConnectionState(Vpn::ConnectionState::Error);
+        m_connection->setConnectionState(Vpn::ConnectionState::Disconnected); // the user interface showed the message
+        m_connection->onAmneziaVpnState(true);
+        QCOMPARE(beside.count(), 1); // the notice still names the likely cause
+        QCOMPARE(m_protocol->starts, 1);
+
+        m_connection->disconnectFromVpn(); // the notice's button
+        QCOMPARE(beside.count(), 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
     }
 };
 

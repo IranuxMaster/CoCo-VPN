@@ -40,6 +40,7 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
+  m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
@@ -70,6 +71,8 @@ bool WindowsDaemon::activate(const InterfaceConfig& config) {
       (config.m_blockOnFailure || m_firewallManager->isBlockingAll());
 
   m_allowedDnsServers = config.m_allowedDnsServers;
+
+  openSplitTunnel(config);
 
   QScopedValueRollback<bool> activating(m_activating, true);
   if (!Daemon::activate(config)) {
@@ -143,11 +146,33 @@ void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAda
   }
 }
 
+// The other VPN app may be gone since the service started.
+void WindowsDaemon::openSplitTunnel(const InterfaceConfig& config) {
+  if (m_splitTunnelManager || config.m_vpnDisabledApps.isEmpty()) {
+    return;
+  }
+  m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
+  if (!m_hasSplitTunnelConflict) {
+    m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+  }
+}
+
+int WindowsDaemon::appSplitTunnelState() const {
+  if (m_splitTunnelManager) {
+    return Available;
+  }
+  if (WindowsSplitTunnel::detectConflict()) {
+    return TakenByOtherVpn;
+  }
+  // A conflict that has ended: the next connection tries again.
+  return m_hasSplitTunnelConflict ? Available : Unavailable;
+}
+
 void WindowsDaemon::activateSplitTunnel(const InterfaceConfig& config, int vpnAdapterIndex) {
+    openSplitTunnel(config);
     if (m_splitTunnelManager == nullptr) {
         if (config.m_vpnDisabledApps.length() > 0) {
-            logger.error() << "Split tunnel manager is not initialized";
-            emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_INIT_FAILURE);
+            logger.warning() << "Apps cannot be kept out of the VPN now";
         }
         return;
     }
@@ -183,12 +208,9 @@ bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
 
   if (!m_splitTunnelManager) {
     if (config.m_vpnDisabledApps.length() > 0) {
-      // The Client has sent us a list of disabled apps, but we failed
-      // to init the the split tunnel driver.
-      // So let the client know this was not possible
-      logger.error() << "Split tunnel manager is not initialized";
-      emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_INIT_FAILURE);
-      return false;
+      // CoCo: connect all the same, with every app in the VPN. The app asks
+      // for appSplitTunnelState() and tells the user.
+      logger.warning() << "Apps cannot be kept out of the VPN now";
     }
     return true;
   }

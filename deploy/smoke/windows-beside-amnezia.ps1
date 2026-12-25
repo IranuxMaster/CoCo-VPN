@@ -3,7 +3,7 @@
 # settings, credentials and files. The installer is clicked through like a user does, CoCo connects, its service restarts
 # and it is uninstalled. Then it is installed over an older CoCo build with the uninstall script of that time.
 # The stand-in must be exactly as before after every step.
-# Not covered: the real AmneziaVPN, both connected at the same time, the split tunnel driver shared with AmneziaVPN.
+# Not covered: the real AmneziaVPN with a real connection, and the notice on the app split tunnelling page.
 
 $amneziaDir = Join-Path $env:ProgramFiles 'AmneziaVPN'
 $cocoDir = Join-Path $env:ProgramFiles 'CoCo VPN'
@@ -163,6 +163,132 @@ function Install-ByHand([int]$seconds) {
     return $true
 }
 
+# Two things only CoCo and AmneziaVPN side by side can show: AmneziaVPN keeps the part of Windows that lets apps stay out
+# of the VPN, and only one of the two may be connected. The stand-in's tunnel service runs, so AmneziaVPN counts as connected.
+function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, [string[]]$before) {
+    $name = 'beside AmneziaVPN, the app'
+    $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN'
+    $peer = $null
+    $app = $null
+    $service = $null
+    $watchdog = $null
+    $otherVpn = 'AmneziaWGTunnel$AmneziaVPN'
+    try {
+        $internetIp = Get-InternetIp
+        $peer = Start-Peer $peerExe $port $true
+        $config = $peer.Config
+        $service = Connect-Service
+        $request = New-Activation $config $localIp $false $false $false
+        $request.vpnDisabledApps = @("$env:SystemRoot\System32\curl.exe")
+        Send-Service $service $request
+        $answer = Wait-Service $service @('connected', 'activationFailed')
+        Check ($answer.type -eq 'connected') "${name}: the service connects although apps were chosen"
+        Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched through that tunnel"
+        Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-TunnelGone) "${name}: disconnecting removes that tunnel"
+        $service.Pipe.Dispose()
+
+        # AmneziaVPN is connected: CoCo must not start a tunnel and must say why.
+        Remove-Item -LiteralPath "$settings\Servers" -Recurse -Force -ErrorAction SilentlyContinue
+        # An earlier round leaves the app in Persian; the texts below are English.
+        if (-not (Test-Path -LiteralPath "$settings\Conf")) { New-Item -Path "$settings\Conf" -Force | Out-Null }
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appLanguage' -PropertyType String -Value 'en_US' -Force | Out-Null
+        $lines = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280')
+        $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
+        $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
+            "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $cocoDir
+        @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check ((Get-TunnelPage $config.peerIp 30) -ne $config.token) "${name}: it does not connect while AmneziaVPN is connected"
+        $null = Save-Screenshot 'beside-refused.png' -InLog
+        Check (Test-AppText $app 'AmneziaVPN is connected') "${name}: it says that AmneziaVPN is connected"
+        Check ((Get-TunnelServiceCount) -eq 0) "${name}: it started no tunnel"
+        $app.Kill()
+        $app.WaitForExit()
+        Test-AmneziaUnchanged $before 'the refused connection'
+
+        # AmneziaVPN connects while CoCo is connected, with the kill switch on: CoCo stays connected and says so.
+        Stop-Service -Name $otherVpn
+        $start.ArgumentList.Clear()
+        @('--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $watchdog = Start-Watchdog 240
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: it connects when AmneziaVPN is not connected"
+        Start-Service -Name $otherVpn
+        Start-Sleep -Seconds 12
+        $null = Save-Screenshot 'beside-kept.png' -InLog
+        Check ((Get-TunnelPage $config.peerIp 10) -eq $config.token) "${name}: kill switch on: it stays connected when AmneziaVPN connects"
+        Check (Test-AppText $app 'AmneziaVPN has connected too') "${name}: kill switch on: it says that both are connected"
+        Check (Invoke-AppButton $app 'Close') "${name}: kill switch on: that message can be closed"
+
+        # Then CoCo's tunnel ends.
+        @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        $null = Wait-TunnelGone
+        Start-Sleep -Seconds 7
+        Check (-not (Test-Internet $internetIp)) "${name}: the internet is blocked after CoCo's tunnel ended beside AmneziaVPN"
+        Check (Invoke-AppButton $app 'Close') "${name}: the error message can be closed"
+        Start-Sleep -Seconds 2
+        $null = Save-Screenshot 'beside-blocked.png' -InLog
+        Check (Test-AppText $app 'Likely cause: AmneziaVPN') "${name}: the notice names AmneziaVPN as the likely cause"
+        Check (Invoke-AppButton $app 'Disconnect and unblock the internet') "${name}: the notice has its button"
+        Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+        Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
+        $app.Kill()
+        $app.WaitForExit()
+
+        # The same with the kill switch off: CoCo gives way.
+        Stop-Service -Name $otherVpn
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'killSwitchEnabled' -PropertyType String -Value 'false' -Force | Out-Null
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: kill switch off: it connects"
+        Start-Service -Name $otherVpn
+        Start-Sleep -Seconds 15
+        $null = Save-Screenshot 'beside-gave-way.png' -InLog
+        Check ((Get-TunnelServiceCount) -eq 0) "${name}: kill switch off: it disconnects when AmneziaVPN connects"
+        Check (Test-AppText $app 'so CoCo VPN disconnected') "${name}: kill switch off: it says why"
+        $app.Kill()
+        $app.WaitForExit()
+
+        # AmneziaVPN disconnects. The user of CoCo has chosen an app that should stay out of the VPN.
+        Stop-Service -Name $otherVpn
+        $json = '[{"appName":"curl.exe","appPath":"C:/Windows/System32/curl.exe","packageName":""}]'
+        # The list as QSettings writes it: a QVariant with a QJsonArray (Qt 4 stream format), as UTF-16 text in a binary value.
+        $stored = "@Variant($([char]0)$([char]0)$([char]0)$([char]0x90)$([char]0)$([char]0)$([char]0)$([char]$json.Length)$json)"
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'ExceptApps' -PropertyType Binary -Value ([Text.Encoding]::Unicode.GetBytes($stored)) -Force | Out-Null
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appsRouteMode' -PropertyType DWord -Value 2 -Force | Out-Null
+        New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appsSplitTunnelingEnabled' -PropertyType String -Value 'true' -Force | Out-Null
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: it connects although apps were chosen"
+        Start-Sleep -Seconds 3
+        $null = Save-Screenshot 'beside-apps.png' -InLog
+        Check (Test-AppText $app 'Choosing apps does not work right now, because another VPN app') "${name}: it says that choosing apps does not work"
+        $app.Kill()
+        $app.WaitForExit()
+    } catch {
+        Check $false "${name}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill() }
+        if ($service) { $service.Pipe.Dispose() }
+        # The tunnel outlives the app.
+        try {
+            $service = Connect-Service
+            Send-Service $service @{ type = 'deactivate' }
+            $null = Wait-TunnelGone
+            $service.Pipe.Dispose()
+        } catch { Note "  cleaning up: $($_.Exception.Message)" }
+        Stop-Peer $peer
+        if (-not (Wait-Internet $internetIp 15)) {
+            Note '  the internet did not come back: ending the service'
+            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+        }
+        if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+        Start-Service -Name $otherVpn -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 2
+    }
+}
+
 function Test-BesideAmnezia {
     Note 'CoCo VPN beside an installed AmneziaVPN'
     $rule = $null
@@ -213,6 +339,13 @@ function Test-BesideAmnezia {
         $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 51877 -Action Allow
         Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 51877 $true $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
+        Test-AppsBesideAmnezia $peerExe $localIp 51877 $before
+        # Its tunnel service was stopped and started by this script, so that one line differs.
+        $after = @(Get-AmneziaState)
+        $changes = @(Compare-Object $before $after | Where-Object { $_.InputObject -notlike 'service AmneziaWGTunnel$AmneziaVPN *' })
+        $changes | ForEach-Object { Note "  $($_.SideIndicator) $($_.InputObject)" }
+        Check ($changes.Count -eq 0) "beside AmneziaVPN: nothing of AmneziaVPN changed after the app's connections"
+        $before = $after
 
         # The service cleans up a tunnel left from before when it starts.
         Restart-Service -Name $serviceName -Force
