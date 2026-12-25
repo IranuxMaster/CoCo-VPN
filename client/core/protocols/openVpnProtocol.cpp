@@ -40,7 +40,7 @@ QString OpenVpnProtocol::defaultConfigPath()
     return p;
 }
 
-void OpenVpnProtocol::cleanupResources()
+void OpenVpnProtocol::cleanupResources(bool keepBlocked)
 {
     if (m_openVpnProcess || openVpnProcessIsRunning()) {
         if (!sendTermSignal()) {
@@ -49,6 +49,11 @@ void OpenVpnProtocol::cleanupResources()
         QThread::msleep(10);
     }
     m_managementServer.stop();
+    if (keepBlocked) {
+        return;
+    }
+    m_isKillSwitchOn = false;
+    m_isTrafficBlocked = false;
 
 #if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
     IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
@@ -62,6 +67,16 @@ void OpenVpnProtocol::cleanupResources()
 
 void OpenVpnProtocol::stop()
 {
+    stopConnection(false);
+}
+
+void OpenVpnProtocol::stopForReconnect()
+{
+    stopConnection(m_isTrafficBlocked);
+}
+
+void OpenVpnProtocol::stopConnection(bool keepBlocked)
+{
     qDebug() << "OpenVpnProtocol::stop()";
     m_answerLimit.stop();
 
@@ -74,7 +89,7 @@ void OpenVpnProtocol::stop()
         setConnectionState(Vpn::ConnectionState::Disconnecting);
     }
 
-    cleanupResources();
+    cleanupResources(keepBlocked);
 
     if (wasActive || m_connectionState == Vpn::ConnectionState::Disconnecting) {
         setConnectionState(Vpn::ConnectionState::Disconnected);
@@ -181,7 +196,7 @@ void OpenVpnProtocol::updateRouteGateway(QString line)
 
 ErrorCode OpenVpnProtocol::start()
 {
-    cleanupResources();
+    cleanupResources(m_isTrafficBlocked);
 
     if (!QFileInfo::exists(configPath())) {
         setLastError(ErrorCode::OpenVpnConfigMissing);
@@ -340,7 +355,12 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 sendByteCount();
                 stopTimeoutTimer();
                 m_wasConnected = true;
+                m_isTrafficBlocked = false;
                 setConnectionState(Vpn::ConnectionState::Connected);
+                continue;
+            } else if (line.section(',', 1, 1) == "CONNECTED") {
+                // "ERROR" or "ROUTE_ERROR": the tunnel is up, but some traffic may go around it.
+                QTimer::singleShot(0, this, [this] { endStartWithError(ErrorCode::TunnelNetworkSetupFailed); });
                 continue;
             } else if (line.contains("EXITING,SIGTER")) {
                 // openVpnStateSigTermHandler();
@@ -407,8 +427,13 @@ void OpenVpnProtocol::endStartWithError(ErrorCode error)
         // Its end is no news after the error.
         disconnect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this, nullptr);
     }
-    stop();
-    setLastError(error);
+    // The user has seen "Connected" before, so with the kill switch on nothing may go out without the VPN now. The rules
+    // that OpenVPN's own reconnect kept stay until the user disconnects.
+    m_isTrafficBlocked = m_wasConnected && m_isKillSwitchOn;
+    const bool isBlocked = m_isTrafficBlocked;
+    stopConnection(isBlocked);
+    emit trafficBlockedChanged(isBlocked);
+    setLastError(isBlocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : error);
 }
 
 void OpenVpnProtocol::updateVpnGateway(const QString &line)
@@ -433,6 +458,7 @@ void OpenVpnProtocol::updateVpnGateway(const QString &line)
                             if (m_vpnLocalAddress == netInterfaces.at(i).addressEntries().at(j).ip().toString()) {
                                 if (QVariant(m_configData.value(configKey::killSwitchOption).toString()).toBool()) {
                                     iface->enableKillSwitch(m_configData, netInterfaces.at(i).index());
+                                    m_isKillSwitchOn = true;
                                 }
                                 m_configData.insert("vpnAdapterIndex", netInterfaces.at(i).index());
                                 m_configData.insert("vpnGateway", m_vpnGateway);
@@ -453,6 +479,8 @@ void OpenVpnProtocol::updateVpnGateway(const QString &line)
                         QRemoteObjectPendingReply<bool> reply = iface->enableKillSwitch(m_configData, 0);
                         if (!reply.waitForFinished(1000) || !reply.returnValue()) {
                             qWarning() << "OpenVpnProtocol::updateVpnGateway(): Failed to enable killswitch";
+                        } else {
+                            m_isKillSwitchOn = true;
                         }
                     });
                 }

@@ -21,6 +21,8 @@ public:
 
     ErrorCode start() override;
     void stop() override;
+    // CoCo: a retry from the blocked state must not open the firewall first.
+    void stopForReconnect() override;
 
     ErrorCode prepare() override;
     static QString defaultConfigFileName();
@@ -30,7 +32,8 @@ protected slots:
     void onReadyReadDataFromManagementServer();
 
 private:
-    void cleanupResources();
+    void cleanupResources(bool keepBlocked);
+    void stopConnection(bool keepBlocked);
     QString configPath() const;
     bool openVpnProcessIsRunning() const;
     bool sendTermSignal();
@@ -60,6 +63,8 @@ private:
     void endStartWithError(ErrorCode error);
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
+    bool m_isKillSwitchOn = false;
+    bool m_isTrafficBlocked = false; // by the kill switch, after an error
 
     QSharedPointer<IpcProcessInterfaceReplica> m_openVpnProcess;
 };

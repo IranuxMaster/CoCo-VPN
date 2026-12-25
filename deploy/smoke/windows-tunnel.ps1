@@ -585,7 +585,15 @@ function Wait-AppText([System.Diagnostics.Process]$app, [string]$text, [int]$sec
     return $false
 }
 
-# The app with the real OpenVPN program: a server that does not answer, one that does, and a program that cannot start.
+function Start-OpenVpnServer([string]$directory, [string]$config) {
+    $path = Join-Path $directory 'server.conf'
+    Set-Content -LiteralPath $path -Value $config -Encoding ascii
+    return Start-Process -FilePath (Join-Path $directory 'openvpn-server.exe') -ArgumentList '--config', "`"$path`"" -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $directory 'server.log')
+}
+
+# The app with the real OpenVPN program: a server that does not answer, one that does, one that sends a route which cannot
+# be set (first after a restart of the server, then at once), and a program that cannot start.
 # The app is in Persian since Test-App, and its first server is the one imported there.
 function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
     Note "Tunnel round: $name"
@@ -594,10 +602,10 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 420
+        $watchdog = Start-Watchdog 720
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
-        $profileText = @('client', 'dev tun', 'proto udp', "remote $localIp $port", 'nobind', 'ifconfig 10.77.0.2 10.77.0.1',
+        $profileText = @('client', 'dev tun', 'proto udp', "remote $localIp $port", 'nobind', 'persist-key', 'persist-tun',
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
 
         # Holds the port and says nothing.
@@ -624,25 +632,47 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
 
         # The same program under another name, because the app ends every other openvpn.exe. It has no network adapter.
         Copy-Item -LiteralPath $program.DirectoryName -Destination $directory -Recurse -Force
-        $serverExe = Join-Path $directory 'openvpn-server.exe'
-        Move-Item -LiteralPath (Join-Path $directory 'openvpn.exe') -Destination $serverExe -Force
-        $serverConfig = Join-Path $directory 'server.conf'
-        @('dev null', 'proto udp', "lport $port", 'tls-server', 'dh none', "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n" |
-            Set-Content -LiteralPath $serverConfig -Encoding ascii
-        $serverLog = Join-Path $directory 'server.log'
-        $server = Start-Process -FilePath $serverExe -ArgumentList '--config', "`"$serverConfig`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverLog
+        Move-Item -LiteralPath (Join-Path $directory 'openvpn.exe') -Destination (Join-Path $directory 'openvpn-server.exe') -Force
+        $serverConfig = @('dev null', 'proto udp', "lport $port", 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
+            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'keepalive 2 8',
+            "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n"
+        $badRoute = 'push "route 10.99.0.0 255.255.255.0 10.98.0.2"' + "`n"
+        $server = Start-OpenVpnServer $directory $serverConfig
 
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
         @('--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
-        Check (@(Get-NetIPAddress -IPAddress '10.77.0.2' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
+        Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
         $null = Save-Screenshot 'openvpn-connected.png' -InLog
         Start-Sleep -Seconds 70
         Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
         Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
+        $app.Kill(); $app.WaitForExit()
+
+        # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'متصل' 60) "${name}: connected again"
+        $server.Kill(); $server.WaitForExit()
+        $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
+        Check (Wait-AppText $app 'قطع شد یا برقرار نشد' 60) "${name}: a route that cannot be set ends a connection that worked"
+        $null = Save-Screenshot 'openvpn-route-later.png' -InLog
+        Check ((Get-OpenVpnCount) -eq 0) "${name}: OpenVPN has ended"
+        Check (-not (Test-Internet $internetIp)) "${name}: the kill switch still blocks the internet"
+        Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed"
+        Start-Sleep -Seconds 2
+        Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${name}: the notice has its button"
+        Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+        $app.Kill(); $app.WaitForExit()
+
+        # The same on a first connection, which never protected anything.
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'اعمال نشد' 60) "${name}: a route that cannot be set ends a first connection"
+        $null = Save-Screenshot 'openvpn-route-first.png' -InLog
+        Check ((Get-OpenVpnCount) -eq 0) "${name}: OpenVPN has ended there too"
+        Check (Wait-Internet $internetIp 15) "${name}: a first connection that fails does not block traffic"
         $app.Kill(); $app.WaitForExit()
 
         # A program that is not there.
