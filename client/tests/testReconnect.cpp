@@ -29,7 +29,10 @@ public:
         ++starts;
         setConnectionState(Vpn::ConnectionState::Connecting);
         runOnce(duringStart);
-        setConnectionState(Vpn::ConnectionState::Connected);
+        if (!answers) {
+            emit trafficBlockedChanged(blocks);
+        }
+        setConnectionState(answers ? Vpn::ConnectionState::Connected : Vpn::ConnectionState::Error);
         return ErrorCode::NoError;
     }
 
@@ -46,6 +49,8 @@ public:
         isStopping = false;
     }
 
+    bool answers = true;
+    bool blocks = true; // the kill switch is on
     bool reportsDisconnecting = false;
     bool isStopping = false;
     bool *destroyedWhileStopping = nullptr;
@@ -68,11 +73,13 @@ class FakeConnection : public VpnConnection
 {
 public:
     FakeConnection() : VpnConnection(nullptr, nullptr) { }
+    using VpnConnection::onServerChange;
 
     void use(const QSharedPointer<FakeProtocol> &protocol)
     {
         m_vpnProtocol = protocol;
         connect(protocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
+        connect(protocol.data(), &VpnProtocol::trafficBlockedChanged, this, &FakeConnection::setTrafficBlocked);
     }
 
     // What happens while the real connection waits for the service after a new state.
@@ -141,6 +148,68 @@ private slots:
         m_connection->reconnectToVpn();
 
         QCOMPARE(m_protocol->starts, 1);
+    }
+
+    void aLostReconnectIsTriedAgain_data()
+    {
+        QTest::addColumn<bool>("messageShown");
+        QTest::newRow("at once") << false;
+        QTest::newRow("after the user interface showed the message") << true;
+    }
+
+    void aLostReconnectIsTriedAgain()
+    {
+        QFETCH(bool, messageShown);
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        if (messageShown) {
+            m_connection->setConnectionState(Vpn::ConnectionState::Disconnected);
+        }
+
+        m_connection->reconnectToVpn(); // the next network change, still without an answer
+        QCOMPARE(m_protocol->starts, 3);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+
+        m_protocol->answers = true;
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 4);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    // With an open internet the user has seen the message and goes on without the VPN.
+    void noRetryWithoutABlock()
+    {
+        m_protocol->answers = false;
+        m_protocol->blocks = false;
+        m_connection->reconnectToVpn();
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    void noRetryAfterAServerChange()
+    {
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        m_connection->onServerChange();
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    void noRetryAfterADisconnect()
+    {
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        m_connection->disconnectFromVpn();
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
     }
 
     void disconnectDuringTheStop()

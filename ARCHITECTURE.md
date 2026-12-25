@@ -99,8 +99,10 @@ flowchart LR
   (shipped as `libdnstt.so` in that module's jniLibs) as a child process, keeps CoCo's own app out of the VPN
   so the child's queries bypass the tunnel, and hands `Xray.instance` the config pointed at the local port.
   Rules shared by all of these: `core/utils/dnstt/dnsttUtils`. Plan: `docs/plans/D1-dns-tunnel.md`.
-- **Mobile.** Android runs the tunnel in `client/android` (`AmneziaVpnService.kt`), iOS and macOS NE in
-  a Network Extension (`client/ios`, `client/platforms/ios`); `androidVpnProtocol.cpp` and the iOS
+- **Mobile.** Android runs the tunnel in `client/android` (`AmneziaVpnService.kt`), each protocol family in its own
+  service process. Never link a VPN library to the app or list it in `QT_ANDROID_EXTRA_LIBS`: Qt would load it into
+  the screen process too, and two Go runtimes in one process crash it (`client/cmake/android.cmake`). iOS and macOS NE
+  run the tunnel in a Network Extension (`client/ios`, `client/platforms/ios`); `androidVpnProtocol.cpp` and the iOS
   controller bridge from C++.
 - **Persistence.** All state is local: `SecureQSettings` (`client/secureQSettings.*`) encrypts values;
   the key lives in the OS keychain (qtkeychain submodule). Keys of note: servers (`Servers/...` via
@@ -143,7 +145,9 @@ the Amnezia gateway features.
 
 The app's internal names are still Amnezia's (`PROJECT AmneziaVPN`, `AmneziaApplication`,
 `amnezia::` namespace, `AmneziaVPN-service`, translation file names). The brand is set in
-`client/cmake/branding/common.cmake`, installer scripts, `metadata/` and `.rc.in` files. Do not rename
+`client/cmake/branding/common.cmake`, installer scripts, `metadata/` and `.rc.in` files. On Windows every name that the
+system sees is CoCo's own, so that the app works beside an installed AmneziaVPN: `docs/ai/CHANGE_MAP.md`, "Windows
+identity". Do not rename
 internal identifiers: it would make every upstream merge conflict.
 
 ## 6. Relationship to upstream

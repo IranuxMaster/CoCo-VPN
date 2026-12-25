@@ -14,7 +14,7 @@ ColumnLayout {
     WarningType {
         Layout.fillWidth: true
 
-        textString: qsTr("The VPN connection failed and KillSwitch is blocking the internet. Connect again, or disconnect to use the internet without the VPN.")
+        textString: qsTr("Your internet is blocked now, because the VPN connection was lost or failed and KillSwitch is on. Connect again, or disconnect to use the internet without the VPN.")
         iconPath: "qrc:/images/controls/alert-circle.svg"
     }
 

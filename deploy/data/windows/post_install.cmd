@@ -1,7 +1,6 @@
-sc stop AmneziaWGTunnel$AmneziaVPN
-sc delete AmneziaWGTunnel$AmneziaVPN
-taskkill /IM "AmneziaVPN-service.exe" /F
+rem CoCo VPN only: other VPN apps must stay as they are.
+sc stop AmneziaWGTunnel$CoCoVPN
+sc delete AmneziaWGTunnel$CoCoVPN
 taskkill /IM "CoCoVPN-service.exe" /F
-taskkill /IM "AmneziaVPN.exe" /F
 taskkill /IM "CoCoVPN.exe" /F
 exit /b 0
