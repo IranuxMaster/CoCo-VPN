@@ -1,8 +1,8 @@
 # The VPN part of windows-smoke.ps1, which loads this file and provides Note and Check.
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
-# through it. Five rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, and the
-# kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
+# through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
+# itself, and the kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
 # all traffic in the tunnel, split tunnelling and a default route through the tunnel.
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
@@ -201,7 +201,8 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched before the restart"
 
         Stop-Peer $peer
-        # With $holdPort something still takes the packets, as when a server hangs, but nothing answers.
+        # With $holdPort something still takes the packets, as when a server hangs, but nothing answers: a comparison
+        # that needs no patch in the tunnel library.
         if ($holdPort) { $holder = [System.Net.Sockets.UdpClient]::new($port) }
         # These requests are the traffic that finds no server.
         Check ((Get-TunnelPage $config.peerIp 15) -eq '') "${name}: no page while the server is away"
@@ -217,7 +218,8 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
-        if ($service) { $service.Pipe.Dispose() }
+        # The tunnel outlives the pipe, and would disturb the next rounds.
+        if ($service) { try { Send-Service $service @{ type = 'deactivate' }; $null = Wait-TunnelGone } catch { }; $service.Pipe.Dispose() }
         if ($holder) { $holder.Dispose() }
         Stop-Peer $peer
         Remove-Item -LiteralPath $keysPath -ErrorAction SilentlyContinue
@@ -240,8 +242,8 @@ function Test-LateServer([string]$name, [string]$peerExe, [string]$localIp, [int
         Send-Service $service (New-Activation $config $localIp $false $false $false)
         Check ((Wait-Service $service @('connected', 'activationFailed') 8).type -eq 'nothing') "${name}: no answer while the server is away"
         $peer = Start-Peer $peerExe $port $true $keysPath
-        # The service gives up 30 s after the start.
-        Check ((Wait-Service $service @('connected', 'activationFailed')).type -eq 'connected') "${name}: connected once the server is there"
+        # The app gives up 30 s after the start, the service itself does not.
+        Check ((Wait-Service $service @('connected', 'activationFailed') 20).type -eq 'connected') "${name}: connected once the server is there"
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched through the tunnel"
 
         Send-Service $service @{ type = 'deactivate' }
@@ -249,7 +251,8 @@ function Test-LateServer([string]$name, [string]$peerExe, [string]$localIp, [int
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
-        if ($service) { $service.Pipe.Dispose() }
+        # The tunnel outlives the pipe, and would disturb the next rounds.
+        if ($service) { try { Send-Service $service @{ type = 'deactivate' }; $null = Wait-TunnelGone } catch { }; $service.Pipe.Dispose() }
         Stop-Peer $peer
         Remove-Item -LiteralPath $keysPath -ErrorAction SilentlyContinue
     }
@@ -633,7 +636,11 @@ function Test-AllTunnels {
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
-        & go version -m (Join-Path $InstallRoot 'tunnel.dll') 2>&1 | Where-Object { $_ -match 'go1|amneziawg|wintun' } | ForEach-Object { Note "  tunnel library: $_" }
+        $library = & go version -m (Join-Path $InstallRoot 'tunnel.dll') 2>&1 | Where-Object { $_ -match 'go1|amneziawg|wintun' }
+        $library | ForEach-Object { Note "  tunnel library: $_" }
+        # A module that was built from the recipe's patched copy is listed without its hash.
+        $module = @($library | Where-Object { $_ -match 'dep\s+github\.com/amnezia-vpn/amneziawg-go' })
+        Check ($module.Count -eq 1 -and $module[0] -notmatch 'h1:') 'the tunnel library is the one built from our recipe'
         Test-Restart 'the server restarts while connected, WireGuard' $peerExe $localIp 31887 $false $false $false
         Test-Restart 'the server restarts while connected, AmneziaWG' $peerExe $localIp 31888 $true $false $false
         Test-Restart 'the server restarts while connected, kill switch' $peerExe $localIp 31889 $true $true $false
