@@ -2,7 +2,7 @@
 # then uninstalls. Not the user's click path: the installer starts the service and the app from its Finish button
 # (componentscript.js), which a command-line install does not press, so this script starts them itself. The wizard
 # pages and that automatic start still need a hands-on check.
-# It proves nothing about a VPN connection: no server is configured.
+# Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
@@ -54,6 +54,8 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
     Note "  $name exit code $($process.ExitCode)"
     return $process.ExitCode
 }
+
+. (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 
 # 1. Install
 $exit = Run 'install' $InstallerPath @('install', '--root', $InstallRoot, '--accept-licenses', '--default-answer', '--confirm-command') 900
@@ -115,9 +117,12 @@ Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Applic
     Where-Object { $_.Message -match [regex]::Escape($appName) } |
     ForEach-Object { Note "  crash event: $(($_.Message -split "`n")[0..2] -join ' | ')" ; $failures.Add('Windows recorded an application crash') }
 
-# 4. Uninstall
+# 4. VPN connection, with the app closed: the service answers every program connected to it
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
+try { Test-AllTunnels } catch { Check $false "VPN connection test: $($_.Exception.Message)" }
+
+# 5. Uninstall
 $exit = Run 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
 Check ($exit -eq 0) 'uninstaller finished with exit code 0'
 Start-Sleep -Seconds 5
