@@ -8,6 +8,7 @@ WebpackShopTest 17
 DnsttUtilsTest 24
 XraySerializationTest 8
 ConfigFormatVersionTest 8
+ReconnectTest 9
 OpenSSLLibraryTest 5
 SettingsSignalsTest 12
 UiLanguageModelAndControllerTest 5
