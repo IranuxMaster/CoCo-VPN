@@ -60,13 +60,15 @@ function Start-LogCheck {
     # The app switches logging off again 14 days after this date, or at once without it.
     New-ItemProperty -LiteralPath $logSettings -Name 'logEnableDate' -PropertyType String -Value (Get-Date -Format s) -Force | Out-Null
     $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
-    for ($i = 0; $i -lt 60 -and ((Get-LogLength 'app') -eq 0 -or (Get-LogLength 'service') -eq 0); $i++) { Start-Sleep -Milliseconds 500 }
+    for ($i = 0; $i -lt 60 -and ((Get-LogLength 'app') -eq 0 -or @(Read-Logs 'service').Count -eq 0); $i++) { Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
     if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
     $script:logLengthBefore = @{}
     foreach ($who in $logFolders.Keys) {
         $script:logLengthBefore[$who] = Get-LogLength $who
-        Check ($logLengthBefore[$who] -gt 0) "logs: the $who writes its log"
+        # Only the file: the service opens it now, but has nothing to write before the first connection. Test-Logs
+        # checks that both logs grew.
+        Check (@(Read-Logs $who).Count -gt 0) "logs: the $who has opened its log"
     }
 }
 
