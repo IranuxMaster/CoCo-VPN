@@ -142,10 +142,12 @@ internal identifiers: it would make every upstream merge conflict.
 
 ## 6. Relationship to upstream
 
+- CoCo is an independent product that takes selected upstream work after review and test. The policy (which
+  paths follow upstream, what is taken and when, how a port is tested, licence) and the review log are in
+  `docs/UPSTREAM.md`.
 - The repository started as a snapshot (`323d8eb Import CoCo VPN source snapshot`) without upstream
-  history, so `git merge upstream/dev` does not work. To take an upstream fix, diff the upstream
-  release tag against the snapshot's base version (5.0.3.1) and apply the relevant hunks, or cherry-pick
-  by patch. Record each upstream sync in `CHANGELOG.md`.
+  history, so `git merge upstream/dev` does not work. Fixes are ported one by one; the base to diff
+  against is upstream commit `94b51df2` (5.0.3.1, which has no tag).
 - Keep CoCo changes in new files or clearly bounded blocks where possible (new pages, new
   controllers, `client/ui/share/`), and keep upstream files' structure, to keep that diff small.
 - Licence: GPL-3.0 (inherited). Distributed builds must publish their source.
