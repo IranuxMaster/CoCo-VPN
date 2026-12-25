@@ -70,7 +70,7 @@ signals:
 
 protected slots:
     void onBytesChanged(quint64 receivedBytes, quint64 sentBytes);
-    void onConnectionStateChanged(Vpn::ConnectionState state);
+    virtual void onConnectionStateChanged(Vpn::ConnectionState state);
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
@@ -88,6 +88,8 @@ private:
     // Only for iOS for now, check counters
     QTimer m_checkTimer;
 
+    QTimer m_pendingTimer;
+
 #ifdef Q_OS_ANDROID
    AndroidVpnProtocol* androidVpnProtocol = nullptr;
 
@@ -97,13 +99,28 @@ private:
 
    Vpn::ConnectionState m_connectionState;
 
-   // Stopping and starting run the event loop, so the user can press a button in the middle of a reconnect. The
-   // request then waits until the protocol's own call has returned; the last one wins.
-   bool m_isReconnecting = false;
-   std::function<void()> m_afterReconnect;
+   // Every operation waits for the service, which runs the event loop, so the next request can arrive in the middle of
+   // it. One operation runs at a time and one request waits for its turn; the last request wins.
+   enum class Operation { None, Connect, Disconnect, Reconnect, StateChange };
+   Operation m_operation = Operation::None;
+   Operation m_pendingOperation = Operation::None;
+   std::function<void()> m_pendingAction;
+   quint64 m_stateNumber = 0;
    bool m_hasFailed = false; // an error was reported since the reconnect began
    // The user changed the servers since the last connect, so a lost connection is not restored by itself.
    bool m_hasServerChange = false;
+   bool isBusy() const;
+   void request(Operation operation, const std::function<void()> &action);
+   void run(Operation operation, const std::function<void()> &action);
+   void runPending();
+
+   void doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration);
+   void doDisconnect();
+   void doReconnect();
+
+   void applyConnectionState(Vpn::ConnectionState state);
+   void showState(Vpn::ConnectionState state);
+   void onProtocolError(amnezia::ErrorCode error);
 
    bool m_trafficBlocked = false;
 
