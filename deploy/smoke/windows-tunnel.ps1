@@ -2,7 +2,7 @@
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Five rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, and the
-# kill switch when a connection ends or fails. Not covered: the app's own buttons, a remote server, the kill switch with
+# kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
 # all traffic in the tunnel, split tunnelling and a default route through the tunnel.
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
@@ -217,6 +217,29 @@ function Start-Watchdog([int]$seconds) {
         '-NoProfile', '-Command', "`"Start-Sleep $seconds; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
 }
 
+# Presses a button of the app by its text, through Windows UI Automation, as a screen reader does.
+function Invoke-AppButton([System.Diagnostics.Process]$app, [string]$text) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    for ($i = 0; $i -lt 10; $i++) {
+        foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
+            $buttons = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+                $_.Current.Name -eq $text -and -not $_.Current.IsOffscreen -and $_.GetSupportedPatterns() -contains [System.Windows.Automation.InvokePattern]::Pattern })
+            if ($buttons.Count -gt 0) {
+                $buttons[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return $true
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+    foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
+        $names = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') '$($_.Current.Name)'" }
+        Note "  no button '$text'; the app shows: $($names -join ', ')"
+    }
+    return $false
+}
+
 # The app itself: it imports a profile and connects (its own command-line options), with the kill switch on as by default.
 # Then the tunnel is ended, and the screenshots show what a user sees.
 function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
@@ -226,7 +249,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
     $watchdog = $null
     $internetIp = ([System.Net.Dns]::GetHostAddresses('github.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
     try {
-        $watchdog = Start-Watchdog 180
+        $watchdog = Start-Watchdog 240
         $peer = Start-Peer $peerExe $port $true
         $config = $peer.Config
         $lines = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280')
@@ -254,8 +277,14 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (-not (Test-Internet $internetIp)) "${name}: it stays blocked while the app is open"
         Check (-not $app.HasExited) "${name}: the app is still running"
 
+        # Closes the error message, then uses the notice's own button.
+        Check (Invoke-AppButton $app 'Close') "${name}: the error message can be closed"
+        Start-Sleep -Seconds 2
+        $null = Save-Screenshot 'app-notice.png' -InLog
+        Check (Invoke-AppButton $app 'Disconnect and unblock the internet') "${name}: the notice has its button"
+        Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+
         $app.Kill()
-        Check (Wait-Internet $internetIp 20) "${name}: the block ends when the app is closed"
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
