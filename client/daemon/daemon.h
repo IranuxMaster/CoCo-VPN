@@ -36,6 +36,11 @@ class Daemon : public QObject {
   virtual bool deactivate(bool emitSignals = true);
   virtual QJsonObject getStatus();
 
+  // CoCo: whether traffic is being kept blocked after a failed activation, and
+  // the notice that no app is connected to the service any more.
+  virtual bool isTrafficBlocked() const { return false; }
+  virtual void clientsGone() {}
+
   // Callback before any Activating measure is done
   virtual void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) {
       Q_UNUSED(config)  };
@@ -52,6 +57,8 @@ class Daemon : public QObject {
    * and connected systems should rollback
    */
   void activationFailure();
+  // CoCo: the tunnel ended after activate() but before its first handshake.
+  void activationLost();
   void disconnected();
   void backendFailure(DaemonError reason = DaemonError::ERROR_FATAL);
 

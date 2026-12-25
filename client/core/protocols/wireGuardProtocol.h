@@ -21,6 +21,7 @@ public:
 
     ErrorCode start() override;
     void stop() override;
+    void keepTrafficBlocked() override;
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();
@@ -28,6 +29,8 @@ public:
 private:
 
     QScopedPointer<ControllerImpl> m_impl;
+    bool m_wasConnected = false;
+    bool m_keepTrafficBlocked = false;
 };
 
 #endif // WIREGUARDPROTOCOL_H

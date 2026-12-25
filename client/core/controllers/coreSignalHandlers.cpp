@@ -363,6 +363,30 @@ void CoreSignalHandlers::initStrictKillSwitchHandler()
 {
     connect(m_coreController->m_settingsUiController, &SettingsUiController::strictKillSwitchEnabledChanged, m_coreController->m_connectionController,
             &ConnectionController::onKillSwitchModeChanged);
+
+    // Turning the kill switch off also ends the block that a failed connection left.
+    connect(m_coreController->m_settingsUiController, &SettingsUiController::killSwitchEnabledChanged, this, [this]() {
+        if (!m_coreController->m_settingsUiController->isKillSwitchEnabled()
+            && m_coreController->m_connectionUiController->isTrafficBlocked()) {
+            m_coreController->m_connectionUiController->closeConnection();
+        }
+    });
+
+    // Without a server the app shows the setup page, which has no way to end the block.
+    auto endBlockWithoutServers = [this]() {
+        if (m_coreController->m_serversRepository->serversCount() == 0
+            && m_coreController->m_connectionUiController->isTrafficBlocked()) {
+            m_coreController->m_connectionUiController->closeConnection();
+        }
+    };
+    connect(m_coreController->m_serversRepository, &SecureServersRepository::serverRemoved, this, endBlockWithoutServers);
+    connect(m_coreController->m_settingsUiController, &SettingsUiController::restoreBackupFinished, this, endBlockWithoutServers);
+    // Emitted before the servers are cleared, so their number says nothing yet.
+    connect(m_coreController->m_appSettingsRepository, &SecureAppSettingsRepository::settingsCleared, this, [this]() {
+        if (m_coreController->m_connectionUiController->isTrafficBlocked()) {
+            m_coreController->m_connectionUiController->closeConnection();
+        }
+    });
 }
 
 void CoreSignalHandlers::initAndroidSettingsHandler()

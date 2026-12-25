@@ -25,6 +25,7 @@ class DaemonLocalServerConnection final : public QObject {
 
   void connected(const QString& pubkey);
   void disconnected();
+  void activationFailed();
   void backendFailure(DaemonError err);
 
   void write(const QJsonObject& obj);
