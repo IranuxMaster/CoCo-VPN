@@ -77,6 +77,7 @@ namespace amnezia
         TunnelActivationFailedTrafficBlocked = 705,
         TunnelNoAnswer = 706,
         TunnelNoAnswerTrafficBlocked = 707,
+        TunnelLostNoAnswer = 710,
 
         // 3rd party utils errors
         OpenSslFailed = 800,

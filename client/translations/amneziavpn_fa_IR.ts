@@ -443,6 +443,11 @@ Already installed containers were found on the server. All installed containers 
         <translation>اینترنت شما بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد. برای اتصال دوباره یا قطع اتصال اینجا کلیک کنید.</translation>
     </message>
     <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. Your internet now works without the VPN.</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. اینترنت شما الان بدون ⁦VPN⁩ کار می‌کند.</translation>
+    </message>
+    <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
         <location filename="../ui/utils/notificationHandler.cpp" line="64"/>
         <source>CoCo VPN</source>
@@ -6429,6 +6434,11 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The server did not answer. It may be blocked on this network. Try another connection method or another server</source>
         <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. Your internet now works without the VPN</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. اینترنت شما الان بدون ⁦VPN⁩ کار می‌کند</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>

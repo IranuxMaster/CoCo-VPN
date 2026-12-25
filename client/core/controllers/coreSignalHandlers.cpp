@@ -92,6 +92,9 @@ void CoreSignalHandlers::initErrorMessagesHandler()
 {
     connect(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred, this, [this](ErrorCode errorCode) {
         emit m_coreController->m_pageController->showErrorMessage(errorCode);
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+        m_coreController->m_notificationHandler->onConnectionError(errorCode);
+#endif
         m_coreController->m_connectionController->setConnectionState(Vpn::ConnectionState::Disconnected);
     });
 

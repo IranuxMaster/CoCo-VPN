@@ -92,6 +92,17 @@ void NotificationHandler::setTrafficBlocked(bool blocked)
     }
 }
 
+void NotificationHandler::onConnectionError(amnezia::ErrorCode error)
+{
+    if (error != amnezia::ErrorCode::TunnelLostNoAnswer) {
+        return;
+    }
+    // This says more than "VPN Disconnected", which would replace it.
+    m_connected = false;
+    notifyInternal(ConnectionLost, tr("CoCo VPN"),
+                   tr("The VPN connection was lost and the server did not answer. Your internet now works without the VPN."), 10000);
+}
+
 void NotificationHandler::onTranslationsUpdated()
 {
 }

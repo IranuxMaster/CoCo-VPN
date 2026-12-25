@@ -422,6 +422,11 @@ if(NOT ANDROID)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
 
+    # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
+    add_executable(test_no_answer testNoAnswer.cpp)
+    target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)
+    add_test(NAME NoAnswerTest COMMAND test_no_answer)
+
     # CoCo: which SSH host keys are trusted; the connection tests start a local sshd and skip without one
     add_executable(test_ssh_host_key_trust ssh/testSshHostKeyTrust.cpp)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
