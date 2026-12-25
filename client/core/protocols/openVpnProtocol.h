@@ -58,10 +58,12 @@ private:
     void updateRouteGateway(QString line);
     void updateVpnGateway(const QString &line);
 
-    // CoCo: the first connection ends when no server answers.
+    // CoCo: the first connection ends when no server answers, and every one when OpenVPN fails.
     void onNoAnswer();
-    void endStartWithError(ErrorCode error);
+    void endWithError(ErrorCode error);
     bool blockAllTraffic();
+    bool isUp() const;
+    bool isBlockedAfterLoss() const;
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after an error

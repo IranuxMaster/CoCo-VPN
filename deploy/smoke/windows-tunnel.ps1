@@ -597,6 +597,18 @@ function Start-OpenVpnServer([string]$directory, [string]$config) {
         -RedirectStandardOutput (Join-Path $directory 'server.log')
 }
 
+# A connection that worked has ended with an error: the internet is blocked, and the page says so and offers the way out.
+function Test-OpenVpnBlock([System.Diagnostics.Process]$app, [string]$internetIp, [string]$case, [string]$picture) {
+    Check (Wait-AppText $app 'قطع شد یا برقرار نشد' 120) "${case}: the app says that the connection was lost"
+    $null = Save-Screenshot $picture -InLog
+    Check (Wait-OpenVpnGone) "${case}: OpenVPN has ended"
+    Check (-not (Test-Internet $internetIp)) "${case}: the kill switch blocks the internet"
+    Check (Invoke-AppButton $app 'بستن') "${case}: the message can be closed"
+    Start-Sleep -Seconds 2
+    Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${case}: the notice has its button"
+    Check (Wait-Internet $internetIp 15) "${case}: the button ends the block"
+}
+
 # The app with the real OpenVPN program: a server that does not answer, one that does, one that sends a route which cannot
 # be set (first after a restart of the server, then at once), and a program that cannot start.
 # The app is in Persian since Test-App, and its first two servers are the ones imported there.
@@ -657,19 +669,19 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         $app.Kill(); $app.WaitForExit()
 
+        # OpenVPN ends by itself while connected. The kill switch is on.
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'متصل' 60) "${name}: connected before OpenVPN ends"
+        Get-Process -Name 'openvpn' | Stop-Process -Force
+        Test-OpenVpnBlock $app $internetIp "${name}, OpenVPN ended by itself" 'openvpn-ended.png'
+        $app.Kill(); $app.WaitForExit()
+
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected again"
         $server.Kill(); $server.WaitForExit()
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
-        Check (Wait-AppText $app 'قطع شد یا برقرار نشد' 120) "${name}: a route that cannot be set ends a connection that worked"
-        $null = Save-Screenshot 'openvpn-route-later.png' -InLog
-        Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended"
-        Check (-not (Test-Internet $internetIp)) "${name}: the kill switch still blocks the internet"
-        Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed"
-        Start-Sleep -Seconds 2
-        Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${name}: the notice has its button"
-        Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+        Test-OpenVpnBlock $app $internetIp "${name}, a route that cannot be set after a reconnect" 'openvpn-route-later.png'
         $app.Kill(); $app.WaitForExit()
 
         # The same on a first connection, which never protected anything.

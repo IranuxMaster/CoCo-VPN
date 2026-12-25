@@ -295,7 +295,7 @@ ErrorCode OpenVpnProtocol::start()
         qDebug() << "PrivilegedProcess errorOccurred" << error;
         if (error == QProcess::FailedToStart) {
             // No "finished" follows, so nothing else would end the wait. Later, because the stop releases the sender.
-            QTimer::singleShot(0, this, [this] { endStartWithError(ErrorCode::OpenVpnExecutableMissing); });
+            QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::OpenVpnExecutableMissing); });
         }
     });
 
@@ -303,7 +303,15 @@ ErrorCode OpenVpnProtocol::start()
             [&](QProcess::ProcessState newState) { qDebug() << "PrivilegedProcess stateChanged" << newState; });
 
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this,
-            [&]() { setConnectionState(Vpn::ConnectionState::Disconnected); });
+            [this]() {
+                if (isUp() && isBlockedAfterLoss()) {
+                    // Nobody has asked for the end, and the internet stays blocked, so the page has to say why. Later,
+                    // because the stop releases the sender.
+                    QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::OpenVpnUnknownError); });
+                    return;
+                }
+                setConnectionState(Vpn::ConnectionState::Disconnected);
+            });
 
     m_openVpnProcess->start();
 
@@ -359,10 +367,13 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 continue;
             } else if (line.section(',', 1, 1) == "CONNECTED") {
                 // "ERROR" or "ROUTE_ERROR": the tunnel is up, but some traffic may go around it.
-                QTimer::singleShot(0, this, [this] { endStartWithError(ErrorCode::TunnelNetworkSetupFailed); });
+                QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::TunnelNetworkSetupFailed); });
                 continue;
             } else if (line.contains("EXITING,SIGTER")) {
                 // openVpnStateSigTermHandler();
+                if (isUp() && isBlockedAfterLoss()) {
+                    continue; // it ends by itself, and "finished" follows
+                }
                 setConnectionState(Vpn::ConnectionState::Disconnecting);
                 continue;
             } else if (line.contains("RECONNECTING")) {
@@ -407,30 +418,29 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
 void OpenVpnProtocol::onNoAnswer()
 {
     if (!m_wasConnected) {
-        endStartWithError(ErrorCode::TunnelNoAnswer);
+        endWithError(ErrorCode::TunnelNoAnswer);
     }
 }
 
-void OpenVpnProtocol::endStartWithError(ErrorCode error)
+void OpenVpnProtocol::endWithError(ErrorCode error)
 {
     // The stop below releases the process, so it must not run inside one of this protocol's own waits.
     if (QThread::currentThread()->loopLevel() > 1) {
-        QTimer::singleShot(20, this, [this, error] { endStartWithError(error); });
+        QTimer::singleShot(20, this, [this, error] { endWithError(error); });
         return;
     }
-    if (m_connectionState != Vpn::ConnectionState::Connecting && m_connectionState != Vpn::ConnectionState::Reconnecting) {
+    if (m_connectionState != Vpn::ConnectionState::Connecting && !isUp()) {
         return;
     }
-    qWarning() << "OpenVpnProtocol: the connection did not start" << error;
+    qWarning() << "OpenVpnProtocol: the connection ends with an error" << error;
     if (m_openVpnProcess) {
         // Its end is no news after the error.
         disconnect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this, nullptr);
     }
     // The user has seen "Connected" before, so with the kill switch on nothing may go out without the VPN now, until the
     // user disconnects.
-    const bool isBlocked = m_wasConnected && QVariant(m_configData.value(configKey::killSwitchOption).toString()).toBool()
-            && blockAllTraffic();
-    if (m_connectionState != Vpn::ConnectionState::Connecting && m_connectionState != Vpn::ConnectionState::Reconnecting) {
+    const bool isBlocked = isBlockedAfterLoss() && blockAllTraffic();
+    if (m_connectionState != Vpn::ConnectionState::Connecting && !isUp()) {
         return; // the user has disconnected meanwhile, which also ended the block
     }
     m_isTrafficBlocked = isBlocked;
@@ -438,6 +448,16 @@ void OpenVpnProtocol::endStartWithError(ErrorCode error)
     emit trafficBlockedChanged(isBlocked);
     stopConnection(isBlocked);
     setLastError(isBlocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : error);
+}
+
+bool OpenVpnProtocol::isUp() const
+{
+    return m_connectionState == Vpn::ConnectionState::Connected || m_connectionState == Vpn::ConnectionState::Reconnecting;
+}
+
+bool OpenVpnProtocol::isBlockedAfterLoss() const
+{
+    return m_wasConnected && QVariant(m_configData.value(configKey::killSwitchOption).toString()).toBool();
 }
 
 bool OpenVpnProtocol::blockAllTraffic()
