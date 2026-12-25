@@ -511,8 +511,6 @@ open class AmneziaVpnService : VpnService() {
         if (config.optInt("config_version") != 0) {
             onError("Amnezia subscriptions are not supported")
             protocolState.value = DISCONNECTED
-            // The tile has stored CONNECTING, and a state that does not change is not stored again.
-            mainScope.launch { VpnStateStore.store { it.copy(protocolState = DISCONNECTED) } }
             return
         }
 
