@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        libs: [main, awg, ovpn, none]
+        libs: [linked, packaged]
     env:
       QT_VERSION: 6.10.1
       QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
@@ -53,12 +53,12 @@ jobs:
           submodules: 'true'
           fetch-depth: 1
 
-      - name: Link some of the VPN libraries as main does
+      - name: Link the VPN libraries as main does
+        if: matrix.libs == 'linked'
         run: |
           git fetch --depth 1 origin main
-          git show FETCH_HEAD:client/cmake/android.cmake > "$RUNNER_TEMP/main.cmake"
-          python3 -I deploy/ci/tmp_variant.py "$RUNNER_TEMP/main.cmake" ${{ matrix.libs }}
-          git diff --stat
+          git checkout FETCH_HEAD -- client/cmake/android.cmake
+          git diff --cached --stat
 
       - name: Free disk space
         run: |
@@ -134,17 +134,10 @@ jobs:
           cp "$(ls deploy/build/client/android-build/*.apk | head -1)" deploy/artifacts/emulator-test-x86_64.apk
           ls -l deploy/artifacts
           cat deploy/build/client/android-build/res/values/libs.xml
-          unzip -lv deploy/artifacts/emulator-test-x86_64.apk | grep '\.so'
-          mkdir -p deploy/artifacts/sym /tmp/u
-          unzip -qo deploy/artifacts/emulator-test-x86_64.apk 'lib/*' -d /tmp/u
-          for n in libwg-go.so libck-ovpn-plugin.so; do
-            find ~/.conan2 -path '*/p/*' -name $n -exec ls -l {} \;
-            cp "$(find ~/.conan2 -path '*/p/*' -name $n | head -1)" deploy/artifacts/sym/
-          done
-          for f in $(ls /tmp/u/lib/x86_64/*.so | grep -E 'CoCo|Amnezia|wg|ovpn|rsapss|gojni'); do
-            echo "$f"; readelf -dW "$f" | grep -E 'NEEDED|INIT' || true
-            readelf -SW "$f" | grep -oE 'go.buildinfo' || true
-            strings -n 6 "$f" | grep -oE '^go1\.[0-9.]+' | sort | uniq -c | head -3 || true
+          unzip -l deploy/artifacts/emulator-test-x86_64.apk | grep '\.so'
+          READELF=$(ls "$ANDROID_HOME"/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
+          for f in $(find deploy/build/client/android-build/libs -name '*.so' | grep -E 'CoCo|Amnezia|wg|ovpn'); do
+            echo "$f"; "$READELF" -d "$f" | grep NEEDED
           done
 
       - name: Save Conan packages
@@ -158,18 +151,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: emulator-test-apk-${{ matrix.libs }}
-          path: deploy/artifacts
+          path: deploy/artifacts/emulator-test-x86_64.apk
           if-no-files-found: error
           retention-days: 1
 
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2]
+    timeout-minutes: 30
 
     steps:
       - name: Checkout sources
@@ -180,7 +169,7 @@ jobs:
       - name: Get the test APK
         uses: actions/download-artifact@v7
         with:
-          pattern: emulator-test-apk-*
+          name: emulator-test-apk-${{ matrix.libs }}
           path: ${{ runner.temp }}/apk
 
       - name: Install Persian text recognition
@@ -197,7 +186,7 @@ jobs:
         # v2.38.0
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
-          APKS: ${{ runner.temp }}/apk
+          APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
         with:
           api-level: 34
@@ -215,7 +204,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-emulator-${{ matrix.run }}
+          name: android-emulator-${{ matrix.libs }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
           retention-days: 7
