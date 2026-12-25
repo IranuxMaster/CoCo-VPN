@@ -41,8 +41,15 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
           &WindowsDaemon::monitorBackendFailure);
-  connect(this, &WindowsDaemon::activationFailure,
-          [this]() { m_firewallManager->disableKillSwitch(); });
+  // A failed activation must not leave a half-configured tunnel behind: the next
+  // activation would reuse it, with the previous key. This also disables the
+  // kill switch.
+  connect(this, &WindowsDaemon::activationFailure, this, [this]() {
+    if (m_splitTunnelManager) {
+      m_splitTunnelManager->stop();
+    }
+    deactivate(false);
+  });
 }
 
 WindowsDaemon::~WindowsDaemon() {
@@ -91,6 +98,14 @@ void WindowsDaemon::activateSplitTunnel(const InterfaceConfig& config, int vpnAd
 }
 
 bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
+  // Before the checks below: they must not keep a tunnel from being torn down.
+  if (op == Down) {
+    if (m_splitTunnelManager) {
+      m_splitTunnelManager->stop();
+    }
+    return true;
+  }
+
   if (!m_splitTunnelManager) {
     if (config.m_vpnDisabledApps.length() > 0) {
       // The Client has sent us a list of disabled apps, but we failed
@@ -103,10 +118,6 @@ bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
     return true;
   }
 
-  if (op == Down) {
-    m_splitTunnelManager->stop();
-    return true;
-  }
   if (config.m_vpnDisabledApps.length() > 0) {
     if (!m_splitTunnelManager->start(m_inetAdapterIndex)) {
       logger.error() << "Split tunnel start failed";
