@@ -17,6 +17,7 @@
 #include <QTextStream>
 #include <QtGlobal>
 #include <algorithm>
+#include <utility>
 
 #include "daemon/daemonerrors.h"
 #include "dnsutilswindows.h"
@@ -45,6 +46,13 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
           &WindowsDaemon::monitorBackendFailure);
   connect(this, &WindowsDaemon::activationFailure, this,
           &WindowsDaemon::handleActivationFailure);
+  connect(this, &WindowsDaemon::connected, this, [this](const QString& pubkey) {
+    for (const ConnectionState& c : std::as_const(m_connections)) {
+      if (c.m_config.m_serverPublicKey == pubkey) {
+        m_wgutils->endFirstHandshake(c.m_config);
+      }
+    }
+  });
 }
 
 WindowsDaemon::~WindowsDaemon() {
@@ -217,19 +225,41 @@ void WindowsDaemon::monitorBackendFailure() {
   // CoCo: activate() returns before the first handshake. Until then the end of
   // the tunnel is a failed activation as well. With the kill switch on it is
   // treated the same way after that, too.
-  const bool wasConnected =
-      std::any_of(m_connections.cbegin(), m_connections.cend(),
-                  [](const ConnectionState& c) { return c.m_date.isValid(); });
+  const bool wasConnected = hasHandshake();
   if (!m_activating && !m_connections.isEmpty() &&
       (!wasConnected || isKillSwitchActive())) {
     m_blockOnFailure = m_blockOnFailure || wasConnected;
-    {
-      QScopedValueRollback<bool> activating(m_activating, true);
-      handleActivationFailure();
-    }
-    emit activationLost();
+    loseActivation();
     return;
   }
 
   deactivate();
+}
+
+void WindowsDaemon::failActivation() {
+  if (m_activating || hasHandshake()) {
+    return;
+  }
+  if (m_connections.isEmpty()) {
+    // The activation never arrived. The app still waits for an answer.
+    logger.warning() << "There is no activation to end";
+    emit activationLost(false);
+    return;
+  }
+  logger.warning() << "The server did not answer in time";
+  loseActivation(true);
+}
+
+void WindowsDaemon::loseActivation(bool noAnswer) {
+  {
+    QScopedValueRollback<bool> activating(m_activating, true);
+    handleActivationFailure();
+  }
+  emit activationLost(noAnswer);
+}
+
+bool WindowsDaemon::hasHandshake() const {
+  return std::any_of(
+      m_connections.cbegin(), m_connections.cend(),
+      [](const ConnectionState& c) { return c.m_date.isValid(); });
 }

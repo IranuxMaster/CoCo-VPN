@@ -31,6 +31,13 @@ bool uapiSucceeded(const QString& reply) {
   }
   return false;
 }
+
+constexpr const char* FIRST_HANDSHAKE_KEEPALIVE = "25";
+
+bool hasKeepalive(const InterfaceConfig& config) {
+  return !config.m_persistentKeepalive.isEmpty() &&
+         config.m_persistentKeepalive != "0";
+}
 };  // namespace
 
 std::unique_ptr<WireguardUtilsWindows> WireguardUtilsWindows::create(
@@ -196,9 +203,12 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   out << config.m_serverPort << "\n";
 
   out << "replace_allowed_ips=true\n";
-  if (!config.m_persistentKeepalive.isEmpty()) {
-    out << "persistent_keepalive_interval=" << config.m_persistentKeepalive << "\n";
-  }
+  // CoCo: without a keepalive the tunnel asks the server only when there is
+  // traffic for it, and an idle server would look like one that does not answer.
+  out << "persistent_keepalive_interval="
+      << (hasKeepalive(config) ? config.m_persistentKeepalive
+                               : QString(FIRST_HANDSHAKE_KEEPALIVE))
+      << "\n";
   for (const IPAddress& ip : config.m_allowedIPAddressRanges) {
     out << "allowed_ip=" << ip.toString() << "\n";
   }
@@ -215,6 +225,25 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
     return false;
   }
   return true;
+}
+
+void WireguardUtilsWindows::endFirstHandshake(const InterfaceConfig& config) {
+  if (hasKeepalive(config)) {
+    return;
+  }
+  QByteArray publicKey =
+      QByteArray::fromBase64(qPrintable(config.m_serverPublicKey));
+
+  QString message;
+  QTextStream out(&message);
+  out << "set=1\n";
+  out << "public_key=" << QString(publicKey.toHex()) << "\n";
+  out << "update_only=true\n";
+  out << "persistent_keepalive_interval=0\n";
+
+  if (!uapiSucceeded(m_tunnel.uapiCommand(message))) {
+    logger.warning() << "Failed to restore the keepalive of the profile";
+  }
 }
 
 bool WireguardUtilsWindows::deletePeer(const InterfaceConfig& config) {

@@ -218,6 +218,17 @@ void VpnConnection::setRepositories(SecureServersRepository* serversRepository, 
 {
     m_serversRepository = serversRepository;
     m_appSettingsRepository = appSettingsRepository;
+
+    if (m_serversRepository) {
+        connect(m_serversRepository, &SecureServersRepository::defaultServerChanged, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverEdited, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverRemoved, this, &VpnConnection::onServerChange);
+    }
+}
+
+void VpnConnection::onServerChange()
+{
+    m_hasServerChange = true;
 }
 
 void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
@@ -338,6 +349,7 @@ Vpn::ConnectionState VpnConnection::connectionState() const
 
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    m_hasServerChange = false;
     if (isBusy()) {
         showState(Vpn::ConnectionState::Connecting);
     }
@@ -669,15 +681,21 @@ void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull())
         return;
 
+    // A lost connection that left traffic blocked is tried again, until the user disconnects. The user interface turns
+    // "Error" into "Disconnected" after showing the message.
+    const bool isLost = m_trafficBlocked && !m_hasServerChange
+            && (m_connectionState == Vpn::ConnectionState::Error || m_connectionState == Vpn::ConnectionState::Disconnected);
+    const bool canReconnect = m_connectionState == Vpn::ConnectionState::Connected || isLost;
+
     if (isBusy()) {
         // The network has changed while a handler of the protocol waits: the signal comes only once, so look again.
-        if (m_operation == Operation::None && !m_pendingAction && m_connectionState == Vpn::ConnectionState::Connected) {
+        if (m_operation == Operation::None && !m_pendingAction && canReconnect) {
             QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::reconnectToVpn);
         }
         return;
     }
 
-    if (m_connectionState != Vpn::ConnectionState::Connected) {
+    if (!canReconnect) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
                               .arg(QMetaEnum::fromType<Vpn::ConnectionState>().valueToKey(m_connectionState));
         return;
