@@ -364,6 +364,23 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
         Check (Test-Internet $internetIp) "${name}: a first connection that gets no answer does not block traffic"
         $app.Kill()
+        $app.WaitForExit()
+
+        # A second server, whose XRay settings cannot be used (the REALITY key is not a key): the page says so.
+        $link = 'vless://00000000-0000-4000-8000-000000000001@203.0.113.10:443?type=tcp&security=reality&sni=example.com&fp=chrome&pbk=not-a-key&sid=01#damaged'
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        @('--import', $link, '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        $isReasonShown = $false
+        for ($i = 0; $i -lt 10 -and -not $isReasonShown; $i++) {
+            Start-Sleep -Seconds 2
+            $isReasonShown = Test-AppText $app 'راه‌اندازی نشد'
+        }
+        $null = Save-Screenshot 'app-start-error.png' -InLog
+        Check $isReasonShown "${name}: it says in Persian why a connection could not start"
+        Check (Test-Internet $internetIp) "${name}: a connection that could not start does not block traffic"
+        $app.Kill()
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"

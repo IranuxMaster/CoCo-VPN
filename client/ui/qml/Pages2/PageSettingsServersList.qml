@@ -85,7 +85,7 @@ PageType {
                         if (ServersUiController.isServerFromApi(serverId)) {
                             return servicesNameString + serverDescription
                         } else {
-                            return servicesNameString + hostName
+                            return servicesNameString + (hostName !== "" ? hostName : serverDescription)
                         }
                     }
                     rightImageSource: "qrc:/images/controls/chevron-right.svg"

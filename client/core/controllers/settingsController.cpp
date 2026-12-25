@@ -2,6 +2,8 @@
 
 #include "core/utils/selfhosted/sshTrustStore.h"
 
+#include "core/utils/amneziaApiPolicy.h"
+
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -302,7 +304,7 @@ void SettingsController::enableDevMode()
 
 bool SettingsController::isDevModeEnabled() const
 {
-    return m_isDevModeEnabled;
+    return amneziaApiPolicy::isApiEnabled && m_isDevModeEnabled; // CoCo: the Dev menu only sets up the gateway
 }
 
 void SettingsController::resetGatewayEndpoint()

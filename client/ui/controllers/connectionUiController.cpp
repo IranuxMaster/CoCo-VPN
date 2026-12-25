@@ -174,7 +174,7 @@ void ConnectionUiController::toggleConnection()
 
 void ConnectionUiController::notifyConnectionBlocked(ErrorCode errorCode)
 {
-    if (errorCode == ErrorCode::LegacyApiV1NotSupportedError) {
+    if (errorCode == ErrorCode::LegacyApiV1NotSupportedError || errorCode == ErrorCode::AmneziaApiDisabledError) {
         emit unsupportedConnectDrawerRequested();
         return;
     }
