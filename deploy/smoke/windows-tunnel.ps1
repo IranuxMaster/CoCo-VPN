@@ -1,9 +1,11 @@
 # The VPN part of windows-smoke.ps1, which loads this file and provides Note and Check.
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
-# through it. Five rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, and the
-# kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
+# through it. Six rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, a
+# wake-up (windows-wake.ps1), and the kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
 # all traffic in the tunnel, split tunnelling and a default route through the tunnel.
+
+. (Join-Path $PSScriptRoot 'windows-wake.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -474,6 +476,7 @@ function Test-AllTunnels {
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 51882
+        Test-WakeUp 'wake-up' $peerExe $localIp 51881
         Test-KillSwitch 'kill switch' $peerExe $localIp 51880
     } finally {
         $rule | Remove-NetFirewallRule
