@@ -20,6 +20,11 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
 {
     connect(m_connectionController, &ConnectionController::connectionStateChanged, this, &ConnectionUiController::onConnectionStateChanged);
 
+    connect(m_connectionController, &ConnectionController::trafficBlockedChanged, this, [this](bool blocked) {
+        m_isTrafficBlocked = blocked;
+        emit trafficBlockedChanged();
+    });
+
     connect(this, &ConnectionUiController::connectButtonClicked, this, &ConnectionUiController::toggleConnection, Qt::QueuedConnection);
 
     m_state = Vpn::ConnectionState::Disconnected;
@@ -119,6 +124,11 @@ Vpn::ConnectionState ConnectionUiController::getCurrentConnectionState()
 QString ConnectionUiController::connectionStateText() const
 {
     return m_connectionStateText;
+}
+
+bool ConnectionUiController::isTrafficBlocked() const
+{
+    return m_isTrafficBlocked;
 }
 
 void ConnectionUiController::toggleConnection()

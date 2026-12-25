@@ -82,6 +82,12 @@ bool KillSwitch::refresh(bool enabled)
     if (isStrictKillSwitchEnabled()) {
         return disableAllTraffic();
     }  else {
+#ifdef Q_OS_WIN
+        // CoCo: a block left by a failed connection ends when the user disconnects.
+        if (WindowsFirewall::create(this)->isBlockingAll()) {
+            return true;
+        }
+#endif
         return disableKillSwitch();
     }
 

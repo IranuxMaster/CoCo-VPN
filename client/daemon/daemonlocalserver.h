@@ -6,6 +6,7 @@
 #define DAEMONLOCALSERVER_H
 
 #include <QLocalServer>
+#include <QTimer>
 
 class DaemonLocalServer final : public QObject {
   Q_DISABLE_COPY_MOVE(DaemonLocalServer)
@@ -20,6 +21,9 @@ class DaemonLocalServer final : public QObject {
   QString daemonPath() const;
 
  private:
+  // Before the server, whose sockets still report to them when it is destroyed.
+  int m_clients = 0;
+  QTimer m_clientsGoneTimer;
   QLocalServer m_server;
 };
 

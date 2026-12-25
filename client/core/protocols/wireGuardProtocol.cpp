@@ -15,6 +15,7 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
     m_impl.reset(new LocalSocketController());
     connect(m_impl.get(), &ControllerImpl::connected, this,
             [this](const QString &pubkey, const QDateTime &connectionTimestamp) {
+                m_wasConnected = true;
                 setConnectionState(Vpn::ConnectionState::Connected);
             });
     connect(m_impl.get(), &ControllerImpl::statusUpdated, this,
@@ -39,6 +40,10 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
 
     connect(m_impl.get(), &ControllerImpl::disconnected, this,
             [this]() { setConnectionState(Vpn::ConnectionState::Disconnected); });
+    connect(m_impl.get(), &ControllerImpl::activationFailed, this, [this](bool blocked) {
+        emit trafficBlockedChanged(blocked);
+        setLastError(blocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : ErrorCode::TunnelActivationFailed);
+    });
     m_impl->initialize(nullptr, nullptr);
 }
 
@@ -50,8 +55,16 @@ WireguardProtocol::~WireguardProtocol()
 
 void WireguardProtocol::stop()
 {
+    if (m_keepTrafficBlocked) {
+        return;
+    }
     stopMzImpl();
     return;
+}
+
+void WireguardProtocol::keepTrafficBlocked()
+{
+    m_keepTrafficBlocked = true;
 }
 
 ErrorCode WireguardProtocol::startMzImpl()
@@ -62,6 +75,7 @@ ErrorCode WireguardProtocol::startMzImpl()
     m_rawConfig.insert(protocolName + "_config_data", vpnConfigData);
     m_rawConfig[configKey::hostName] = NetworkUtilities::getIPAddress(m_rawConfig[configKey::hostName].toString());
 
+    m_rawConfig["blockOnFailure"] = m_wasConnected;
     m_impl->activate(m_rawConfig);
     return ErrorCode::NoError;
 }

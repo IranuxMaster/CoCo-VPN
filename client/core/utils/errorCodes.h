@@ -73,6 +73,8 @@ namespace amnezia
         OpenVpnUnknownError = 701,
         OpenVpnTapAdapterError = 702,
         AddressPoolError = 703,
+        TunnelActivationFailed = 704,
+        TunnelActivationFailedTrafficBlocked = 705,
 
         // 3rd party utils errors
         OpenSslFailed = 800,

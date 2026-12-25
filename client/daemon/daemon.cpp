@@ -391,6 +391,7 @@ bool Daemon::parseConfig(const QJsonObject& obj, InterfaceConfig& config) {
   }
 
   config.m_killSwitchEnabled = QVariant(obj.value("killSwitchOption").toString()).toBool();
+  config.m_blockOnFailure = obj.value("blockOnFailure").toBool();
 
   if (const auto jc = obj.value("Jc"); !jc.isUndefined()) {
     config.m_junkPacketCount = jc.toString();

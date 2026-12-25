@@ -334,16 +334,47 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
                         .arg(ContainerUtils::containerToString(container))
              << m_appSettingsRepository->routeMode();
 
-    m_remoteAddress = NetworkUtilities::getIPAddress(vpnConfiguration.value(configKey::hostName).toString());
     setConnectionState(Vpn::ConnectionState::Connecting);
 
     m_vpnConfiguration = vpnConfiguration;
 
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
+        // A retry from the blocked state must not open the firewall first. Only the WireGuard service knows the block.
+        if (m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
+            && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))) {
+            m_vpnProtocol->keepTrafficBlocked();
+        } else {
+            setTrafficBlocked(false);
+        }
         disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::vpnProtocolError);
+        // The end of the old connection must not replace the "Connecting" of the new one; only its clean-up runs.
+        disconnect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
         m_vpnProtocol->stop();
         m_vpnProtocol.reset();
+        onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+        // The clean-up runs the event loop, so the user may have cancelled meanwhile.
+        if (m_connectionState != Vpn::ConnectionState::Connecting) {
+            return;
+        }
+    }
+#endif
+
+    const QString hostName = vpnConfiguration.value(configKey::hostName).toString();
+    if (m_trafficBlocked && !hostName.isEmpty() && hostName == m_lastHostName) {
+        // Names cannot be looked up while traffic is blocked, so a retry goes to the address found before.
+        m_remoteAddress = m_lastHostAddress;
+    } else {
+        m_remoteAddress = NetworkUtilities::getIPAddress(hostName);
+        if (!m_remoteAddress.isEmpty()) {
+            m_lastHostName = hostName;
+            m_lastHostAddress = m_remoteAddress;
+        }
+    }
+
+#ifdef AMNEZIA_DESKTOP
+    if (m_trafficBlocked) {
+        setServerAddress(hostName, m_remoteAddress);
     }
     appendKillSwitchConfig();
 #endif
@@ -381,6 +412,7 @@ void VpnConnection::createProtocolConnections()
 {
     connect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::vpnProtocolError);
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
+    connect(m_vpnProtocol.data(), &VpnProtocol::trafficBlockedChanged, this, &VpnConnection::setTrafficBlocked);
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
 
 #ifdef AMNEZIA_DESKTOP
@@ -584,6 +616,7 @@ void VpnConnection::disconnectFromVpn()
 #endif
 
     if (m_vpnProtocol.isNull()) {
+        setTrafficBlocked(false);
         setConnectionState(Vpn::ConnectionState::Disconnected);
         return;
     }
@@ -609,6 +642,37 @@ void VpnConnection::disconnectFromVpn()
 #endif
 
     m_vpnProtocol = nullptr;
+    setTrafficBlocked(false);
+
+#ifdef AMNEZIA_DESKTOP
+    // While reconnecting, the protocol is already stopped and reports nothing more.
+    if (m_connectionState == Vpn::ConnectionState::Disconnecting) {
+        setConnectionState(Vpn::ConnectionState::Disconnected);
+    }
+#endif
+}
+
+void VpnConnection::setServerAddress(const QString &hostName, const QString &address)
+{
+    if (hostName.isEmpty() || address.isEmpty()) {
+        return;
+    }
+    for (auto it = m_vpnConfiguration.begin(); it != m_vpnConfiguration.end(); ++it) {
+        QJsonObject protocolConfig = it.value().toObject();
+        if (protocolConfig.value(configKey::hostName).toString() == hostName) {
+            protocolConfig.insert(configKey::hostName, address);
+            it.value() = protocolConfig;
+        }
+    }
+    m_vpnConfiguration.insert(configKey::hostName, address);
+}
+
+void VpnConnection::setTrafficBlocked(bool blocked)
+{
+    if (m_trafficBlocked != blocked) {
+        m_trafficBlocked = blocked;
+        emit trafficBlockedChanged(blocked);
+    }
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
@@ -616,6 +680,9 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
 
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
         return;
+
+    if (state == Vpn::Connected)
+        setTrafficBlocked(false);
 
     m_connectionState = state;
     emit connectionStateChanged(state);

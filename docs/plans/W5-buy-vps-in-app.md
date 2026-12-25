@@ -1,7 +1,7 @@
 # Plan: Buy a webpack.ir VPS inside CoCo and configure it in one press (W0, W1, W3, W5)
 
-Written 2026-11-14 from `main` at `78f3302` plus the AI docs of PR #1, and a read-only review of
-`Iranux-Master/Iranux-Bash-Runner` at `06964f6` (`Develop`). Nothing here is implemented.
+Written 2026-11-14 from `main` at `78f3302` plus the AI docs of PR #1 and the webpack.ir API documentation
+of that day. What is implemented since: `docs/integration/WEBPACK.md`, status line.
 
 ## Goal
 
@@ -35,22 +35,20 @@ Windows (only Windows is built, KI-09); replacing the Amnezia Premium pages (KI-
 - No HTTP client for webpack exists. `GatewayController` is Amnezia's encrypted gateway and must not be
   reused (`docs/integration/WEBPACK.md` §3). The build has Qt Network and OpenSSL 3; it has no Qt
   WebEngine or Qt WebView.
-- webpack facts that decide the design (`API_REFERENCE.md` §1, §3.2, §3.3, §3.4b, `docs/modules/Servers.md` "Purchase"):
+- webpack facts that decide the design:
   - A device token (`wpa_…`, 15 min, rotating `wpr_…` refresh) holds every scope, orders and top-ups included.
   - `POST /vps/orders` pays **only from the wallet**. It takes `sshKeyPublicId`, `loginUsername`,
     `loginPassword`, `operatingSystemId`, `idempotencyKey`, `expectedAmount`, `expectedCurrencyCode`;
-    402 `insufficient_balance`, 409 `price_changed`, `order_pending_review`, and the key rules that the
-    Windows app implements in `BashScriptRunner.Ui/Services/OrderAttempt.cs`.
-  - The login password chosen at purchase is both the SSH and the **sudo** password; webpack leaves
-    sudo "as Webdock sets it" and itself always runs `sudo -S` with the password. Whether the login
-    has passwordless sudo is not documented: assume it does not.
+    402 `insufficient_balance`, 409 `price_changed`, `order_pending_review`. The idempotency
+    key is kept until a definite answer.
+  - The login password chosen at purchase is both the SSH and the **sudo** password. Whether the
+    login has passwordless sudo is not documented: assume it does not.
   - Top-up: `POST /wallet/payment-checkouts { amount, idempotencyKey, currencyCode?, gatewayCode? }`
     returns `checkoutUrl` and `expiresAtUtc`. The gateway returns to the website (`/wallet?topup=…`),
     not to a device, and there is no `GET` for a payment intent's status.
   - `GET /vps/servers/{id}/access` gives `loginUsername`, `installState`, `clientKeyFingerprint`,
     `hostKeySha256` (null until webpack pinned it).
-- The Windows desktop app of webpack (`BashScriptRunner.Ui/Pages/Buy.razor.cs`) already buys natively
-  and opens top-up on the website. CoCo follows it, adding the exact-shortfall checkout.
+- webpack's own desktop app already buys natively and opens top-up on the website. CoCo follows it, adding the exact-shortfall checkout.
 
 ## Design
 
@@ -68,8 +66,7 @@ only for the bank page, exactly as the webpack Google sign-in already does.
 Return to the app: today the gateway lands on `webpack.ir/wallet?topup=…`. CoCo does not depend on that
 page: it polls `GET /wallet/balance` (5 s, then 15 s, until the checkout's `expiresAtUtc`), with
 "I paid, check now" and "Stop waiting" buttons. "Stop waiting" never calls the intent cancel route,
-because a payer who already paid must not cancel (API_REFERENCE §3.3). Requests R7 and R8 below make
-this exact instead of balance-based.
+because a payer who already paid must not cancel.
 
 ### Payment model: wallet first, exact shortfall
 
@@ -117,11 +114,11 @@ ready. `order_pending_review` keeps the key and shows "being checked by webpack,
 | `WebpackApiClient` | `QNetworkAccessManager`, base URL `Webpack/baseUrl`, `ApiResult` envelope parsing, `X-Correlation-ID`, bearer, one refresh-and-retry on 401, `Retry-After` on 429, per-call timeout (orders 120 s). HTTPS only. |
 | `WebpackSession` | Sign-in (password, Google PKCE with a loopback `QTcpServer`), single-flight refresh, sign-out, profile. Stores only the refresh token and profile. |
 | `WebpackDeviceKey` | Generate, store, register and look up the device key; fingerprint helper. |
-| `WebpackShopController` | Plans, balance, review state, shortfall checkout, order with `WebpackOrderAttempt` (port of `OrderAttempt.cs`). |
+| `WebpackShopController` | Plans, balance, review state, shortfall checkout, order with `WebpackOrderAttempt`. |
 | `WebpackPurchaseTracker` | Persisted purchases and their polling state machine; resumes at start. |
 | `WebpackServersController` | "Servers bought from webpack" list (`GET /vps/servers` + access), builds `ServerCredentials`, runs the sudo bootstrap, hands off to `InstallController`, and links the CoCo server to `serverPublicId` (`webpackServerId` in the server JSON). |
 | `client/ui/controllers/webpack/WebpackUiController` | Thin QML adapter for all of the above (`WebpackController` in QML). |
-| Pages | `PageWebpackSignIn`, `PageWebpackPlans`, `PageWebpackReview`, `PageWebpackPayment` (waiting), `PageWebpackServers`. Persian first, RTL, words from the webpack app's `UiStrings.Platform.cs`. |
+| Pages | `PageWebpackSignIn`, `PageWebpackPlans`, `PageWebpackReview`, `PageWebpackPayment` (waiting), `PageWebpackServers`. Persian first, RTL, the same words as the webpack app. |
 
 Threading: all HTTP is asynchronous on the GUI thread's event loop (no blocking); SSH stays in
 `QtConcurrent` as `InstallUiController` does. Logs carry the correlation id and error code only.
@@ -181,8 +178,8 @@ sequenceDiagram
   `PageSetupWizardConfigSource.qml`, strings, tests.
 - Steps: plans with regions and systems (show only systems CoCo supports: Ubuntu / Debian); review with balance and terms;
   wallet order or shortfall checkout in the browser + balance polling; order with key, login, password,
-  `sshKeyPublicId`, expected price; port `OrderAttempt` / `OrderRefusals` rules one to one.
-- Tests: `WebpackOrderAttempt` key renewal table (every error code from API_REFERENCE `POST /vps/orders`);
+  `sshKeyPublicId`, expected price; one table for what each refusal means for the key.
+- Tests: `WebpackOrderAttempt` key renewal table (every error code of `POST /vps/orders`);
   password generator meets webpack's rule; shortfall arithmetic per currency.
 - Done when (manual, on staging or with a small real plan): short wallet -> gateway -> CoCo places the order by itself; a retry after a network cut charges once.
 
@@ -205,12 +202,12 @@ sequenceDiagram
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Webdock login already has passwordless sudo, or `sudo -S` differs | medium | low | The bootstrap is idempotent and checks `sudo -n true` first; verify on one real server before slice 5 merges. |
-| Double charge on a retried order | low | high | Keep the idempotency key until a definite answer, exactly as `OrderAttempt.cs`; never auto-retry `POST /vps/orders` with a new key. |
+| The login already has passwordless sudo, or `sudo -S` differs | medium | low | The bootstrap is idempotent and checks `sudo -n true` first; verify on one real server before slice 5 merges. |
+| Double charge on a retried order | low | high | Keep the idempotency key until a definite answer, never auto-retry `POST /vps/orders` with a new key. |
 | Payment made but balance polling stops (app closed) | medium | medium | Money stays in the wallet; the purchase is persisted and resumes at start with "your balance now covers it, buy?". |
 | Refresh-token replay ends the session (two refreshes racing) | medium | medium | Single-flight refresh in `WebpackSession`. |
 | Secrets in logs | low | high | Never log tokens, password, keys, `Authorization`; a test greps the logger output in the tracker tests. |
-| API drift (webpack moves fast) | medium | medium | DTOs in one file; WEBPACK.md §2 records the commit checked; staging base URL (request 6). |
+| API drift (webpack moves fast) | medium | medium | DTOs in one file; `WEBPACK.md` §2 lists what CoCo depends on. |
 | Only Windows can be tested; no cloud build | high | medium | Pure logic gets Qt tests; each slice lists its manual Windows check; say "not built" in PRs. |
 | Upstream merge conflicts | low | low | All new files; small hooks in `sshClient.cpp`, `commonStructs.h`, `coreController.cpp`, one QML item. |
 
@@ -220,19 +217,9 @@ sequenceDiagram
 |---|---|---|---|
 | Where does the bank page open? | system browser; embedded WebEngine view | System browser (security, gateway rules, +100 MB avoided) | 4 |
 | How does CoCo pay? | wallet with exact-shortfall top-up and automatic order; wallet only (top up on the website); direct payment per order (needs a webpack change) | Wallet + exact shortfall | 4 |
-| Sudo on webpack servers (roadmap O3) | CoCo sets the password at purchase and installs a NOPASSWD sudoers file on first Config; ask each time; wait for webpack request R1 | CoCo-set password + sudoers bootstrap; ask once only for website-bought servers | 5, 6 |
+| Sudo on webpack servers (roadmap O3) | CoCo sets the password at purchase and installs a NOPASSWD sudoers file on first Config; ask each time; wait for a change on webpack's side | CoCo-set password + sudoers bootstrap; ask once only for website-bought servers | 5, 6 |
 | Login username | `coco`; webpack default `vpsadmin` | `coco` (visible in webpack's access card, tells the owner which app made it) | 4 |
 | "CoCo VPN" item in Add server (still Amnezia, KI-01) | keep; replace with "Buy a server from webpack" | Replace in slice 4 (W6 partly) | 4 |
-
-## Requests to webpack
-
-Added to `docs/integration/WEBPACK.md` §7 as R7 to R11 (do not implement from CoCo):
-
-- **R7 Payment intent status:** `GET /wallet/payment-intents/{id}` -> `{ status: pending | verified | credited | failed | cancelled | expired, amount, currencyCode }`, so a device stops waiting exactly and can show a failed payment. Today: balance polling.
-- **R8 Device return page:** `returnTo: "app"` on `POST /wallet/payment-checkouts`, after which the gateway return lands on a static, sign-in-free page "Payment received, you can return to CoCo" (or on a loopback port like Google sign-in). Today the return opens `/wallet`, which may ask the browser to sign in.
-- **R9 Gateways for the caller:** `GET /wallet/payment-gateways` -> live gateways for the wallet currency with minimum and maximum amounts, so CoCo offers only gateways that work and rounds a shortfall up to the minimum.
-- **R10 Sudo facts in `/access`:** a `sudoMode` (`password` or `nopasswd`) field, or a documented guarantee, plus request R1 if webpack prefers to grant a scoped device rule itself.
-- **R11 VPN suitability per plan and system** (extends request 5): traffic allowance, UDP open, and whether the system supports Docker, so CoCo filters plans and systems instead of hard-coding Ubuntu / Debian.
 
 ## Open questions for the implementer
 
@@ -240,4 +227,4 @@ Added to `docs/integration/WEBPACK.md` §7 as R7 to R11 (do not implement from C
 - Exact libssh API names in the bundled version for SHA-256 fingerprints (`ssh_get_publickey_hash`, `SSH_PUBLICKEY_HASH_SHA256`) and Ed25519 generation: `client/3rd` / Conan recipe.
 - How a CoCo server JSON can carry an extra `webpackServerId` without breaking `ServerConfig` parsing and backups: `client/core/models/` server config.
 - Which `PageEnum` and drawer the protocol wizard needs with preset credentials: `InstallUiController::install` and `PageSetupWizardEasy.qml`.
-- Gateway codes accepted for USD / EUR wallets on production (`payment_gateway_not_allowed_for_currency`): ask the owner or use R9.
+- Gateway codes accepted for USD / EUR wallets on production (`payment_gateway_not_allowed_for_currency`): ask the owner.
