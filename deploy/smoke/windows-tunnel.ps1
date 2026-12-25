@@ -348,6 +348,13 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         Check ((Wait-Service $service @('connected', 'activationFailed') 30).type -eq 'connected') "${name}: connected again after that"
         Check (Test-Internet $internetIp) "${name}: the new connection ended the block"
 
+        # The user disconnects, or picks a server with another protocol, while the app is reconnecting.
+        Send-Service $service @{ type = 'deactivate'; reconnecting = $true }
+        Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-Internet $internetIp 10) "${name}: a disconnect during a reconnect ends the block"
+        Send-Service $service $good
+        Check ((Wait-Service $service @('connected', 'activationFailed') 30).type -eq 'connected') "${name}: connected again after the disconnect"
+
         Send-Service $service @{ type = 'deactivate'; reconnecting = $true }
         Send-Service $service (New-Activation $peer.Config $localIp $true $true $true)
         $answer = Wait-Service $service @('activationFailed') 30

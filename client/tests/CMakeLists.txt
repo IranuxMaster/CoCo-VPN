@@ -412,6 +412,11 @@ if(NOT ANDROID)
     target_link_libraries(test_dnstt_utils PRIVATE Qt6::Test test_common)
     add_test(NAME DnsttUtilsTest COMMAND test_dnstt_utils)
 
+    # CoCo: automatic reconnect (VpnConnection), with a fake protocol
+    add_executable(test_reconnect testReconnect.cpp)
+    target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
+    add_test(NAME ReconnectTest COMMAND test_reconnect)
+
     # CoCo: makes the backup file that BackupExportImportTest restores
     add_executable(test_backup_fixture testBackupFixture.cpp)
     target_link_libraries(test_backup_fixture PRIVATE Qt6::Test test_common)
