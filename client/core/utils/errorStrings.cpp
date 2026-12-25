@@ -16,9 +16,10 @@ QString errorString(ErrorCode code) {
 
     // Server errors
     case(ErrorCode::ServerCheckFailed): errorMessage = QObject::tr("Server check failed"); break;
-    case(ErrorCode::ServerPortAlreadyAllocatedError): errorMessage = QObject::tr("Server port already used. Check for another software"); break;
+    case(ErrorCode::ServerPortAlreadyAllocatedError): errorMessage = QObject::tr("This port is already in use on your server. Choose another port for this connection method and install it again."); break;
+    case(ErrorCode::ServerFixedPortBusyError): errorMessage = QObject::tr("This connection method works only on one port, and another program on your server is using it. Stop that program or install another connection method."); break;
     case(ErrorCode::ServerContainerMissingError): errorMessage = QObject::tr("Server error: Docker container missing"); break;
-    case(ErrorCode::ServerDockerFailedError): errorMessage = QObject::tr("Server error: Docker failed"); break;
+    case(ErrorCode::ServerDockerFailedError): errorMessage = QObject::tr("Docker could not set up this method on your server. Try again. If it happens again, restart the server and try once more."); break;
     case(ErrorCode::ServerCancelInstallation): errorMessage = QObject::tr("Installation canceled by user"); break;
     case(ErrorCode::ServerUserNotInSudo): errorMessage = QObject::tr("The user is not a member of the sudo group"); break;
     case(ErrorCode::ServerPacketManagerError): errorMessage = QObject::tr("Server error: Package manager error"); break;

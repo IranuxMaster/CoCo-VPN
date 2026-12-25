@@ -6147,8 +6147,13 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="19"/>
-        <source>Server port already used. Check for another software</source>
-        <translation>پورت سرور از قبل استفاده شده است. برنامه دیگری را بررسی کنید</translation>
+        <source>This port is already in use on your server. Choose another port for this connection method and install it again.</source>
+        <translation>این پورت روی سرور شما در حال استفاده است. برای این روش اتصال پورت دیگری انتخاب کنید و دوباره نصب کنید.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="20"/>
+        <source>This connection method works only on one port, and another program on your server is using it. Stop that program or install another connection method.</source>
+        <translation>این روش اتصال فقط روی یک پورت مشخص کار می‌کند و برنامهٔ دیگری روی سرور شما از آن پورت استفاده می‌کند. آن برنامه را متوقف کنید یا روش اتصال دیگری نصب کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="20"/>
@@ -6157,8 +6162,8 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="21"/>
-        <source>Server error: Docker failed</source>
-        <translation>خطای سرور: ⁦Docker⁩ با خطا مواجه شد</translation>
+        <source>Docker could not set up this method on your server. Try again. If it happens again, restart the server and try once more.</source>
+        <translation>⁦Docker⁩ نتوانست این روش را روی سرور شما اجرا کند. دوباره امتحان کنید. اگر باز هم همین پیام را دیدید، سرور را دوباره راه‌اندازی کنید و یک بار دیگر امتحان کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="22"/>

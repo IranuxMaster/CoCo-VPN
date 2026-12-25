@@ -86,6 +86,16 @@ namespace
         }
         return script;
     }
+
+    // "Choose another port" helps only where the user can choose one.
+    ErrorCode portErrorFor(DockerContainer container, ErrorCode error)
+    {
+        if (error == ErrorCode::ServerPortAlreadyAllocatedError
+            && !ProtocolUtils::defaultPortChangeable(ContainerUtils::defaultProtocol(container))) {
+            return ErrorCode::ServerFixedPortBusyError;
+        }
+        return error;
+    }
 }
 
 InstallController::InstallController(SecureServersRepository *serversRepository,
@@ -124,7 +134,7 @@ ErrorCode InstallController::setupContainer(const ServerCredentials &credentials
     if (!isUpdate) {
         e = isServerPortBusy(credentials, container, config, sshSession);
         if (e)
-            return e;
+            return portErrorFor(container, e);
     }
 
     e = prepareHostWorker(credentials, container, sshSession);
@@ -143,7 +153,7 @@ ErrorCode InstallController::setupContainer(const ServerCredentials &credentials
 
     e = runContainerWorker(credentials, container, config, sshSession);
     if (e)
-        return e;
+        return portErrorFor(container, e);
 
     e = configureContainerWorker(credentials, container, config, sshSession);
     if (e)
