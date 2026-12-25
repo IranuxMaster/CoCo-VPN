@@ -36,6 +36,9 @@ class WireguardUtilsWindows final : public WireguardUtils {
 
   bool updatePeer(const InterfaceConfig& config) override;
   bool deletePeer(const InterfaceConfig& config) override;
+  // CoCo: takes back what updatePeer() added to make the tunnel ask the server
+  // at once.
+  void endFirstHandshake(const InterfaceConfig& config);
   QList<PeerStatus> getPeerStatus() override;
 
   bool updateRoutePrefix(const IPAddress& prefix) override;

@@ -73,7 +73,7 @@ ErrorCode DnsttProtocol::start()
     m_hasClientFailed = false;
     if (!dnstt::isValidTunnelDomain(m_domain) || !dnstt::isValidPublicKey(m_publicKey)) {
         logger.error() << "DNS tunnel config has no valid domain or public key";
-        return ErrorCode::ImportInvalidConfigError;
+        return ErrorCode::ConnectionConfigInvalid;
     }
     if (!QFileInfo::exists(Utils::executable(QStringLiteral("dnstt-client"), true))) {
         return ErrorCode::DnsttClientExecutableMissing;
@@ -108,7 +108,7 @@ ErrorCode DnsttProtocol::start()
     if (xrayConfig.isEmpty()) {
         stopDnsttClient();
         removeResolverRoute();
-        return ErrorCode::ImportInvalidConfigError;
+        return ErrorCode::ConnectionConfigInvalid;
     }
 
     // The inner XRay protocol sees the resolver as its server: XrayProtocol exempts that address from the kill switch
