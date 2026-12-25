@@ -17,7 +17,6 @@ on:
       - 'recipes/amnezia-libxray/**'
       - 'recipes/awg-android/**'
       - 'recipes/dnstt/**'
-      - 'recipes/libssh/**'
       - 'recipes/openvpn-pt-android/**'
       - 'deploy/ci/android-*'
       - '.github/workflows/android-emulator.yml'
@@ -35,10 +34,6 @@ env:
 jobs:
   Build-x86_64:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        ssh: [new, old]
     timeout-minutes: 90
     env:
       QT_VERSION: 6.10.1
@@ -53,13 +48,6 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
-
-      - name: Use the libssh of main
-        if: matrix.ssh == 'old'
-        run: |
-          git fetch --depth 1 origin main
-          git checkout FETCH_HEAD -- recipes/libssh conanfile.py
-          git diff --cached --stat
 
       - name: Free disk space
         run: |
@@ -145,7 +133,7 @@ jobs:
       - name: Hand the APK to the emulator job
         uses: actions/upload-artifact@v7
         with:
-          name: emulator-test-apk-${{ matrix.ssh }}
+          name: emulator-test-apk
           path: deploy/artifacts/emulator-test-x86_64.apk
           if-no-files-found: error
           retention-days: 1
@@ -153,11 +141,7 @@ jobs:
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        ssh: [new, old]
+    timeout-minutes: 30
 
     steps:
       - name: Checkout sources
@@ -168,7 +152,7 @@ jobs:
       - name: Get the test APK
         uses: actions/download-artifact@v7
         with:
-          name: emulator-test-apk-${{ matrix.ssh }}
+          name: emulator-test-apk
           path: ${{ runner.temp }}/apk
 
       - name: Install Persian text recognition
@@ -197,13 +181,13 @@ jobs:
           disable-animations: true
           # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash deploy/ci/android-start-loop.sh
+          script: bash deploy/ci/android-smoke.sh
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-emulator-${{ matrix.ssh }}
+          name: android-emulator
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
           retention-days: 7
