@@ -525,21 +525,30 @@ ErrorCode InstallController::runContainerWorker(const ServerCredentials &credent
         stdOut += data + "\n";
         return ErrorCode::NoError;
     };
+    // Docker writes the reason why a container did not start here.
+    QString stdErr;
+    auto cbReadStdErr = [&](const QString &data, libssh::Client &) {
+        stdErr += data;
+        return ErrorCode::NoError;
+    };
 
     amnezia::ScriptVars baseVars = amnezia::genBaseVars(credentials, container, QString(), QString());
     amnezia::ScriptVars protocolVars = amnezia::genProtocolVarsForContainer(container, config);
     baseVars.append(protocolVars);
     ErrorCode e = sshSession.runScript(
             credentials, sshSession.replaceVars(amnezia::scriptData(ProtocolScriptType::run_container, container), baseVars),
-            cbReadStdOut);
+            cbReadStdOut, cbReadStdErr);
 
-    if (stdOut.contains("address already in use"))
+    const QString output = stdOut + stdErr;
+    // The second text is for a port that another container has.
+    if (output.contains("address already in use") || output.contains("port is already allocated"))
         return ErrorCode::ServerPortAlreadyAllocatedError;
-    if (stdOut.contains("is already in use by container"))
-        return ErrorCode::ServerPortAlreadyAllocatedError;
-    if (stdOut.contains("invalid publish"))
+    if (output.contains("invalid publish"))
         return ErrorCode::ServerDockerFailedError;
-    if (stdOut.contains("Unable to find image") || stdOut.contains("No such image"))
+    if (output.contains("Unable to find image") || output.contains("No such image"))
+        return ErrorCode::ServerDockerFailedError;
+    // Any other reason. Only "docker run" starts its errors like this; the lines after it may fail without harm.
+    if (output.contains("docker: Error response from daemon"))
         return ErrorCode::ServerDockerFailedError;
 
     return e;
