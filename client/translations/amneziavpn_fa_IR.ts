@@ -4606,6 +4606,11 @@ Create one from the current settings.</source>
         <source>CoCo VPN-service logs</source>
         <translation>گزارش‌های سرویس ⁦CoCo VPN⁩</translation>
     </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsLogging.qml" line="112"/>
+        <source>The logs contain your server&apos;s address. Do not post them in public.</source>
+        <translation>گزارش‌ها نشانی سرور شما را در خود دارند. آن‌ها را در جای عمومی منتشر نکنید.</translation>
+    </message>
 </context>
 <context>
     <name>PageSettingsNewsNotifications</name>
@@ -5264,6 +5269,11 @@ Create one from the current settings.</source>
     </message>
     <message><source>Buy a server from webpack</source><translation>خرید سرور از وب‌پک</translation></message>
     <message><source>Buy a VPS inside the app; CoCo adds it and sets up the VPN</source><translation>VPS را داخل برنامه بخرید؛ CoCo آن را اضافه و VPN را راه‌اندازی می‌کند</translation></message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="101"/>
+        <source>The logs contain your server&apos;s address. Do not post them in public.</source>
+        <translation>گزارش‌ها نشانی سرور شما را در خود دارند. آن‌ها را در جای عمومی منتشر نکنید.</translation>
+    </message>
 </context>
 <context>
     <name>PageSetupWizardCredentials</name>

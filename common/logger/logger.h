@@ -27,6 +27,9 @@ public:
     static void clearServiceLogs();
     static void cleanUp();
 
+    // Once per log folder: removes the log file that an older version left there. Call it before init().
+    static void removeOldLog(bool isServiceLogger);
+
     static QString userLogsFilePath();
     static QString serviceLogsFilePath();
     static QString systemLogDir();
