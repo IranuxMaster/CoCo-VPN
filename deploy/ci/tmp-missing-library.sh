@@ -58,4 +58,20 @@ for build in new; do
     done
 done
 
+
+reach() {
+    local h=$1 p=$2 out
+    out=$(timeout 25 adb shell "su shell sh -c 'echo x | nc -w 6 -W 6 $h $p > /dev/null 2>&1; echo rc=\$?'" | tr -d '\r')
+    echo "reach $h:$p $out"
+}
+adb uninstall $PACKAGE; adb install "$APK"
+adb shell pm grant $PACKAGE android.permission.POST_NOTIFICATIONS; adb shell appops set $PACKAGE ACTIVATE_VPN allow
+(cd "$OUT" && exec python3 -I -m http.server 8123 > /dev/null 2>&1) & web=$!
+sleep 1; echo "=== internet before"; reach 10.0.2.2 8123; reach 1.1.1.1 443
+open_file "$OUT/wg.conf"; sleep 12; tap button; tap ring; sleep 6
+echo "=== internet while connecting"; reach 10.0.2.2 8123; reach 1.1.1.1 443; reach 10.0.2.2 8123
+adb shell ip rule | head -30; adb shell dumpsys connectivity | grep -m3 'VPN'
+adb shell am force-stop $PACKAGE; sleep 5
+echo "=== internet after"; reach 10.0.2.2 8123; reach 1.1.1.1 443
+kill $web
 exit $code
