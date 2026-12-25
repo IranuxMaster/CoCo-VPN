@@ -83,8 +83,12 @@ AmneziaApplication::~AmneziaApplication()
         bool isDisconnected = false;
         while (!isDisconnected && !deadline.hasExpired()) {
             QMetaObject::invokeMethod(
-                    m_vpnConnection.get(), [this] { return m_vpnConnection->vpnProtocol().isNull(); }, Qt::BlockingQueuedConnection,
-                    &isDisconnected);
+                    m_vpnConnection.get(),
+                    [this] {
+                        return m_vpnConnection->vpnProtocol().isNull()
+                                && m_vpnConnection->connectionState() == Vpn::ConnectionState::Disconnected;
+                    },
+                    Qt::BlockingQueuedConnection, &isDisconnected);
             if (!isDisconnected) {
                 QThread::msleep(50);
             }
