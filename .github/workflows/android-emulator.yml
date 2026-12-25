@@ -12,9 +12,7 @@ on:
       - 'client/platforms/android/**'
       - 'client/cmake/android.cmake'
       - 'client/core/controllers/selfhosted/importController.*'
-      - 'client/server_scripts/awg/**'
       - 'client/ui/qml/main2.qml'
-      - 'client/ui/qml/Pages2/PageHome.qml'
       - 'client/ui/qml/Pages2/PageStart.qml'
       - 'recipes/amnezia-libxray/**'
       - 'recipes/awg-android/**'
@@ -38,10 +36,6 @@ jobs:
   Build-x86_64:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        libs: [none]
     env:
       QT_VERSION: 6.10.1
       QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
@@ -55,13 +49,6 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
-
-      - name: Link the VPN libraries as main does
-        if: matrix.libs == 'main'
-        run: |
-          git fetch --depth 1 origin main
-          git show FETCH_HEAD:client/cmake/android.cmake > client/cmake/android.cmake
-          git diff --stat
 
       - name: Free disk space
         run: |
@@ -136,12 +123,6 @@ jobs:
           mkdir -p deploy/artifacts
           cp "$(ls deploy/build/client/android-build/*.apk | head -1)" deploy/artifacts/emulator-test-x86_64.apk
           ls -l deploy/artifacts
-          python3 -I deploy/ci/android_libraries.py deploy/artifacts/emulator-test-x86_64.apk || echo "check failed, expected for main: ${{ matrix.libs }}"
-          mkdir -p deploy/artifacts/sym
-          for n in libwg-go.so libck-ovpn-plugin.so; do
-            cp "$(find ~/.conan2 -path '*/p/*' -name $n | head -1)" deploy/artifacts/sym/
-            python3 -I deploy/ci/tmp_handler.py deploy/artifacts/sym/$n
-          done
 
       - name: Save Conan packages
         if: steps.conan-cache.outputs.cache-hit != 'true'
@@ -153,19 +134,15 @@ jobs:
       - name: Hand the APK to the emulator job
         uses: actions/upload-artifact@v7
         with:
-          name: emulator-test-apk-${{ matrix.libs }}
-          path: deploy/artifacts
+          name: emulator-test-apk
+          path: deploy/artifacts/emulator-test-x86_64.apk
           if-no-files-found: error
           retention-days: 1
 
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [vpn]
+    timeout-minutes: 30
 
     steps:
       - name: Checkout sources
@@ -176,7 +153,7 @@ jobs:
       - name: Get the test APK
         uses: actions/download-artifact@v7
         with:
-          pattern: emulator-test-apk-*
+          name: emulator-test-apk
           path: ${{ runner.temp }}/apk
 
       - name: Install Persian text recognition
@@ -189,19 +166,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Start an AmneziaWG server on this machine
-        env:
-          FIXTURE: ${{ runner.temp }}/awg-server
-        run: bash deploy/ci/android-awg-server.sh
-
       - name: Test on the emulator
         # v2.38.0
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
-          APKS: ${{ runner.temp }}/apk
           APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
-          FIXTURE: ${{ runner.temp }}/awg-server
         with:
           api-level: 34
           arch: x86_64
@@ -212,13 +182,13 @@ jobs:
           disable-animations: true
           # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash deploy/ci/${{ matrix.run == 'vpn' && 'android-smoke.sh' || 'android-start-loop.sh' }}
+          script: bash deploy/ci/android-smoke.sh
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-emulator-${{ matrix.run }}
+          name: android-emulator
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
           retention-days: 7
