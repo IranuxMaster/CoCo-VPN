@@ -1,6 +1,7 @@
 #include "amneziaApplication.h"
 
 #include <QClipboard>
+#include <QDeadlineTimer>
 #include <QFontDatabase>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -9,6 +10,7 @@
 #include <QQuickStyle>
 #include <QResource>
 #include <QStandardPaths>
+#include <QThread>
 #include <QTextDocument>
 #include <QTimer>
 #include <QTranslator>
@@ -75,6 +77,18 @@ AmneziaApplication::~AmneziaApplication()
         QMetaObject::invokeMethod(m_vpnConnection.get(), "disconnectSlots", Qt::BlockingQueuedConnection);
         
         QMetaObject::invokeMethod(m_vpnConnection.get(), "disconnectFromVpn", Qt::BlockingQueuedConnection);
+
+        // In the middle of a reconnect the disconnect runs a little later, and it needs the thread's event loop.
+        const QDeadlineTimer deadline(10000);
+        bool isDisconnected = false;
+        while (!isDisconnected && !deadline.hasExpired()) {
+            QMetaObject::invokeMethod(
+                    m_vpnConnection.get(), [this] { return m_vpnConnection->vpnProtocol().isNull(); }, Qt::BlockingQueuedConnection,
+                    &isDisconnected);
+            if (!isDisconnected) {
+                QThread::msleep(50);
+            }
+        }
     }
 #endif
 

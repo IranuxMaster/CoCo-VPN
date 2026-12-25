@@ -102,6 +102,16 @@ private slots:
         QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
     }
 
+    // The user has seen the error, so nothing may start behind it.
+    void failureDuringTheStop()
+    {
+        m_protocol->duringStop = [&] { m_protocol->setConnectionState(Vpn::ConnectionState::Error); };
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 1);
+    }
+
     void disconnectDuringTheStop()
     {
         int stopsInside = 0;

@@ -605,11 +605,12 @@ void VpnConnection::reconnectToVpn() {
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
     m_isReconnecting = true;
+    m_hasFailed = false;
     setConnectionState(Vpn::ConnectionState::Reconnecting);
     m_vpnProtocol->stopForReconnect();
-    // Not a check of the state: OpenVPN and IKEv2 also report "Disconnecting", which replaces "Reconnecting".
+    // Not a check of the state: the end of the stop can replace every other state.
     ErrorCode err = ErrorCode::NoError;
-    if (!m_afterReconnect) {
+    if (!m_afterReconnect && !m_hasFailed) {
         err = m_vpnProtocol->start();
     }
     m_isReconnecting = false;
@@ -698,6 +699,10 @@ void VpnConnection::setTrafficBlocked(bool blocked)
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+    if (state == Vpn::ConnectionState::Error) {
+        m_hasFailed = true;
+    }
+
     onConnectionStateChanged(state);
 
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)

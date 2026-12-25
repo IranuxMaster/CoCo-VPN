@@ -351,6 +351,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         # The user disconnects, or picks a server with another protocol, while the app is reconnecting.
         Send-Service $service @{ type = 'deactivate'; reconnecting = $true }
         Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-TunnelGone) "${name}: a disconnect during a reconnect removes the tunnel"
         Check (Wait-Internet $internetIp 10) "${name}: a disconnect during a reconnect ends the block"
         Send-Service $service $good
         Check ((Wait-Service $service @('connected', 'activationFailed') 30).type -eq 'connected') "${name}: connected again after the disconnect"

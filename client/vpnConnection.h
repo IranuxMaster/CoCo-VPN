@@ -99,6 +99,7 @@ private:
    // request then waits until the protocol's own call has returned; the last one wins.
    bool m_isReconnecting = false;
    std::function<void()> m_afterReconnect;
+   bool m_hasFailed = false; // an error was reported since the reconnect began
 
    bool m_trafficBlocked = false;
    void setTrafficBlocked(bool blocked);
