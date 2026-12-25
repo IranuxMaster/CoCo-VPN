@@ -3,13 +3,10 @@
 page FILE    exit code 0 when the picture shows a page, 1 when the window is blank
 button FILE  prints "x y", the middle of the lowest wide light button; exit code 1 when there is none
 preview FILE prints a small copy of the picture as a base64 PNG, so that it can be seen from the job log alone
-ring FILE    prints "x y off" or "x y on", the middle of the home page's round connect button and its state, read from
-             the ring's colour; exit code 1 when there is no complete ring in either colour (also while connecting)
 
 Exit code 2: not a readable screenshot.
 """
 import base64
-import math
 import struct
 import sys
 import zlib
@@ -19,8 +16,6 @@ RGBA_8888 = 1
 MIN_COLOURS = 24
 MAX_SHARE = 0.995
 BUTTON_COLOUR = (0xD7, 0xD8, 0xDB)  # AmneziaStyle.color.paleGray, the default of BasicButtonType
-RING_COLOURS = {"off": BUTTON_COLOUR, "on": (0xFB, 0xB2, 0x6A)}  # ConnectButton.qml: paleGray, goldenApricot
-RING_WIDTHS = (0.25, 0.75)  # the ring's diameter, as a share of the screen width
 MIN_BUTTON_SHARE = 0.015  # of the screen height
 
 
@@ -66,35 +61,7 @@ class Screen:
                 bottom = None
         return None
 
-    def ring(self):
-        middle = self.width // 2
-
-        def has(x, y, colour):
-            pixel = self.row(y)[x * 4:x * 4 + 3]
-            return len(pixel) == 3 and all(abs(pixel[i] - colour[i]) <= 8 for i in range(3))
-
-        for state, colour in RING_COLOURS.items():
-            # Where the middle column crosses the ring: the middle of each run of its colour
-            crossings, start = [], None
-            for y in range(self.height + 1):
-                if y < self.height and has(middle, y, colour):
-                    start = y if start is None else start
-                elif start is not None:
-                    crossings.append((start + y - 1) / 2)
-                    start = None
-            for top in crossings:
-                for bottom in crossings:
-                    radius = (bottom - top) / 2
-                    if not RING_WIDTHS[0] <= 2 * radius / self.width <= RING_WIDTHS[1]:
-                        continue
-                    centre = (top + bottom) / 2
-                    points = [(round(middle + radius * math.cos(math.radians(angle))),
-                               round(centre + radius * math.sin(math.radians(angle)))) for angle in range(0, 360, 15)]
-                    if all(has(x, y, colour) for x, y in points):
-                        return middle, round(centre), state
-        return None
-
-    def preview(self, step=2):
+    def preview(self, step=4):
         rows = b"".join(
             b"\0" + b"".join(row[x:x + 3] for x in range(0, self.width * 4, step * 4))
             for row in map(self.row, range(0, self.height, step)))
@@ -117,12 +84,6 @@ def main(command, path):
         if place is None:
             return 1
         print(*place)
-        return 0
-    if command == "ring":
-        ring = screen.ring()
-        if ring is None:
-            return 1
-        print(*ring)
         return 0
     if command == "preview":
         print(base64.b64encode(screen.preview()).decode())

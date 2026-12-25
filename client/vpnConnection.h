@@ -75,6 +75,8 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    void setTrafficBlocked(bool blocked);
+    void onServerChange();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -108,6 +110,8 @@ private:
    std::function<void()> m_pendingAction;
    quint64 m_stateNumber = 0;
    bool m_hasFailed = false; // an error was reported since the reconnect began
+   // The user changed the servers since the last connect, so a lost connection is not restored by itself.
+   bool m_hasServerChange = false;
    bool isBusy() const;
    void request(Operation operation, const std::function<void()> &action);
    void run(Operation operation, const std::function<void()> &action);
@@ -122,7 +126,6 @@ private:
    void onProtocolError(amnezia::ErrorCode error);
 
    bool m_trafficBlocked = false;
-   void setTrafficBlocked(bool blocked);
 
    QString m_lastHostName;
    QString m_lastHostAddress;

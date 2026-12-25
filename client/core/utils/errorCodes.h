@@ -75,6 +75,8 @@ namespace amnezia
         AddressPoolError = 703,
         TunnelActivationFailed = 704,
         TunnelActivationFailedTrafficBlocked = 705,
+        TunnelNoAnswer = 706,
+        TunnelNoAnswerTrafficBlocked = 707,
 
         // 3rd party utils errors
         OpenSslFailed = 800,

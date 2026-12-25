@@ -79,6 +79,10 @@ Popup {
                 // parts around a Latin word in the wrong order. The mark at the front keeps it right to left.
                 text: (AmneziaStyle.persianUi ? "\u200F" : "") + root.text
 
+                // CoCo: read by screen readers, and by the Windows test in CI
+                Accessible.role: Accessible.StaticText
+                Accessible.name: root.text.replace(/<[^>]*>/g, "")
+
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.NoButton
