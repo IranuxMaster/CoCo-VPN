@@ -185,8 +185,27 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
 }
 
 # The server goes away for 15 s while the tunnel is in use, and comes back on the same port with the same keys.
-function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$killSwitch) {
+# How often the tunnel library has started and ended one of its receive routines, from its own log (a ring of 2048 lines).
+# Only numbers: the lines themselves stay out of this log.
+function Get-LibraryRoutines {
+    $text = ''
+    try {
+        $file = [System.IO.File]::Open((Join-Path $env:ProgramFiles 'AmneziaWG\Data\log.bin'), 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            $bytes = [byte[]]::new($file.Length)
+            $file.ReadExactly($bytes, 0, $bytes.Length)
+            $text = [System.Text.Encoding]::Latin1.GetString($bytes)
+        } finally { $file.Dispose() }
+    } catch { Note "  the library's log cannot be read: $($_.Exception.Message)" }
+    return [pscustomobject]@{
+        Started = [regex]::Matches($text, 'Routine: receive incoming [^\0]{1,40} - started').Count
+        Ended = [regex]::Matches($text, 'Routine: receive incoming [^\0]{1,40} - stopped').Count
+    }
+}
+
+function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$killSwitch, [bool]$holdPort) {
     Note "Tunnel round: $name"
+    $holder = $null
     $keysPath = Join-Path $env:TEMP "tunnel-peer-$port.keys"
     $peer = $null
     $service = $null
@@ -199,14 +218,20 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
         Check ((Wait-Service $service @('connected', 'activationFailed')).type -eq 'connected') "${name}: connected"
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched before the restart"
 
+        $before = Get-LibraryRoutines
         Stop-Peer $peer
+        # With $holdPort something still takes the packets, as when a server hangs, but nothing answers.
+        if ($holdPort) { $holder = [System.Net.Sockets.UdpClient]::new($port) }
         # These requests are the traffic that finds no server.
         Check ((Get-TunnelPage $config.peerIp 15) -eq '') "${name}: no page while the server is away"
+        if ($holder) { $holder.Dispose(); $holder = $null }
         $peer = Start-Peer $peerExe $port $awg $keysPath
         Check ($peer.Config.token -eq $config.token) "${name}: the same server is back"
         $since = Get-Date
         $isBack = (Get-TunnelPage $config.peerIp 180) -eq $config.token
         Note "  measured: page after the restart: $isBack, after $([int]((Get-Date) - $since).TotalSeconds) s"
+        $after = Get-LibraryRoutines
+        Note "  measured: library routines before $($before.Started)/$($before.Ended), after $($after.Started)/$($after.Ended)"
         $null = Wait-Service $service @('disconnected', 'activationFailed') 2
 
         Send-Service $service @{ type = 'deactivate' }
@@ -215,6 +240,7 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
         if ($service) { $service.Pipe.Dispose() }
+        if ($holder) { $holder.Dispose() }
         Stop-Peer $peer
         Remove-Item -LiteralPath $keysPath -ErrorAction SilentlyContinue
     }
@@ -595,7 +621,11 @@ function Show-LongNotice {
         $icon.Visible = $true
         $icon.ShowBalloonTip(10000, 'CoCo VPN', $texts[$language], [System.Windows.Forms.ToolTipIcon]::None)
         for ($i = 0; $i -lt 30; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+        # The notification centre shows it also when Windows keeps new notices quiet.
+        Start-Process 'ms-actioncenter:'
+        for ($i = 0; $i -lt 30; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
         $null = Save-Screenshot "notice-$language.png" -InLog
+        Start-Process 'ms-actioncenter:'
         $icon.Dispose()
         Start-Sleep -Seconds 1
     }
@@ -611,16 +641,17 @@ function Test-AllTunnels {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51885' -Action Allow
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51885', '51887' -Action Allow
     try {
         Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
         & go version -m (Join-Path $InstallRoot 'tunnel.dll') 2>&1 | Where-Object { $_ -match 'go1|amneziawg|wintun' } | ForEach-Object { Note "  tunnel library: $_" }
-        Test-Restart 'the server restarts while connected, WireGuard' $peerExe $localIp 51883 $false $false
-        Test-Restart 'the server restarts while connected, AmneziaWG' $peerExe $localIp 51884 $true $false
-        Test-Restart 'the server restarts while connected, kill switch' $peerExe $localIp 51885 $true $true
+        Test-Restart 'the server restarts while connected, WireGuard' $peerExe $localIp 51883 $false $false $false
+        Test-Restart 'the server restarts while connected, AmneziaWG' $peerExe $localIp 51884 $true $false $false
+        Test-Restart 'the server restarts while connected, kill switch' $peerExe $localIp 51885 $true $true $false
+        Test-Restart 'the server hangs for a moment while connected' $peerExe $localIp 51887 $false $false $true
         Show-LongNotice
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 51882
