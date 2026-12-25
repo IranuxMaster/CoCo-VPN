@@ -64,7 +64,7 @@ public:
     virtual void stopForReconnect() { stop(); }
 
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
-    virtual void keepTrafficBlocked() {}
+    virtual bool keepTrafficBlocked() { return false; } // CoCo: false when stop() ends the block
 
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;

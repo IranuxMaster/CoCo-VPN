@@ -15,6 +15,7 @@ public:
     bool refresh(bool enabled);
     bool disableKillSwitch();
     bool disableAllTraffic();
+    bool blockAfterFailure();
     bool enablePeerTraffic(const QJsonObject &configStr);
     bool enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex);
     bool resetAllowedRange(const QStringList &ranges);
@@ -24,6 +25,7 @@ public:
 private:
     KillSwitch(QObject* parent) {};
     QStringList m_allowedRanges;
+    bool m_isBlockedAfterFailure = false;
     QSharedPointer<SecureQSettings> m_appSettigns;
 
 };

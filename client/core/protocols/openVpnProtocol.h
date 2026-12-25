@@ -61,9 +61,9 @@ private:
     // CoCo: the first connection ends when no server answers.
     void onNoAnswer();
     void endStartWithError(ErrorCode error);
+    bool blockAllTraffic();
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
-    bool m_isKillSwitchOn = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after an error
 
     QSharedPointer<IpcProcessInterfaceReplica> m_openVpnProcess;

@@ -88,9 +88,19 @@ bool KillSwitch::refresh(bool enabled)
             return true;
         }
 #endif
+        if (m_isBlockedAfterFailure) {
+            return true;
+        }
         return disableKillSwitch();
     }
 
+}
+
+// CoCo: the app asks for this when a connection has failed. The block ends with disableKillSwitch().
+bool KillSwitch::blockAfterFailure()
+{
+    m_isBlockedAfterFailure = disableAllTraffic();
+    return m_isBlockedAfterFailure;
 }
 
 bool KillSwitch::isStrictKillSwitchEnabled()
@@ -104,6 +114,7 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
+    m_isBlockedAfterFailure = false;
 #ifdef Q_OS_LINUX
     if (isStrictKillSwitchEnabled()) {
         LinuxFirewall::setAnchorEnabled(LinuxFirewall::Both, QStringLiteral("000.allowLoopback"), true);

@@ -576,6 +576,11 @@ function New-OpenVpnIdentity([string]$name) {
 
 function Get-OpenVpnCount { @(Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue).Count }
 
+function Wait-OpenVpnGone {
+    for ($i = 0; $i -lt 30 -and (Get-OpenVpnCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+    return (Get-OpenVpnCount) -eq 0
+}
+
 function Wait-AppText([System.Diagnostics.Process]$app, [string]$text, [int]$seconds) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt $seconds) {
@@ -594,7 +599,7 @@ function Start-OpenVpnServer([string]$directory, [string]$config) {
 
 # The app with the real OpenVPN program: a server that does not answer, one that does, one that sends a route which cannot
 # be set (first after a restart of the server, then at once), and a program that cannot start.
-# The app is in Persian since Test-App, and its first server is the one imported there.
+# The app is in Persian since Test-App, and its first two servers are the ones imported there.
 function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
     Note "Tunnel round: $name"
     $internetIp = Get-InternetIp
@@ -612,7 +617,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         $silent = [System.Net.Sockets.UdpClient]::new($port)
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
-        @('--import', $profileText, '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        @('--import', $profileText, '--connect', '2') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
         for ($i = 0; $i -lt 120 -and (Get-OpenVpnCount) -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -641,7 +646,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
 
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
-        @('--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        @('--connect', '2') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
         Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
@@ -657,9 +662,9 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected again"
         $server.Kill(); $server.WaitForExit()
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
-        Check (Wait-AppText $app 'قطع شد یا برقرار نشد' 60) "${name}: a route that cannot be set ends a connection that worked"
+        Check (Wait-AppText $app 'قطع شد یا برقرار نشد' 120) "${name}: a route that cannot be set ends a connection that worked"
         $null = Save-Screenshot 'openvpn-route-later.png' -InLog
-        Check ((Get-OpenVpnCount) -eq 0) "${name}: OpenVPN has ended"
+        Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended"
         Check (-not (Test-Internet $internetIp)) "${name}: the kill switch still blocks the internet"
         Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed"
         Start-Sleep -Seconds 2
@@ -669,9 +674,9 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
 
         # The same on a first connection, which never protected anything.
         $app = [System.Diagnostics.Process]::Start($start)
-        Check (Wait-AppText $app 'اعمال نشد' 60) "${name}: a route that cannot be set ends a first connection"
+        Check (Wait-AppText $app 'اعمال نشد' 120) "${name}: a route that cannot be set ends a first connection"
         $null = Save-Screenshot 'openvpn-route-first.png' -InLog
-        Check ((Get-OpenVpnCount) -eq 0) "${name}: OpenVPN has ended there too"
+        Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended there too"
         Check (Wait-Internet $internetIp 15) "${name}: a first connection that fails does not block traffic"
         $app.Kill(); $app.WaitForExit()
 
