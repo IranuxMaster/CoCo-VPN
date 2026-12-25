@@ -8,7 +8,8 @@
 // every later one is accepted, whatever state the app is in.
 //
 // The time of a press is the one the system gave to the mouse, touch or key event, not the moment the app got to it: on a
-// slow computer both can lie far apart. A press without such an event (a gamepad, a screen reader) counts from now.
+// slow computer both can lie far apart. A press without such an event (a gamepad, a screen reader), or whose event
+// has no time, counts from now.
 class PressGuard : public QObject
 {
     Q_OBJECT

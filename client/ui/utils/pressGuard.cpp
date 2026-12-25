@@ -18,7 +18,9 @@ bool PressGuard::eventFilter(QObject *watched, QEvent *event)
     case QEvent::TouchEnd:
     case QEvent::KeyPress:
     case QEvent::KeyRelease: {
-        m_input = { true, static_cast<QInputEvent *>(event)->timestamp() };
+        // 0 means that the event carries no time.
+        const quint64 msec = static_cast<QInputEvent *>(event)->timestamp();
+        m_input = { msec != 0, msec };
         // Forgotten as soon as the event has been handled.
         const int number = ++m_inputNumber;
         QMetaObject::invokeMethod(
