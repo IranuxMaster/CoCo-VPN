@@ -6401,11 +6401,6 @@ Features:
         <translation>فایل اجرایی ⁦OpenVPN⁩ پیدا نشد.</translation>
     </message>
     <message>
-        <location filename="../core/utils/errorStrings.cpp" line="62"/>
-        <source>CoCo VPN helper service error</source>
-        <translation>سرویس کمکی ⁦CoCo VPN⁩ با خطا روبه‌رو شد.</translation>
-    </message>
-    <message>
         <location filename="../core/utils/errorStrings.cpp" line="63"/>
         <source>OpenSSL failed</source>
         <translation>⁦OpenSSL⁩ با خطا مواجه شد</translation>
