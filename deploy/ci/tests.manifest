@@ -13,6 +13,7 @@ ServerAnswerCheckTest 17
 XraySerializationTest 9
 LogMaskTest 15
 OldLogTest 3
+AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
 XrayProtocolTest 13
 ReconnectTest 41

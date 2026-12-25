@@ -101,6 +101,7 @@ namespace amnezia
         ConfigFormatVersionNotSupportedError = 907,
         RestoreBackupUnsupportedConfigsSkipped = 908,
         ImportOpenVpnNotSupportedError = 909, // CoCo: OpenVPN-only profile on a platform that does not offer OpenVPN
+        AmneziaApiDisabledError = 910, // CoCo: Amnezia's services are off in this build (amneziaApiPolicy.h)
 
         // Android errors
         AndroidError = 1000,
