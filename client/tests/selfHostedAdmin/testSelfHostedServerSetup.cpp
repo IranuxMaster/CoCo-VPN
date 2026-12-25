@@ -406,12 +406,14 @@ private slots:
         QUdpSocket other;
         QVERIFY2(other.bind(QHostAddress::AnyIPv4, port), other.errorString().toUtf8().constData());
 
+        // init() does not remove the servers of the cases before this one.
+        const int serversBefore = m_coreController->m_serversRepository->serversCount();
         bool wasInstalled = false;
         ErrorCode error = m_coreController->m_installController->installServer(credentials, DockerContainer::Xray, port,
                                                                                TransportProto::Tcp, wasInstalled);
         QCOMPARE(error, ErrorCode::ServerPortAlreadyAllocatedError);
         QVERIFY(!wasInstalled);
-        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 0);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), serversBefore);
 
         // The same again once the port is free.
         other.close();
@@ -419,8 +421,8 @@ private slots:
                                                                      TransportProto::Tcp, wasInstalled);
         QCOMPARE(error, ErrorCode::NoError);
         QVERIFY(wasInstalled);
-        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
-        QCOMPARE(m_coreController->m_installController->removeAllContainers(m_coreController->m_serversRepository->serverIdAt(0)),
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), serversBefore + 1);
+        QCOMPARE(m_coreController->m_installController->removeAllContainers(m_coreController->m_serversRepository->serverIdAt(serversBefore)),
                  ErrorCode::NoError);
     }
 };
