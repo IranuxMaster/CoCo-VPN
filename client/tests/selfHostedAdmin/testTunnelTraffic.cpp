@@ -16,6 +16,8 @@
 #include "utils/testCoreController.h"
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/containers/containerUtils.h"
+#include "core/utils/selfhosted/sshSession.h"
+#include "logger.h"
 #include "secureQSettings.h"
 #include "utils/testUtils.h"
 #include "vpnConnection.h"
@@ -30,6 +32,9 @@ using namespace amnezia::test;
 //
 // The client container starts from the method's server image, which holds the client program too. What it does not
 // cover: the app's own client side (routes, DNS, kill switch) and a server on another machine.
+//
+// Every install also sets up the server's firewall, so each method moves its data with those rules in place. The extra
+// rule of setup_host_firewall.sh is for kernels older than the ones listed there: this test needs such a server.
 class TestTunnelTraffic : public QObject
 {
     Q_OBJECT
@@ -41,6 +46,10 @@ private:
     static constexpr char clientName[] = "amnezia-ci-client";
     // Where the exported XRay config listens
     static constexpr char socksProxy[] = "127.0.0.1:10808";
+    // The comment on the extra rule of setup_host_firewall.sh
+    static constexpr char firewallRule[] = "cocovpn-ipv4-options";
+    // sudo looks here before /usr/sbin
+    static constexpr char brokenIptables[] = "/usr/local/sbin/iptables";
 
     struct Download
     {
@@ -50,6 +59,7 @@ private:
 
     TestCoreController *m_coreController = nullptr;
     SecureQSettings *m_settings = nullptr;
+    ServerCredentials m_credentials;
     QString m_serverId;
     QTcpServer m_target;
     QByteArray m_content;
@@ -103,6 +113,39 @@ private:
                          .arg(m_target.serverPort()),
                  &body);
         return { body == m_content, m_lastPeer };
+    }
+
+    // Runs one command on the server over a new SSH connection.
+    bool onServer(const QString &command, QString *output = nullptr) const
+    {
+        SshSession session;
+        QString text;
+        const ErrorCode error = session.runScript(m_credentials, command, [&text](const QString &data, libssh::Client &) {
+            text += data;
+            return ErrorCode::NoError;
+        });
+        if (output) {
+            *output = text;
+        }
+        return error == ErrorCode::NoError;
+    }
+
+    // -1 when the server could not be asked
+    int firewallRuleCount() const
+    {
+        QString rules;
+        if (!onServer("sudo iptables -t raw -S PREROUTING", &rules) || !rules.contains("-P PREROUTING")) {
+            return -1;
+        }
+        return rules.count(firewallRule);
+    }
+
+    bool removeFirewallRule() const
+    {
+        return onServer(QString("sudo iptables -t raw -S PREROUTING | grep %1 | sed 's/^-A/-D/' | "
+                                "while read -r rule; do echo \"$rule\" | xargs sudo iptables -t raw; done")
+                                .arg(firewallRule))
+                && firewallRuleCount() == 0;
     }
 
     int portForContainer(DockerContainer container) const
@@ -184,17 +227,19 @@ private slots:
             }
         });
 
-        ServerCredentials credentials;
-        credentials.hostName = getEnvValue("SELF_HOSTED_SERVER_HOST_NAME");
-        credentials.userName = getEnvValue("SELF_HOSTED_SERVER_USER_NAME");
-        credentials.secretData = getEnvValue("SELF_HOSTED_SERVER_PASSWORD");
-        credentials.port = getEnvValue("SELF_HOSTED_SERVER_SSH_PORT").toInt();
-        QVERIFY(credentials.isValid());
+        m_credentials.hostName = getEnvValue("SELF_HOSTED_SERVER_HOST_NAME");
+        m_credentials.userName = getEnvValue("SELF_HOSTED_SERVER_USER_NAME");
+        m_credentials.secretData = getEnvValue("SELF_HOSTED_SERVER_PASSWORD");
+        m_credentials.port = getEnvValue("SELF_HOSTED_SERVER_SSH_PORT").toInt();
+        QVERIFY(m_credentials.isValid());
 
-        QVERIFY2(trustTestServer(credentials), "The test server should present a host key");
-        m_coreController->m_installController->addEmptyServer(credentials);
+        QVERIFY2(trustTestServer(m_credentials), "The test server should present a host key");
+        m_coreController->m_installController->addEmptyServer(m_credentials);
         m_serverId = m_coreController->m_serversRepository->defaultServerId();
         QVERIFY(!m_serverId.isEmpty());
+
+        // Earlier tests installed on this server too; the first install here has to add the rule itself.
+        QVERIFY(removeFirewallRule());
     }
 
     void cleanupTestCase()
@@ -224,6 +269,9 @@ private slots:
             qInfo().noquote() << "The VPN client's log:\n" + log;
         }
         runDocker({ "rm", "-f", clientName });
+        if (!m_serverId.isEmpty()) {
+            onServer(QString("sudo rm -f ") + brokenIptables);
+        }
     }
 
     void movesDataThroughTheTunnel_data()
@@ -247,6 +295,9 @@ private slots:
                 m_serverId, container, portForContainer(container),
                 ProtocolUtils::defaultTransportProto(ContainerUtils::defaultProtocol(container)), wasInstalled);
         QCOMPARE(error, ErrorCode::NoError);
+        QVERIFY(wasInstalled);
+        // Asked over a new SSH connection. The first install adds the rule, the later ones must not add another.
+        QCOMPARE(firewallRuleCount(), 1);
 
         const auto exported = exportConfig(container);
         QCOMPARE(exported.errorCode, ErrorCode::NoError);
@@ -283,6 +334,30 @@ private slots:
                                      .arg(serverIps.contains(tunnelled.peer)).arg(timer.elapsed());
         QVERIFY2(tunnelled.complete, "The data should arrive unchanged");
         QVERIFY2(serverIps.contains(tunnelled.peer), "The connection should come from the server's container");
+        // Still there after the traffic, and the server still opens a new SSH connection.
+        QCOMPARE(firewallRuleCount(), 1);
+    }
+
+    void installsWhenTheFirewallRuleCannotBeAdded()
+    {
+        QVERIFY2(qEnvironmentVariableIsSet("COCO_TEST_APP_LOG"), "Set COCO_TEST_APP_LOG: this test reads the app's log");
+        const QString message = "The extra firewall rule was not added to the server";
+        const auto messageCount = Logger::getLogFile().count(message);
+        QCOMPARE(messageCount, 0); // the installs before this one added it or found it
+
+        QVERIFY(removeFirewallRule());
+        // An iptables that refuses this one rule, as on a server without the kernel module for it
+        QVERIFY(onServer(QString("printf '%s\\n' '#!/bin/sh' 'case \"$*\" in *%1*) exit 1 ;; esac' "
+                                 "'exec /usr/sbin/iptables \"$@\"' | sudo tee %2 > /dev/null; sudo chmod 755 %2")
+                                 .arg(firewallRule, brokenIptables)));
+
+        bool wasInstalled = false;
+        const ErrorCode error = m_coreController->m_installController->installContainer(
+                m_serverId, DockerContainer::Dns, 53, TransportProto::Udp, wasInstalled);
+        QCOMPARE(error, ErrorCode::NoError);
+        QVERIFY(wasInstalled);
+        QCOMPARE(firewallRuleCount(), 0);
+        QCOMPARE(Logger::getLogFile().count(message), 1);
     }
 };
 

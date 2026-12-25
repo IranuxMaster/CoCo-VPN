@@ -987,10 +987,23 @@ ErrorCode InstallController::isServerDpkgBusy(const ServerCredentials &credentia
 
 ErrorCode InstallController::setupServerFirewall(const ServerCredentials &credentials, SshSession &sshSession)
 {
-    return sshSession.runScript(
+    QString stdOut;
+    auto cbReadStdOut = [&](const QString &data, libssh::Client &) {
+        stdOut += data;
+        return ErrorCode::NoError;
+    };
+
+    const ErrorCode errorCode = sshSession.runScript(
             credentials,
             sshSession.replaceVars(amnezia::scriptData(SharedScriptType::setup_host_firewall),
-                                            amnezia::genBaseVars(credentials, DockerContainer::None, QString(), QString())));
+                                            amnezia::genBaseVars(credentials, DockerContainer::None, QString(), QString())),
+            cbReadStdOut);
+
+    // CoCo: never a reason to stop the install
+    if (errorCode != ErrorCode::NoError || stdOut.contains("cocovpn-rule-not-added")) {
+        qWarning() << "The extra firewall rule was not added to the server; the install goes on";
+    }
+    return errorCode;
 }
 
 ErrorCode InstallController::rebootServer(const QString &serverId)
