@@ -1,12 +1,10 @@
-# Temporary, never merged: measures how the installed Windows app reacts to quick clicks. It uses an installer that a
-# pull request of this repository has already built.
-name: Stopped-server measuring run
+# Temporary, never merged: looks at the installed Windows app from an installer that a pull request of this repository
+# has already built.
+name: Installed app measuring run
 
 on:
-  pull_request:
-    paths:
-      - 'deploy/smoke/**'
-      - '.github/workflows/quick-click-measure.yml'
+  push:
+    branches: [claude/measure-installed-app]
 
 permissions:
   contents: read
@@ -17,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  INSTALLER_ARTIFACT: '17870880606'   # from head f43ea8c of pull request 33
+  INSTALLER_ARTIFACT: '17877763145'   # from head 00d5258 of pull request 53
 
 jobs:
   Measure:
@@ -27,7 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: connect, kill_switch: 'false' }
           - { part: refusing, kill_switch: 'false' }
           - { part: refusing, kill_switch: 'true' }
           - { part: mute, kill_switch: 'false' }
@@ -48,4 +45,4 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1
-          & .\deploy\smoke\quick-click-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\measure" -Part ${{ matrix.part }} -KillSwitch ${{ matrix.kill_switch }}
+          & .\deploy\smoke\quick-click-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\measure" -Part ${{ matrix.part }} -KillSwitch ${{ matrix.kill_switch }} -OfflineSeconds 240

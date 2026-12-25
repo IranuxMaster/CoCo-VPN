@@ -1,4 +1,4 @@
-# Measuring run for the quick-click rounds. Never merged: it reports what it sees and fails only when it cannot measure.
+# Measuring run in the installed app. Never merged: it reports what it sees and fails only when it cannot measure.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('window', 'connect', 'disconnect', 'cancel', 'wake', 'list', 'refusing', 'mute', 'stopped')] [string]$Part, [ValidateSet('true', 'false')] [string]$KillSwitch = 'true')
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,7 @@ $clock = [System.Diagnostics.Stopwatch]::StartNew()
 function Hide([string]$text) {
     $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>'
     $text = $text -replace '(?i)\b(?:[0-9a-f]{1,4}:){2,}[0-9a-f:]*', '<ip6>' -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
-    return $text
+    return ($text -replace '(?i)\b(?=\w*\d)(?=\w*[a-z])\w{16,}\b', '<long>')
 }
 function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
@@ -183,43 +183,101 @@ try {
     Show-Elements $app 'start page, two servers'
     Stop-App
 
-    # The server is not there: its port is closed (refusing), it takes connections but never answers (mute), or it is
-    # stopped while the app is connected (stopped).
-    function Watch-Stopped([int]$seconds) {
-        $watch = [System.Diagnostics.Stopwatch]::StartNew(); $last = ''; $nextPage = 0
+    # Looks every second whether the internet and the page behind the test's server can be reached, beside the main thread.
+    function Start-Probe {
+        $list = [System.Collections.Concurrent.ConcurrentQueue[string]]::new(); $stop = @{ now = $false }
+        $job = Start-ThreadJob -ArgumentList $list, $stop, $pageUrl, $token -ScriptBlock {
+            param($list, $stop, $url, $token)
+            $w = [System.Diagnostics.Stopwatch]::StartNew()
+            while (-not $stop.now) {
+                $at = [Math]::Round($w.Elapsed.TotalSeconds, 1)
+                $net = $false; $page = $false
+                try { $net = [string](Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 2 -NoProxy).Content -eq 'Microsoft Connect Test' } catch { }
+                try { $page = [string](Invoke-WebRequest $url -TimeoutSec 2 -NoProxy).Content -eq $token } catch { }
+                $list.Enqueue("$at|$net|$page"); Start-Sleep -Milliseconds 700
+            }
+        }
+        return @{ list = $list; stop = $stop; job = $job }
+    }
+    function Stop-Probe($probe) {
+        $probe.stop.now = $true; $null = $probe.job | Wait-Job -Timeout 10
+        $last = ''; $tries = 0; $net = 0; $page = 0
+        foreach ($line in $probe.list.ToArray()) {
+            $at, $n, $g = $line -split '\|'; $tries++; $net += $n -eq 'True'; $page += $g -eq 'True'
+            if ("$n $g" -ne $last) { Note "    probe from $at s: internet $n, page through the tunnel $g"; $last = "$n $g" }
+        }
+        Note "    probe: $tries looks, internet reached $net, page reached $page"
+    }
+    function Get-TunnelRoutes { @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -match '^tun2' -or $_.DestinationPrefix -eq '128.0.0.0/1' }).Count }
+    # The button's text with times, until it shows $until or the time is over.
+    function Watch-Button([int]$seconds, [string]$until = '') {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew(); $last = ''
         while ($watch.Elapsed.TotalSeconds -lt $seconds) {
             $now = $button.Current.Name
-            if ($now -ne $last) { Note "    after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s the button says '$now'"; $last = $now }
-            if ($watch.Elapsed.TotalSeconds -ge $nextPage) { Note "    after $([int]$watch.Elapsed.TotalSeconds) s: page through the tunnel $(Get-Page 1), internet $(Test-Online 1)"; $nextPage += 15 }
+            if ($now -ne $last) { Note "    after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s the button says '$now'; routes on the tunnel $(Get-TunnelRoutes)"; $last = $now }
+            if ($until -and $now -eq $until) { return $true }
             Start-Sleep -Milliseconds 100
         }
+        return -not $until
     }
+    function Start-Server { Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err" }
     if ($Part -in 'refusing', 'mute', 'stopped') {
-        Note "STOPPED SERVER: $Part, kill switch $KillSwitch"
+        Note "PART: $Part, kill switch $KillSwitch"
         New-ItemProperty $settings -Name killSwitchEnabled -Value $KillSwitch -PropertyType String -Force | Out-Null
         New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
         New-ItemProperty $settings -Name logEnableDate -Value (Get-Date -Format s) -PropertyType String -Force | Out-Null
-        $listener = $null
-        if ($Part -ne 'stopped') { $xray.Kill(); $xray.WaitForExit(); Start-Sleep -Seconds 1 }
-        if ($Part -eq 'mute') { $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Any), 18443; $listener.Start(200) }
-        $app = Start-App @('--connect', '1')
-        $button = Find-Button $app $states 60
         if ($Part -eq 'stopped') {
-            Note "  connected with the server running: $((Watch-State $button) -eq 'Connected' -and (Get-Page 10))"
+            # The service has its window for wake-up notices only when the Wi-Fi service runs.
+            Set-Service wlansvc -StartupType Manual -ErrorAction SilentlyContinue; Start-Service wlansvc -ErrorAction SilentlyContinue
+            Restart-Service $serviceName -Force; Start-Sleep -Seconds 3
+            Note "  Wi-Fi service: $((Get-Service wlansvc -ErrorAction SilentlyContinue).Status)"
+            Invoke-Session0 'list' | ForEach-Object { Note "    $_" }
+            $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
+            Note "  first connection, server running: connected $(Watch-Button 60 'Connected'), page $(Get-Page 10)"
+            Start-Sleep -Seconds 3
             $xray.Kill(); $xray.WaitForExit()
             Note '  the server is stopped now'
+            $probe = Start-Probe; $null = Watch-Button 30; Stop-Probe $probe
+            Note '  the app gets the wake-up notice, the server is still stopped'
+            $probe = Start-Probe
+            Invoke-Session0 'resume' | ForEach-Object { Note "    $_" }
+            $null = Watch-Button 60; Stop-Probe $probe
+            Show-Elements $app 'server still stopped'
+            $xray = Start-Server
+            Note '  the server runs again'
+            Note "  connected again: $(Watch-Button 60 'Connected'), page $(Get-Page 10)"
+        } else {
+            $xray.Kill(); $xray.WaitForExit(); Start-Sleep -Seconds 1
+            $listener = $null
+            if ($Part -eq 'mute') { $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Any), 18443; $listener.Start(200) }
+            $probe = Start-Probe
+            $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
+            $null = Watch-Button 20 'Connecting...'
+            Note "  ends by itself: $(Watch-Button 80 'Connect')"
+            Show-Elements $app 'right after it'
+            Start-Sleep -Seconds 5; Stop-Probe $probe
+            Show-End $button $button.Current.Name
+            Note "  routes left: $(Get-TunnelRoutes)"
+            Stop-App
+            Note '  a second try, cancelled after 8 s'
+            $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
+            $null = Watch-Button 20 'Connecting...'; Start-Sleep -Seconds 8
+            $null = Press $button
+            Note "  cancelled: $(Watch-Button 15 'Connect')"
+            Show-End $button $button.Current.Name
+            if ($listener) { $listener.Stop() }
+            $xray = Start-Server; Start-Sleep -Seconds 1
+            Note '  the server runs again, the button is pressed'
+            $null = Press $button
+            Note "  connected: $(Watch-Button 60 'Connected'), page $(Get-Page 10)"
         }
-        Watch-Stopped 60
-        Show-Elements $app 'after 60 s without the server'
-        if ($listener) { $listener.Stop() }
-        $xray = Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err"
-        Note "  the server runs again; button '$($button.Current.Name)', page through the tunnel within 20 s: $(Get-Page 20)"
         if ($button.Current.Name -ne 'Connect') { $null = Press $button }
         Show-End $button (Watch-State $button)
-        Note "  routes left on the tunnel's adapter: $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -match '^tun2' -or $_.DestinationPrefix -eq '128.0.0.0/1' }).Count)"
+        Note "  routes left: $(Get-TunnelRoutes)"
         $log = Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log'
         Note "  app log lines: $(@(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue).Count)"
-        Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-String -Pattern 'WARNING|ERROR' | Select-Object -Last 25 | ForEach-Object { Note "    $($_.Line)" }
+        Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-String -Pattern 'XrayProtocol|Reconnect triggered|Reconnect skipped|network has changed|Failed to|crashed' | Select-Object -First 60 | ForEach-Object { Note "    $($_.Line)" }
+        if ($failures.Count) { exit 1 }
         exit 0
     }
 
