@@ -2,6 +2,11 @@ name: Windows build
 
 on:
   workflow_dispatch:
+  workflow_call: # from release.yml
+    inputs:
+      release:
+        type: boolean
+        default: false
   pull_request:
     paths-ignore:
       - '**/*.md'
@@ -17,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-build-${{ github.ref }}
+  group: windows-build-${{ inputs.release && 'release-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 env:

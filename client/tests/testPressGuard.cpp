@@ -120,6 +120,24 @@ private slots:
         QVERIFY(!guard.accept());
     }
 
+    // Some events carry no time: Qt gives 0. Two of them say nothing about the time in between.
+    void anEventWithoutATimeCountsFromNow()
+    {
+        PressGuard guard(qApp);
+        Button button(guard);
+        click(button, 0);
+        click(button, 0);
+        QCOMPARE(button.accepted, 1);
+        QTest::qWait(PressGuard::ignoredMsec + 100);
+        click(button, 0);
+        QCOMPARE(button.accepted, 2);
+        click(button, 10000);
+        QCOMPARE(button.accepted, 2);
+        QTest::qWait(PressGuard::ignoredMsec + 100);
+        click(button, 10000);
+        QCOMPARE(button.accepted, 3);
+    }
+
     void aClockThatStartsOverDoesNotBlockTheButton()
     {
         PressGuard guard(qApp);

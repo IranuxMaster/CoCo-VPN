@@ -69,6 +69,10 @@ ErrorCode XrayProtocol::start()
 {
     qDebug() << "XrayProtocol::start()";
 
+    if (m_xrayConfig.isEmpty()) {
+        return ErrorCode::ConnectionConfigInvalid;
+    }
+
     // Inject SOCKS5 auth into the inbound before starting xray.
     // Re-uses existing credentials if the config already has them (e.g. imported config).
     amnezia::serialization::inbounds::InboundCredentials creds;
@@ -76,7 +80,7 @@ ErrorCode XrayProtocol::start()
         creds = amnezia::serialization::inbounds::EnsureInboundAuth(m_xrayConfig);
     } catch (const std::exception &e) {
         qCritical() << "EnsureInboundAuth failed:" << e.what();
-        return ErrorCode::InternalError;
+        return ErrorCode::TunnelNetworkSetupFailed; // no free local port
     }
     m_socksUser = creds.username;
     m_socksPassword = creds.password;
@@ -169,7 +173,7 @@ void XrayProtocol::stop()
 ErrorCode XrayProtocol::startTun2Socks()
 {
     m_tun2socksProcess = IpcClient::CreatePrivilegedProcess();
-    if (!m_tun2socksProcess->waitForSource()) {
+    if (!m_tun2socksProcess || !m_tun2socksProcess->waitForSource()) {
         return ErrorCode::AmneziaServiceConnectionFailed;
     }
 
@@ -259,13 +263,13 @@ ErrorCode XrayProtocol::setupRouting()
                 auto createTun = iface->createTun(tunName, amnezia::protocols::xray::defaultLocalAddr);
                 if (!createTun.waitForFinished() || !createTun.returnValue()) {
                     qCritical() << "Failed to assign IP address for TUN";
-                    return ErrorCode::InternalError;
+                    return ErrorCode::TunnelNetworkSetupFailed;
                 }
 
                 auto updateResolvers = iface->updateResolvers(tunName, m_dnsServers);
                 if (!updateResolvers.waitForFinished() || !updateResolvers.returnValue()) {
                     qCritical() << "Failed to set DNS resolvers for TUN";
-                    return ErrorCode::InternalError;
+                    return ErrorCode::TunnelNetworkSetupFailed;
                 }
 
 #ifdef Q_OS_WIN
@@ -289,7 +293,7 @@ ErrorCode XrayProtocol::setupRouting()
                         auto enableKillSwitch = IpcClient::Interface()->enableKillSwitch(config, vpnAdapterIndex);
                         if (!enableKillSwitch.waitForFinished() || !enableKillSwitch.returnValue()) {
                             qCritical() << "Failed to enable killswitch";
-                            return ErrorCode::InternalError;
+                            return ErrorCode::TunnelNetworkSetupFailed;
                         }
                     } else
                         qWarning() << "Failed to get vpnAdapterIndex. Killswitch disabled";
@@ -302,14 +306,14 @@ ErrorCode XrayProtocol::setupRouting()
                     auto routeAddList = iface->routeAddList(m_vpnGateway, subnets);
                     if (!routeAddList.waitForFinished() || routeAddList.returnValue() != subnets.count()) {
                         qCritical() << "Failed to set routes for TUN";
-                        return ErrorCode::InternalError;
+                        return ErrorCode::TunnelNetworkSetupFailed;
                     }
                 }
 
                 auto StopRoutingIpv6 = iface->StopRoutingIpv6();
                 if (!StopRoutingIpv6.waitForFinished() || !StopRoutingIpv6.returnValue()) {
                     qCritical() << "Failed to disable IPv6 routing";
-                    return ErrorCode::InternalError;
+                    return ErrorCode::TunnelNetworkSetupFailed;
                 }
 
 #ifdef Q_OS_WIN
@@ -323,7 +327,7 @@ ErrorCode XrayProtocol::setupRouting()
                     auto enablePeerTraffic = iface->enablePeerTraffic(config);
                     if (!enablePeerTraffic.waitForFinished() || !enablePeerTraffic.returnValue()) {
                         qCritical() << "Failed to enable peer traffic";
-                        return ErrorCode::InternalError;
+                        return ErrorCode::TunnelNetworkSetupFailed;
                     }
                 } else
                     qWarning() << "Failed to get adapter indexes. Split-tunneling disabled";

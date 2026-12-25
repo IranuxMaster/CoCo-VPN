@@ -86,3 +86,9 @@ if(NOT DEFINED CLIENT_ENABLE_APP_UPDATES)
     # The upstream update feed installs AmneziaVPN releases, not CoCo VPN releases.
     set(CLIENT_ENABLE_APP_UPDATES 0)
 endif()
+
+if(NOT DEFINED CLIENT_ENABLE_AMNEZIA_API)
+    # Amnezia's gateway, subscriptions, news and ads (core/utils/amneziaApiPolicy.h). When 0, the addresses and keys of
+    # those services are not compiled in. AmneziaVpnService.kt refuses subscriptions regardless of this value.
+    set(CLIENT_ENABLE_AMNEZIA_API 0)
+endif()

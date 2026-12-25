@@ -53,7 +53,7 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     connect(&m_systemTrayIcon, &QSystemTrayIcon::activated, this,
             &SystemTrayNotificationHandler::onTrayActivated);
     connect(&m_systemTrayIcon, &QSystemTrayIcon::messageClicked, this, [this]() {
-        if (m_lastMessage == TrafficBlocked) {
+        if (m_lastMessage == TrafficBlocked || m_lastMessage == ConnectionLost) {
             emit raiseRequested();
         }
     });

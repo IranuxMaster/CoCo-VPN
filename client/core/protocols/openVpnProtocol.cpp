@@ -188,10 +188,20 @@ ErrorCode OpenVpnProtocol::start()
 
 #ifdef AMNEZIA_DESKTOP
     const ErrorCode res = IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
-        QString ip = NetworkUtilities::getIPAddress(m_configData.value(amnezia::configKey::hostName).toString());
+        const QString hostName = m_configData.value(amnezia::configKey::hostName).toString();
+        if (hostName.isEmpty()) {
+            return ErrorCode::ConnectionConfigInvalid;
+        }
+        const QString ip = NetworkUtilities::getIPAddress(hostName);
+        if (ip.isEmpty()) {
+            return ErrorCode::ServerAddressNotFound;
+        }
         QRemoteObjectPendingReply<bool> reply = iface->addKillSwitchAllowedRange(QStringList(ip));
-        if (!reply.waitForFinished(1000) || !reply.returnValue()) {
+        if (!reply.waitForFinished(1000)) {
             return ErrorCode::AmneziaServiceConnectionFailed;
+        }
+        if (!reply.returnValue()) {
+            return ErrorCode::TunnelNetworkSetupFailed;
         }
         return ErrorCode::NoError;
     });

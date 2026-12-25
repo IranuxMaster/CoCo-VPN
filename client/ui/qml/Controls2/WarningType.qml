@@ -20,6 +20,10 @@ Rectangle {
     property real iconWidth: 16
     property real iconHeight: 16
 
+    // Screen readers find the text here.
+    Accessible.role: Accessible.StaticText
+    Accessible.name: textString
+
     color: backGroundColor
     radius: 8
     implicitHeight: content.implicitHeight + content.anchors.topMargin + content.anchors.bottomMargin
