@@ -240,17 +240,17 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected and a page was fetched through the tunnel"
         Start-Sleep -Seconds 3
-        $null = Save-Screenshot 'app-connected.png'
+        $null = Save-Screenshot 'app-connected.png' -InLog
 
         $running = @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'")
         Check ($running.Count -eq 1) "${name}: the app's tunnel is running"
         $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
         $gone = Wait-TunnelGone
         Start-Sleep -Seconds 2
-        $null = Save-Screenshot 'app-blocked-1.png'
+        $null = Save-Screenshot 'app-blocked-1.png' -InLog
         Check ($gone -and -not (Test-Internet $internetIp)) "${name}: the internet is blocked after the tunnel ended"
         Start-Sleep -Seconds 10
-        $null = Save-Screenshot 'app-blocked-2.png'
+        $null = Save-Screenshot 'app-blocked-2.png' -InLog
         Check (-not (Test-Internet $internetIp)) "${name}: it stays blocked while the app is open"
         Check (-not $app.HasExited) "${name}: the app is still running"
 
