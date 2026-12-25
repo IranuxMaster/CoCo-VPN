@@ -22,6 +22,7 @@
 #include "utils/testCoreController.h"
 #include "core/utils/constants/protocolConstants.h"
 #include "core/utils/containers/containerUtils.h"
+#include "core/protocols/serverAnswerCheck.h"
 #include "core/utils/dnstt/dnsttUtils.h"
 #include "secureQSettings.h"
 #include "utils/testUtils.h"
@@ -182,6 +183,34 @@ private:
         result.complete = received == upload
                 && reply == QCryptographicHash::hash(upload, QCryptographicHash::Sha256) + download;
         return result;
+    }
+
+    // What the app asks before it says "Connected" over XRay, here through the real one. The target is in this process.
+    static bool isServerAnswering(int socksPort, int limitMs)
+    {
+        QTcpServer server;
+        server.setProxy(QNetworkProxy::NoProxy);
+        if (!server.listen(targetAddress(), 0)) {
+            qWarning() << "The test server could not listen:" << server.errorString();
+            return false;
+        }
+        QEventLoop loop;
+        QObject::connect(&server, &QTcpServer::newConnection, &loop, [&] {
+            QTcpSocket *peer = server.nextPendingConnection();
+            QObject::connect(peer, &QTcpSocket::readyRead, peer, [peer] { peer->write(peer->readAll()); });
+        });
+
+        bool isAnswering = false;
+        ServerAnswerCheck check({ static_cast<quint16>(socksPort), {}, {} },
+                                { { targetAddress().toString(), server.serverPort(), ServerAnswerCheck::Target::Greeting::Dns } });
+        QObject::connect(&check, &ServerAnswerCheck::answered, &loop, [&] {
+            isAnswering = true;
+            loop.quit();
+        });
+        QObject::connect(&check, &ServerAnswerCheck::noAnswer, &loop, &QEventLoop::quit);
+        check.start(limitMs);
+        loop.exec();
+        return isAnswering;
     }
 
     void startClient(Client &client, const QString &publicKey)
@@ -373,6 +402,78 @@ private slots:
         verifyTunnelWorks(publicKey());
     }
 
+    void theServerCheckFindsTheServer()
+    {
+        QVERIFY(!m_clientConfig.isEmpty());
+        Client client;
+        startClient(client, publicKey());
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY(isServerAnswering(client.socksPort, refusedTimeoutMs));
+    }
+
+    // DnsttProtocol waits a minute for the line dnstt-client writes after its handshake. A slow resolver must fit into
+    // half of that.
+    void theHandshakeFitsWithSlowAnswers()
+    {
+        QVERIFY(!m_clientConfig.isEmpty());
+        constexpr int delayMs = 1000;
+        constexpr int handshakeLimitMs = 30000;
+        const dnstt::Resolver resolver = dnstt::parseResolver(getEnvValue("COCO_TEST_DNS_RESOLVER"));
+        const QHostAddress resolverAddress(resolver.ip);
+        const auto resolverPort = static_cast<quint16>(resolver.address.section(':', -1).toUInt());
+        QVERIFY(!resolverAddress.isNull() && resolverPort > 0);
+
+        // A resolver that holds back every answer
+        QUdpSocket front;
+        QUdpSocket back;
+        QVERIFY(front.bind(QHostAddress::LocalHost));
+        QVERIFY(back.bind(QHostAddress::LocalHost));
+        QHostAddress askerAddress;
+        quint16 askerPort = 0;
+        connect(&front, &QUdpSocket::readyRead, this, [&] {
+            while (front.hasPendingDatagrams()) {
+                QByteArray question(static_cast<int>(front.pendingDatagramSize()), Qt::Uninitialized);
+                front.readDatagram(question.data(), question.size(), &askerAddress, &askerPort);
+                back.writeDatagram(question, resolverAddress, resolverPort);
+            }
+        });
+        connect(&back, &QUdpSocket::readyRead, this, [&] {
+            while (back.hasPendingDatagrams()) {
+                QByteArray answer(static_cast<int>(back.pendingDatagramSize()), Qt::Uninitialized);
+                back.readDatagram(answer.data(), answer.size());
+                QTimer::singleShot(delayMs, &front, [&, answer] { front.writeDatagram(answer, askerAddress, askerPort); });
+            }
+        });
+
+        const int tunnelPort = freePort();
+        QVERIFY(tunnelPort > 0);
+        const dnstt::Resolver slowResolver = dnstt::parseResolver(QStringLiteral("udp:127.0.0.1:%1").arg(front.localPort()));
+        QVERIFY(slowResolver.isValid());
+        Client client;
+        client.dnstt.setProcessChannelMode(QProcess::MergedChannels);
+        client.dnstt.start(getEnvValue("COCO_TEST_DNSTT_CLIENT"),
+                           dnstt::clientArguments(slowResolver, publicKey(), m_domain, tunnelPort));
+        QVERIFY2(client.dnstt.waitForStarted(), "dnstt-client should start");
+
+        QElapsedTimer timer;
+        timer.start();
+        QTcpSocket probe;
+        probe.setProxy(QNetworkProxy::NoProxy);
+        QByteArray output;
+        while (!output.contains("begin stream") && timer.elapsed() < handshakeLimitMs) {
+            if (probe.state() == QAbstractSocket::UnconnectedState) {
+                probe.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(tunnelPort));
+            }
+            QTest::qWait(50);
+            output += client.dnstt.readAll();
+        }
+        qInfo().noquote() << QString("DNS tunnel handshake with answers %1 ms late: %2 ms").arg(delayMs).arg(timer.elapsed());
+        QVERIFY2(output.contains("begin stream"), output.constData());
+        QVERIFY2(timer.elapsed() >= delayMs, "The answers should have been held back");
+    }
+
     void refusesWrongServerKey()
     {
         QVERIFY(!m_clientConfig.isEmpty());
@@ -405,6 +506,7 @@ private slots:
         const Transfer result = transfer(client.socksPort, refusedTimeoutMs);
         QVERIFY(!result.complete);
         QVERIFY2(result.peer.isEmpty(), "Nothing should get through once the container is gone");
+        QVERIFY2(!isServerAnswering(client.socksPort, refusedTimeoutMs), "XRay's own port is not the server");
     }
 };
 

@@ -20,6 +20,12 @@
 
 #include <exception>
 
+namespace
+{
+    // A working server answers within a few seconds. The same limit as for WireGuard.
+    constexpr int firstAnswerTimeoutMs = 30000;
+}
+
 #ifdef Q_OS_MACOS
 static const QString tunName = "utun22";
 #else
@@ -86,6 +92,9 @@ ErrorCode XrayProtocol::start()
     m_socksPassword = creds.password;
     m_socksPort = creds.port;
 
+    // A reconnect may be on another network.
+    m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
+
     QString xrayConfigStr = QJsonDocument(m_xrayConfig).toJson(QJsonDocument::Compact);
     if (xrayConfigStr.isEmpty()) {
         qCritical() << "Xray config is empty";
@@ -111,19 +120,62 @@ ErrorCode XrayProtocol::start()
 
     return IpcClient::withInterface(
             [&](QSharedPointer<IpcInterfaceReplica> iface) {
+                allowServerAddress();
                 auto xrayStart = iface->xrayStart(xrayConfigStr);
                 if (!xrayStart.waitForFinished() || !xrayStart.returnValue()) {
                     qCritical() << "Failed to start xray";
+                    cleanUp();
                     return ErrorCode::XrayExecutableCrashed;
                 }
-                return startTun2Socks();
+                // The first time nothing is changed on this computer before the server has answered. A reconnect sets
+                // up the tunnel first, so that no traffic goes around it, and then waits (onRoutingReady).
+                if (!m_isReconnecting && !m_isServerCheckSkipped) {
+                    checkServer(firstAnswerTimeoutMs);
+                    return ErrorCode::NoError;
+                }
+                const ErrorCode error = startTun2Socks();
+                if (error != ErrorCode::NoError) {
+                    cleanUp(); // XRay is running already
+                }
+                return error;
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });
+}
+
+// With the strict kill switch everything is blocked until the tunnel is set up, but the server is asked before that.
+void XrayProtocol::allowServerAddress()
+{
+#ifndef Q_OS_WIN // the firewall there lets through what the service sends, and XRay runs inside it
+    // Around the DNS tunnel DnsttProtocol does this.
+    if (m_isServerCheckSkipped || !NetworkUtilities::checkIPv4Format(m_remoteAddress)) {
+        return;
+    }
+    IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+        auto reply = iface->resetKillSwitchAllowedRange(QStringList(m_remoteAddress));
+        if (!reply.waitForFinished() || !reply.returnValue()) {
+            qWarning() << "Failed to allow the address of the server";
+        }
+    });
+#endif
 }
 
 void XrayProtocol::stop()
 {
     qDebug() << "XrayProtocol::stop()";
+
+    cleanUp();
+    setConnectionState(Vpn::ConnectionState::Disconnected);
+}
+
+// Undoes everything a start may have done, however far it came.
+void XrayProtocol::cleanUp()
+{
+    m_isReconnecting = false;
+    ++m_tunnelNumber;
+    m_tun2socksRetryCount = 0;
+    if (m_serverCheck) {
+        m_serverCheck->stop();
+    }
 
     IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
         auto disableKillSwitch = iface->disableKillSwitch();
@@ -166,12 +218,75 @@ void XrayProtocol::stop()
         m_tun2socksProcess->close();
         m_tun2socksProcess.reset();
     }
+}
 
-    setConnectionState(Vpn::ConnectionState::Disconnected);
+void XrayProtocol::stopForReconnect()
+{
+    stop();
+    m_isReconnecting = true;
+}
+
+bool XrayProtocol::isWaitingForServer() const
+{
+    return m_serverCheck && m_serverCheck->isRunning();
+}
+
+void XrayProtocol::skipServerCheck()
+{
+    m_isServerCheckSkipped = true;
+}
+
+void XrayProtocol::onRoutingReady()
+{
+    if (!m_isReconnecting || m_isServerCheckSkipped) {
+        m_isReconnecting = false;
+        setConnectionState(Vpn::ConnectionState::Connected);
+        return;
+    }
+    emit trafficRouted();
+    // The routes wait for the service, and the tunnel may have failed meanwhile.
+    if (m_isReconnecting) {
+        checkServer(ServerAnswerCheck::noLimit);
+    }
+}
+
+void XrayProtocol::checkServer(int limitMs)
+{
+    // Both addresses, also where only the first one is used: that may be a private one, which many servers refuse.
+    const QStringList dnsServers { m_rawConfig.value(amnezia::configKey::dns1).toString(),
+                                   m_rawConfig.value(amnezia::configKey::dns2).toString() };
+    const QList<ServerAnswerCheck::Target> targets = ServerAnswerCheck::targetsFor(m_xrayConfig, dnsServers);
+    const ServerAnswerCheck::LocalProxy proxy { static_cast<quint16>(m_socksPort), m_socksUser, m_socksPassword };
+
+    // May run from a signal of the previous check.
+    if (m_serverCheck) {
+        m_serverCheck.take()->deleteLater();
+    }
+    m_serverCheck.reset(new ServerAnswerCheck(proxy, targets));
+
+    connect(m_serverCheck.data(), &ServerAnswerCheck::answered, this, [this]() {
+        qDebug() << "XrayProtocol: the server has answered";
+        if (m_isReconnecting) {
+            m_isReconnecting = false;
+            setConnectionState(Vpn::ConnectionState::Connected);
+        } else if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
+            stop();
+            setLastError(err);
+        }
+    });
+    connect(m_serverCheck.data(), &ServerAnswerCheck::noAnswer, this, [this]() {
+        qWarning() << "XrayProtocol: the server has not answered";
+        stop();
+        setLastError(ErrorCode::TunnelNoAnswer);
+    });
+
+    qDebug() << "XrayProtocol: waiting for an answer of the server, targets:" << targets.size();
+    m_serverCheck->start(limitMs);
 }
 
 ErrorCode XrayProtocol::startTun2Socks()
 {
+    const quint64 number = ++m_tunnelNumber;
     m_tun2socksProcess = IpcClient::CreatePrivilegedProcess();
     if (!m_tun2socksProcess || !m_tun2socksProcess->waitForSource()) {
         return ErrorCode::AmneziaServiceConnectionFailed;
@@ -184,10 +299,18 @@ ErrorCode XrayProtocol::startTun2Socks()
 
     connect(
             m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardError, this, 
-            [this]() {
-                auto readAllStandardError = m_tun2socksProcess->readAllStandardError();
+            [this, number]() {
+                // The signal is queued, so it can arrive after the stop. The wait below runs the event loop.
+                const auto process = m_tun2socksProcess;
+                if (number != m_tunnelNumber || !process) {
+                    return;
+                }
+                auto readAllStandardError = process->readAllStandardError();
                 if (!readAllStandardError.waitForFinished()) {
                     qWarning() << "Failed to read output from tun2socks";
+                    return;
+                }
+                if (number != m_tunnelNumber) {
                     return;
                 }
 
@@ -199,11 +322,14 @@ ErrorCode XrayProtocol::startTun2Socks()
                 if (line.contains("[STACK] tun://") && line.contains("<-> socks5://")) {
                     disconnect(m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardOutput, this, nullptr);
 
-                    if (ErrorCode res = setupRouting(); res != ErrorCode::NoError) {
+                    const ErrorCode res = setupRouting();
+                    if (number != m_tunnelNumber) {
+                        cleanUp(); // tun2socks ended meanwhile, which has been reported, but some routes came after that
+                    } else if (res != ErrorCode::NoError) {
                         stop();
                         setLastError(res);
                     } else {
-                        setConnectionState(Vpn::ConnectionState::Connected);
+                        onRoutingReady();
                     }
                 }
             },
@@ -211,15 +337,21 @@ ErrorCode XrayProtocol::startTun2Socks()
 
     connect(
             m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::finished, this,
-            [this](int exitCode, QProcess::ExitStatus exitStatus) {
+            [this, number](int exitCode, QProcess::ExitStatus exitStatus) {
+                if (number != m_tunnelNumber) {
+                    return; // stopped meanwhile
+                }
                 // Check stdout for "resource busy" — the TUN device was not yet released
                 // by the previous tun2socks instance. Retry after a short delay.
                 bool resourceBusy = false;
-                if (m_tun2socksProcess) {
-                    auto readOut = m_tun2socksProcess->readAllStandardOutput();
+                if (const auto process = m_tun2socksProcess) {
+                    auto readOut = process->readAllStandardOutput();
                     if (readOut.waitForFinished()) {
                         resourceBusy = readOut.returnValue().contains("resource busy");
                     }
+                }
+                if (number != m_tunnelNumber) {
+                    return;
                 }
 
                 if (resourceBusy && m_tun2socksRetryCount < maxTun2SocksRetries) {
@@ -228,7 +360,10 @@ ErrorCode XrayProtocol::startTun2Socks()
                                       .arg(m_tun2socksRetryCount)
                                       .arg(maxTun2SocksRetries)
                                       .arg(tun2socksRetryDelayMs);
-                    QTimer::singleShot(tun2socksRetryDelayMs, this, [this]() {
+                    QTimer::singleShot(tun2socksRetryDelayMs, this, [this, number]() {
+                        if (number != m_tunnelNumber) {
+                            return; // stopped meanwhile, and XRay with it
+                        }
                         if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
                             stop();
                             setLastError(err);
@@ -289,6 +424,7 @@ ErrorCode XrayProtocol::setupRouting()
                     if (vpnAdapterIndex != -1) {
                         QJsonObject config = m_rawConfig;
                         config.insert("vpnServer", m_remoteAddress);
+                        config.insert("isDnsTunnel", m_isServerCheckSkipped);
 
                         auto enableKillSwitch = IpcClient::Interface()->enableKillSwitch(config, vpnAdapterIndex);
                         if (!enableKillSwitch.waitForFinished() || !enableKillSwitch.returnValue()) {
@@ -323,6 +459,7 @@ ErrorCode XrayProtocol::setupRouting()
                     config.insert("vpnAdapterIndex", vpnAdapterIndex);
                     config.insert("vpnGateway", m_vpnGateway);
                     config.insert("vpnServer", m_remoteAddress);
+                    config.insert("isDnsTunnel", m_isServerCheckSkipped);
 
                     auto enablePeerTraffic = iface->enablePeerTraffic(config);
                     if (!enablePeerTraffic.waitForFinished() || !enablePeerTraffic.returnValue()) {

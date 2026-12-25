@@ -89,6 +89,16 @@ flowchart LR
   (routes, TUN, firewall, kill switch, DNS, starting XRay) is a slot on `IpcInterface`
   (`ipc/ipc_interface.rep`) implemented in `ipc/ipcserver.cpp` inside the service. WireGuard and AWG
   on desktop go through the Mozilla-derived daemon (`client/daemon/`, `platforms/*/daemon/`).
+- **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
+  so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
+  have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
+  ordinary DNS question to those servers, at most three at once. `DnsttProtocol` waits for the handshake of
+  `dnstt-client` instead. A first connection does this before it changes routes and has a limit (30 s, DNS tunnel
+  60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, while
+  `VpnConnection::checkUplink` starts it again when the computer's network has changed. With the strict kill switch the
+  server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
+  tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
+  `disableKillSwitch`.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

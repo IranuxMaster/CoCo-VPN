@@ -1,0 +1,396 @@
+#include <QElapsedTimer>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QMutex>
+#include <QRemoteObjectHost>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTest>
+#include <QThread>
+#include <QTimer>
+
+#include <atomic>
+
+#include "core/protocols/xrayProtocol.h"
+#include "ipc.h"
+#include "rep_ipc_interface_source.h"
+#include "rep_ipc_process_interface_source.h"
+
+using namespace amnezia;
+
+// What the tests choose and what the background service was asked to do.
+struct World
+{
+    std::atomic<bool> isServerThere { true };
+    std::atomic<bool> isXrayBroken { false };
+    std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
+    std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
+    std::atomic<bool> isAdapterBusy { false }; // the same, but another try may help
+
+    void note(const QString &call)
+    {
+        QMutexLocker lock(&m_mutex);
+        m_calls << call;
+    }
+    QStringList calls() const
+    {
+        QMutexLocker lock(&m_mutex);
+        return m_calls;
+    }
+    int count(const QString &call) const { return static_cast<int>(calls().count(call)); }
+    // Whether XRay runs, by the last word about it.
+    bool isXrayRunning() const { return calls().lastIndexOf("xrayStart") > calls().lastIndexOf("xrayStop"); }
+
+    void reset()
+    {
+        isServerThere = true;
+        isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
+        QMutexLocker lock(&m_mutex);
+        m_calls.clear();
+    }
+
+private:
+    mutable QMutex m_mutex;
+    QStringList m_calls;
+};
+
+class FakeTun2Socks : public IpcProcessInterfaceSimpleSource
+{
+public:
+    explicit FakeTun2Socks(World &world) : m_world(world) { }
+
+    void start() override
+    {
+        m_world.note("tun2socks");
+        QTimer::singleShot(20, this, [this]() {
+            if (m_world.isAdapterBroken || m_world.isAdapterBusy) {
+                emit finished(1, QProcess::NormalExit);
+            } else {
+                emit readyReadStandardError();
+            }
+        });
+    }
+    QByteArray readAllStandardError() override { return "[STACK] tun://tun2 <-> socks5://127.0.0.1\n"; }
+    QByteArray readAllStandardOutput() override { return m_world.isAdapterBusy ? "resource busy" : ""; }
+    QByteArray readAll() override { return {}; }
+    void terminate() override { }
+    void kill() override { }
+    void close() override { }
+    void setArguments(const QStringList &) override { }
+    void setInputChannelMode(QProcess::InputChannelMode) override { }
+    void setNativeArguments(const QString &) override { }
+    void setProcessChannelMode(QProcess::ProcessChannelMode) override { }
+    void setProgram(int) override { }
+    void setWorkingDirectory(const QString &) override { }
+    bool waitForFinished() override { return true; }
+    bool waitForFinished(int) override { return true; }
+    bool waitForStarted() override { return true; }
+    bool waitForStarted(int) override { return true; }
+
+private:
+    World &m_world;
+};
+
+// Stands in for the background service, with XRay's local port inside. That port reports success for every connection
+// at once, as XRay does; only what comes after that depends on the server.
+class FakeService : public IpcInterfaceSimpleSource
+{
+public:
+    explicit FakeService(World &world) : m_world(world)
+    {
+        QFile::remove(getIpcServiceUrl());
+        m_host.setHostUrl(QUrl("local:" + getIpcServiceUrl()));
+        m_host.enableRemoting(this);
+        connect(&m_socks, &QTcpServer::newConnection, this, [this]() {
+            QTcpSocket *const socket = m_socks.nextPendingConnection();
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+                const int step = socket->property("step").toInt();
+                socket->setProperty("step", step + 1);
+                socket->readAll();
+                if (step == 0) {
+                    socket->write(QByteArray::fromHex("0502"));
+                } else if (step == 1) {
+                    socket->write(QByteArray::fromHex("0100"));
+                } else if (step == 2) {
+                    socket->write(QByteArray::fromHex("05000001000000000000"));
+                } else if (m_world.isServerThere) {
+                    socket->write(QByteArray::fromHex("15030300020270")); // a TLS refusal, or bytes for the DNS question
+                }
+            });
+        });
+    }
+
+    int createPrivilegedProcess() override
+    {
+        ++m_processes;
+        if (m_world.isAdapterMissing) {
+            return m_processes;
+        }
+        QFile::remove(getIpcProcessUrl(m_processes));
+        auto *const host = new QRemoteObjectHost(this);
+        host->setHostUrl(QUrl("local:" + getIpcProcessUrl(m_processes)));
+        auto *const process = new FakeTun2Socks(m_world);
+        process->setParent(host);
+        host->enableRemoting(process);
+        return m_processes;
+    }
+    bool xrayStart(const QString &config) override
+    {
+        m_world.note("xrayStart");
+        const QJsonObject inbound =
+                QJsonDocument::fromJson(config.toUtf8()).object().value("inbounds").toArray().at(0).toObject();
+        m_socks.close();
+        return m_socks.listen(QHostAddress::LocalHost, inbound.value("port").toInt()) && !m_world.isXrayBroken;
+    }
+    bool xrayStop() override
+    {
+        m_world.note("xrayStop");
+        m_socks.close();
+        return true;
+    }
+    bool createTun(const QString &, const QString &) override { return done("createTun"); }
+    bool deleteTun(const QString &) override { return done("deleteTun"); }
+    int routeAddList(const QString &, const QStringList &ips) override
+    {
+        m_world.note("routeAddList");
+        return static_cast<int>(ips.size());
+    }
+    bool resetKillSwitchAllowedRange(const QStringList ranges) override { return done("allow " + ranges.join(' ')); }
+    bool allowDnsTunnel(const QString &) override { return true; }
+
+    bool clearSavedRoutes() override { return true; }
+    bool routeDeleteList(const QString &, const QStringList &) override { return true; }
+    bool flushDns() override { return true; }
+    void resetIpStack() override { }
+    bool checkAndInstallDriver() override { return true; }
+    QStringList getTapList() override { return {}; }
+    void cleanUp() override { }
+    void setLogsEnabled(bool) override { }
+    void clearLogs() override { }
+    bool StartRoutingIpv6() override { return true; }
+    bool StopRoutingIpv6() override { return true; }
+    bool disableKillSwitch() override { return true; }
+    bool disableAllTraffic() override { return true; }
+    bool refreshKillSwitch(bool) override { return true; }
+    bool addKillSwitchAllowedRange(const QStringList) override { return true; }
+    bool enablePeerTraffic(const QJsonObject &) override { return true; }
+    bool enableKillSwitch(const QJsonObject &, int) override { return true; }
+    bool updateResolvers(const QString &, const QList<QHostAddress> &) override { return true; }
+    bool restoreResolvers() override { return true; }
+    bool startNetworkCheck(const QString &, const QString &) override { return true; }
+    bool stopNetworkCheck() override { return true; }
+    bool isAmneziaVpnConnected() override { return false; }
+    int appSplitTunnelState() override { return 0; }
+
+private:
+    bool done(const QString &call)
+    {
+        m_world.note(call);
+        return true;
+    }
+
+    World &m_world;
+    QRemoteObjectHost m_host;
+    QTcpServer m_socks;
+    int m_processes = 0;
+};
+
+// The real XrayProtocol with a stand-in for the background service, which lives in its own thread because the protocol
+// waits for it.
+class TestXrayProtocol : public QObject
+{
+    Q_OBJECT
+
+private:
+    World m_world;
+    QThread m_thread;
+    QObject m_context;
+    FakeService *m_service = nullptr;
+
+    static QJsonObject configuration(const QString &siteName)
+    {
+        const QJsonObject xray {
+            { "inbounds", QJsonArray { QJsonObject { { "protocol", "socks" }, { "listen", "0.0.0.0" }, { "port", 1 } } } },
+            { "outbounds",
+              QJsonArray { QJsonObject {
+                      { "streamSettings",
+                        QJsonObject { { "realitySettings", QJsonObject { { "serverName", siteName } } } } } } } }
+        };
+        return { { "hostName", "192.0.2.10" },
+                 { "dns1", "192.0.2.53" },
+                 { "dns2", "192.0.2.54" },
+                 { "xray_config_data", QJsonObject { { "config", QString::fromUtf8(QJsonDocument(xray).toJson()) } } } };
+    }
+
+private slots:
+    void initTestCase()
+    {
+        m_thread.start();
+        m_context.moveToThread(&m_thread);
+        QMetaObject::invokeMethod(&m_context, [this]() { m_service = new FakeService(m_world); }, Qt::BlockingQueuedConnection);
+    }
+
+    void init() { m_world.reset(); }
+
+    void cleanupTestCase()
+    {
+        QThread *const testThread = QThread::currentThread();
+        QMetaObject::invokeMethod(&m_context, [this, testThread]() {
+            delete m_service;
+            m_context.moveToThread(testThread);
+        }, Qt::BlockingQueuedConnection);
+        m_thread.quit();
+        m_thread.wait();
+    }
+
+    void connectedAfterTheAnswer_data()
+    {
+        QTest::addColumn<QString>("siteName");
+        QTest::newRow("site and DNS servers") << "site.example";
+        QTest::newRow("no site") << "";
+        QTest::newRow("an address instead of a site") << "198.51.100.7";
+    }
+
+    void connectedAfterTheAnswer()
+    {
+        QFETCH(QString, siteName);
+        m_world.isServerThere = false;
+        XrayProtocol xray(configuration(siteName));
+
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTest::qWait(1000);
+        QVERIFY(xray.isWaitingForServer());
+        QVERIFY(!xray.isConnected());
+        QVERIFY(m_world.isXrayRunning());
+        QCOMPARE(m_world.count("tun2socks"), 0); // this computer still uses its network as before
+        QCOMPARE(m_world.count("routeAddList"), 0);
+
+        m_world.isServerThere = true;
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QCOMPARE(m_world.count("tun2socks"), 1);
+        QVERIFY(m_world.count("routeAddList") > 0);
+        QVERIFY(!xray.isWaitingForServer());
+        xray.stop();
+        QVERIFY(!m_world.isXrayRunning());
+    }
+
+    void aServerThatDoesNotAnswer()
+    {
+        m_world.isServerThere = false;
+        XrayProtocol xray(configuration("site.example"));
+        QElapsedTimer time;
+        time.start();
+
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 40000);
+
+        QVERIFY(time.elapsed() >= 29000);
+        QCOMPARE(xray.lastError(), ErrorCode::TunnelNoAnswer);
+        QVERIFY(!m_world.isXrayRunning());
+        QCOMPARE(m_world.count("tun2socks"), 0);
+    }
+
+    void cancelWhileWaiting()
+    {
+        m_world.isServerThere = false;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTest::qWait(300);
+
+        xray.stop();
+        m_world.isServerThere = true;
+        QTest::qWait(1000);
+
+        QCOMPARE(xray.connectionState(), Vpn::ConnectionState::Disconnected);
+        QVERIFY(!m_world.isXrayRunning());
+        QCOMPARE(m_world.count("tun2socks"), 0);
+    }
+
+    void xrayThatDoesNotStart()
+    {
+        m_world.isXrayBroken = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::XrayExecutableCrashed);
+        QVERIFY(!m_world.isXrayRunning());
+    }
+
+    // The network adapter belongs to tun2socks.
+    void anAdapterThatDoesNotStart()
+    {
+        m_world.isAdapterBroken = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+        QCOMPARE(xray.lastError(), ErrorCode::Tun2SockExecutableCrashed);
+        QVERIFY(!m_world.isXrayRunning());
+    }
+
+    // In a reconnect the adapter is started by start() itself, which returns the error.
+    void anAdapterThatIsMissingInAReconnect()
+    {
+        XrayProtocol xray(configuration("site.example"));
+        xray.stopForReconnect();
+        m_world.isAdapterMissing = true;
+        QCOMPARE(xray.start(), ErrorCode::AmneziaServiceConnectionFailed); // after half a minute
+        QVERIFY(!m_world.isXrayRunning());
+        QVERIFY(!xray.isWaitingForServer());
+    }
+
+    void noRetryOfTheAdapterAfterAStop()
+    {
+        m_world.isAdapterBusy = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(m_world.count("tun2socks"), 1, 10000);
+        QTest::qWait(100); // it has ended, and the next try is due soon
+
+        xray.stop();
+        m_world.isAdapterBusy = false;
+        QTest::qWait(2000);
+
+        QCOMPARE(m_world.count("tun2socks"), 1);
+        QCOMPARE(xray.connectionState(), Vpn::ConnectionState::Disconnected);
+        QVERIFY(!m_world.isXrayRunning());
+    }
+
+    // No traffic may go around the VPN meanwhile, so the tunnel comes first and "Connected" last.
+    void aReconnectSetsUpTheTunnelFirst()
+    {
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+
+        m_world.isServerThere = false;
+        QSignalSpy routed(&xray, &VpnProtocol::trafficRouted);
+        xray.stopForReconnect();
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(routed.count(), 1, 10000);
+        QCOMPARE(m_world.count("createTun"), 2);
+        QTest::qWait(1000);
+        QVERIFY(xray.isWaitingForServer());
+        QVERIFY(!xray.isConnected());
+
+        m_world.isServerThere = true;
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QCOMPARE(m_world.count("tun2socks"), 2);
+    }
+
+    // Before the tunnel is up, the strict kill switch blocks everything else.
+    void theServerIsAllowedBeforeItIsAsked()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("The firewall allows the service itself there");
+#endif
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        const QStringList calls = m_world.calls();
+        QVERIFY(calls.contains("allow 192.0.2.10"));
+        QVERIFY(calls.indexOf("allow 192.0.2.10") < calls.indexOf("xrayStart"));
+    }
+};
+
+QTEST_MAIN(TestXrayProtocol)
+#include "testXrayProtocol.moc"

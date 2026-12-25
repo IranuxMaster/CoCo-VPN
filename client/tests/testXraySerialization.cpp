@@ -8,6 +8,7 @@
 #include "utils/testCoreController.h"
 #include "core/models/serverDescription.h"
 #include "core/utils/constants/configKeys.h"
+#include "core/utils/serialization/serialization.h"
 #include "secureQSettings.h"
 #include "vpnConnection.h"
 
@@ -229,6 +230,30 @@ private slots:
                 importLink("ssd://" + base64Json(subscription), ConfigTypes::ShadowSocks, "192.0.2.15", "CoCo - n1 (rate 1)");
         QVERIFY(!config.isEmpty());
         verifyShadowSocks(config, "192.0.2.15");
+    }
+
+    // An imported config may open its local port to the whole network and without a password.
+    void theLocalPortIsOnlyForThisComputer()
+    {
+        QJsonObject config {
+            { "inbounds",
+              QJsonArray { QJsonObject { { "protocol", "socks" },
+                                         { "listen", "0.0.0.0" },
+                                         { "port", 1 },
+                                         { "settings", QJsonObject { { "auth", "noauth" }, { "udp", true } } } } } }
+        };
+        const auto credentials = serialization::inbounds::EnsureInboundAuth(config);
+
+        const QJsonObject inbound = config.value("inbounds").toArray().at(0).toObject();
+        QCOMPARE(inbound.value("listen").toString(), QString("127.0.0.1"));
+        QCOMPARE(inbound.value("port").toInt(), credentials.port);
+        const QJsonObject settings = inbound.value("settings").toObject();
+        QCOMPARE(settings.value("auth").toString(), QString("password"));
+        QVERIFY(settings.value("udp").toBool());
+        const QJsonObject account = settings.value("accounts").toArray().at(0).toObject();
+        QVERIFY(!credentials.username.isEmpty() && !credentials.password.isEmpty());
+        QCOMPARE(account.value("user").toString(), credentials.username);
+        QCOMPARE(account.value("pass").toString(), credentials.password);
     }
 };
 

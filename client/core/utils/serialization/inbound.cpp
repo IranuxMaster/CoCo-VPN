@@ -110,6 +110,8 @@ InboundCredentials EnsureInboundAuth(QJsonObject &xrayConfig)
     InboundCredentials creds;
     creds.port = acquireFreeLocalPort();
     inbound["port"] = creds.port;
+    // CoCo: only for this computer, whatever an imported config says.
+    inbound["listen"] = QStringLiteral("127.0.0.1");
 
     QJsonObject settings = inbound.value("settings").toObject();
     const QJsonArray accounts = settings.value("accounts").toArray();
