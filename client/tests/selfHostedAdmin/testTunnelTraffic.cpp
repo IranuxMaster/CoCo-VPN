@@ -148,6 +148,34 @@ private:
                 && firewallRuleCount() == 0;
     }
 
+    // Packets the extra rule has dropped so far, -1 when it is not there
+    qint64 firewallRulePackets() const
+    {
+        QString line;
+        if (!onServer(QString("sudo iptables -t raw -nvxL PREROUTING | grep %1").arg(firewallRule), &line)) {
+            return -1;
+        }
+        bool ok = false;
+        const qint64 packets = line.simplified().section(' ', 0, 0).toLongLong(&ok);
+        return ok ? packets : -1;
+    }
+
+    // Whether the server's SSH port answers a TCP connection, whose packets may carry an IPv4 option that means nothing
+    bool sshPortAnswers(bool withIpOptions) const
+    {
+        QString output;
+        const QString option = withIpOptions ? "s.setsockopt(socket.IPPROTO_IP, socket.IP_OPTIONS, bytes([1, 1, 1, 0])); " : "";
+        const bool ran = onServer(QString("python3 -c 'import socket; s = socket.socket(); s.settimeout(4); %1"
+                                          "print(\"result\", s.connect_ex((\"127.0.0.1\", %2)))'")
+                                          .arg(option)
+                                          .arg(m_credentials.port),
+                                  &output);
+        if (!ran || !output.contains("result ")) {
+            QTest::qFail("The connection could not be tried", __FILE__, __LINE__);
+        }
+        return output.contains("result 0");
+    }
+
     int portForContainer(DockerContainer container) const
     {
         const Proto proto = ContainerUtils::defaultProtocol(container);
@@ -336,6 +364,25 @@ private slots:
         QVERIFY2(serverIps.contains(tunnelled.peer), "The connection should come from the server's container");
         // Still there after the traffic, and the server still opens a new SSH connection.
         QCOMPARE(firewallRuleCount(), 1);
+    }
+
+    void dropsOnlyPacketsWithIpOptions()
+    {
+        QCOMPARE(firewallRuleCount(), 1); // from the installs before this one
+        const qint64 before = firewallRulePackets();
+        QVERIFY(before >= 0);
+
+        QVERIFY(sshPortAnswers(false));
+        QCOMPARE(firewallRulePackets(), before);
+
+        QVERIFY(!sshPortAnswers(true));
+        const qint64 after = firewallRulePackets();
+        qInfo().noquote() << QString("The rule dropped %1 packets").arg(after - before);
+        QVERIFY(after > before);
+
+        // Without the rule the same connection works, so it was the rule that stopped it.
+        QVERIFY(removeFirewallRule());
+        QVERIFY(sshPortAnswers(true));
     }
 
     void installsWhenTheFirewallRuleCannotBeAdded()
