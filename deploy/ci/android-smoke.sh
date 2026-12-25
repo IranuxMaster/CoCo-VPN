@@ -190,16 +190,6 @@ echo "Stays up"
 sleep 20
 check_app
 
-echo "Temporary: the OpenVPN service loads its libraries"
-cat > /tmp/ovpn.sh <<'E'
-am start-foreground-service -n site.iranux.cocovpn/org.amnezia.vpn.OpenVpnService --es VPN_CONFIG '{"protocol":"openvpn","description":"t","hostName":"10.0.2.2","openvpn_config_data":{"config":"client\ndev tun\nproto udp\nremote 10.0.2.2 1194\n"}}'
-for i in $(seq 100); do
-  p=$(pidof site.iranux.cocovpn:amneziaOpenVpnService); [ -n "$p" ] && cat /proc/$p/maps 2>/dev/null | grep -oE 'lib(wg|ck|ovpn|rsapss|gojni)[^/ ]*.so' | sort -u | tr '\n' ' '; sleep 0.1
-done | sort | uniq -c
-echo; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 15
-E
-adb push /tmp/ovpn.sh /data/local/tmp/ovpn.sh > /dev/null; adb shell "sh /data/local/tmp/ovpn.sh 2>&1 | tr ' ' '\n' | sort | uniq -c | sort -rn | head -60; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 20"
-
 echo "Connects with an AmneziaWG file"
 if through_tunnel; then fail "The server's inner address answers without a VPN, so it proves nothing"; fi
 # Android's own question before the first VPN connection, answered in advance
@@ -261,6 +251,16 @@ tap_button connect
 # From the message of error 909
 wait_for_text openvpn-refused 'OpenVPN' 'پشتیبانی'
 check_app
+
+echo "Temporary: the OpenVPN service loads its libraries"
+cat > /tmp/ovpn.sh <<'E'
+am start-foreground-service -n site.iranux.cocovpn/org.amnezia.vpn.OpenVpnService --es VPN_CONFIG '{"protocol":"openvpn","description":"t","hostName":"10.0.2.2","openvpn_config_data":{"config":"client\ndev tun\nproto udp\nremote 10.0.2.2 1194\n"}}'
+for i in $(seq 100); do
+  p=$(pidof site.iranux.cocovpn:amneziaOpenVpnService); [ -n "$p" ] && cat /proc/$p/maps 2>/dev/null | grep -oE 'lib(wg|ck|ovpn|rsapss|gojni)[^/ ]*.so' | sort -u | tr '\n' ' '; sleep 0.1
+done | sort | uniq -c
+echo; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 15
+E
+adb push /tmp/ovpn.sh /data/local/tmp/ovpn.sh > /dev/null; adb shell "sh /data/local/tmp/ovpn.sh 2>&1 | tr ' ' '\n' | sort | uniq -c | sort -rn | head -60; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 20"
 
 # Not a check: shows whether later tests can find buttons by name instead of by position.
 if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
