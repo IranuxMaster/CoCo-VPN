@@ -2,6 +2,8 @@
 
 #include <QByteArray>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 
 #include "core/repositories/secureServersRepository.h"
 #include "core/utils/selfhosted/sshSession.h"
@@ -28,6 +30,21 @@ void logEnvValueState(const QString &key)
                              .arg(key,
                                   isEnvValueConfigured(value) ? "yes" : "no",
                                   QString::number(value.size()));
+}
+
+bool saveForOtherPrograms(const QString &fileName, const QString &content)
+{
+    const QString dir = getEnvValue("COCO_TEST_EXPORT_DIR");
+    if (dir.isEmpty()) {
+        return true;
+    }
+    QFile file(QDir(dir).filePath(fileName));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return false;
+    }
+    file.write(content.toUtf8());
+    file.close();
+    return file.error() == QFileDevice::NoError;
 }
 
 bool isEnvValueConfigured(const QString &value)
