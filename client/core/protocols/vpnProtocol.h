@@ -66,9 +66,6 @@ public:
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
     virtual void keepTrafficBlocked() {}
 
-    // CoCo: the connection was already stopped, so the destructor must not stop the one that replaced it.
-    void markStopped() { m_isStopped = true; }
-
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
     QString textConnectionState() const;
@@ -98,7 +95,6 @@ protected:
     void startTimeoutTimer();
     void stopTimeoutTimer();
 
-    bool m_isStopped = false;
     Vpn::ConnectionState m_connectionState;
 
     QString m_routeGateway;

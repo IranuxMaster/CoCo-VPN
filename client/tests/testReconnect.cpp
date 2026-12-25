@@ -12,20 +12,13 @@ using namespace amnezia;
 class FakeProtocol : public VpnProtocol
 {
 public:
-    explicit FakeProtocol(int *finalStops) : VpnProtocol(QJsonObject()), m_finalStops(finalStops) { }
-
-    ~FakeProtocol() override
-    {
-        // As in the real protocols: a last stop, unless the connection says that it already ran.
-        if (!m_isStopped) {
-            ++*m_finalStops;
-        }
-    }
+    FakeProtocol() : VpnProtocol(QJsonObject()) { }
 
     ErrorCode start() override
     {
         ++starts;
         setConnectionState(Vpn::ConnectionState::Connecting);
+        runOnce(duringStart);
         setConnectionState(Vpn::ConnectionState::Connected);
         return ErrorCode::NoError;
     }
@@ -33,24 +26,31 @@ public:
     void stop() override
     {
         ++stops;
+        isStopping = true;
         // OpenVPN and IKEv2 report both states, WireGuard and XRay only the last one.
         if (reportsDisconnecting) {
             setConnectionState(Vpn::ConnectionState::Disconnecting);
         }
+        runOnce(duringStop);
         setConnectionState(Vpn::ConnectionState::Disconnected);
-        if (duringStop) {
-            const auto action = std::exchange(duringStop, nullptr);
-            action();
-        }
+        isStopping = false;
     }
 
     bool reportsDisconnecting = false;
+    bool isStopping = false;
     int starts = 0;
     int stops = 0;
+    // What the user does while the real protocol waits for the service, which runs the event loop.
+    std::function<void()> duringStart;
     std::function<void()> duringStop;
 
 private:
-    int *m_finalStops;
+    static void runOnce(std::function<void()> &callback)
+    {
+        if (const auto action = std::exchange(callback, nullptr)) {
+            action();
+        }
+    }
 };
 
 class FakeConnection : public VpnConnection
@@ -69,7 +69,20 @@ class TestReconnect : public QObject
 {
     Q_OBJECT
 
+private:
+    QSharedPointer<FakeProtocol> m_protocol;
+    QScopedPointer<FakeConnection> m_connection;
+
 private slots:
+    void init()
+    {
+        m_protocol = QSharedPointer<FakeProtocol>::create();
+        m_connection.reset(new FakeConnection);
+        m_connection->use(m_protocol);
+        m_protocol->start();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
     void startsAgainAfterTheStop_data()
     {
         QTest::addColumn<bool>("reportsDisconnecting");
@@ -80,60 +93,71 @@ private slots:
     void startsAgainAfterTheStop()
     {
         QFETCH(bool, reportsDisconnecting);
-        int finalStops = 0;
-        FakeConnection connection;
-        const auto protocol = QSharedPointer<FakeProtocol>::create(&finalStops);
-        protocol->reportsDisconnecting = reportsDisconnecting;
-        connection.use(protocol);
-        protocol->start();
-        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Connected);
+        m_protocol->reportsDisconnecting = reportsDisconnecting;
 
-        connection.reconnectToVpn();
+        m_connection->reconnectToVpn();
 
-        QCOMPARE(protocol->stops, 1);
-        QCOMPARE(protocol->starts, 2);
-        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Connected);
+        QCOMPARE(m_protocol->stops, 1);
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
     }
 
-    void staysOffWhenTheUserDisconnectsMeanwhile()
+    void disconnectDuringTheStop()
     {
-        int finalStops = 0;
-        FakeConnection connection;
-        const auto protocol = QSharedPointer<FakeProtocol>::create(&finalStops);
-        connection.use(protocol);
-        protocol->start();
-        protocol->duringStop = [&] { connection.disconnectFromVpn(); };
-
-        connection.reconnectToVpn();
-
-        QCOMPARE(protocol->starts, 1);
-        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Disconnected);
-    }
-
-    // The old protocol must not touch the connection that replaced it, neither by its signals nor by a late stop.
-    void leavesTheNextConnectionAlone()
-    {
-        int finalStops = 0;
-        FakeConnection connection;
-        auto oldProtocol = QSharedPointer<FakeProtocol>::create(&finalStops);
-        FakeProtocol *const old = oldProtocol.data();
-        const auto next = QSharedPointer<FakeProtocol>::create(&finalStops);
-        connection.use(oldProtocol);
-        oldProtocol.reset();
-        old->start();
-        old->duringStop = [&] {
-            connection.disconnectFromVpn();
-            connection.use(next);
-            next->start();
-            old->setConnectionState(Vpn::ConnectionState::Error);
+        int stopsInside = 0;
+        m_protocol->duringStop = [&] {
+            m_connection->disconnectFromVpn();
+            stopsInside = m_protocol->stops;
         };
 
-        connection.reconnectToVpn();
+        m_connection->reconnectToVpn();
 
-        QCOMPARE(finalStops, 0);
-        QCOMPARE(next->starts, 1);
-        QCOMPARE(next->stops, 0);
-        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Connected);
+        QCOMPARE(stopsInside, 1); // the stop is not entered a second time while it runs
+        QCOMPARE(m_protocol->starts, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+        QVERIFY(m_connection->vpnProtocol().isNull());
+    }
+
+    void disconnectDuringTheStart()
+    {
+        m_protocol->duringStart = [&] { m_connection->disconnectFromVpn(); };
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_protocol->stops, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+        QVERIFY(m_connection->vpnProtocol().isNull());
+    }
+
+    // Without repositories a new connection ends at once with "Error", which shows when it was tried.
+    void connectDuringTheStop()
+    {
+        bool isEarly = false;
+        const auto watch = connect(m_connection.data(), &VpnConnection::connectionStateChanged, this, [&](Vpn::ConnectionState state) {
+            isEarly = isEarly || (state == Vpn::ConnectionState::Error && m_protocol->isStopping);
+        });
+        m_protocol->duringStop = [&] { m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject()); };
+
+        m_connection->reconnectToVpn();
+        disconnect(watch);
+
+        QVERIFY(!isEarly); // the new connection waits until the old one has stopped
+        QCOMPARE(m_protocol->starts, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+    }
+
+    void theLastRequestWins()
+    {
+        m_protocol->duringStop = [&] {
+            m_connection->connectToVpn(QString(), DockerContainer::None, QJsonObject());
+            m_connection->disconnectFromVpn();
+        };
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
     }
 };
 

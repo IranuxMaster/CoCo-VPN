@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <utility>
 
 #include <core/configurators/openVpnConfigurator.h>
 #include <core/configurators/wireguardConfigurator.h>
@@ -323,6 +324,11 @@ Vpn::ConnectionState VpnConnection::connectionState() const
 
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    if (m_isReconnecting) {
+        m_afterReconnect = [this, serverId, container, vpnConfiguration] { connectToVpn(serverId, container, vpnConfiguration); };
+        return;
+    }
+
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
         setConnectionState(Vpn::ConnectionState::Error);
@@ -587,7 +593,7 @@ QString VpnConnection::bytesPerSecToText(quint64 bytes)
 }
 
 void VpnConnection::reconnectToVpn() {
-    if (m_vpnProtocol.isNull())
+    if (m_vpnProtocol.isNull() || m_isReconnecting)
         return;
 
     if (m_connectionState != Vpn::ConnectionState::Connected) {
@@ -598,15 +604,21 @@ void VpnConnection::reconnectToVpn() {
 
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
+    m_isReconnecting = true;
     setConnectionState(Vpn::ConnectionState::Reconnecting);
+    m_vpnProtocol->stopForReconnect();
+    // Not a check of the state: OpenVPN and IKEv2 also report "Disconnecting", which replaces "Reconnecting".
+    ErrorCode err = ErrorCode::NoError;
+    if (!m_afterReconnect) {
+        err = m_vpnProtocol->start();
+    }
+    m_isReconnecting = false;
 
-    const QSharedPointer<VpnProtocol> protocol = m_vpnProtocol;
-    protocol->stopForReconnect();
-    // The stop runs the event loop, so the user may have disconnected or chosen another server meanwhile.
-    if (m_vpnProtocol != protocol || m_connectionState != Vpn::ConnectionState::Reconnecting) {
+    if (const auto action = std::exchange(m_afterReconnect, nullptr)) {
+        action();
         return;
     }
-    if (ErrorCode err = protocol->start(); err != ErrorCode::NoError) {
+    if (err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
         emit vpnProtocolError(err);
     }
@@ -614,6 +626,11 @@ void VpnConnection::reconnectToVpn() {
 
 void VpnConnection::disconnectFromVpn()
 {
+    if (m_isReconnecting) {
+        m_afterReconnect = [this] { disconnectFromVpn(); };
+        return;
+    }
+
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
     IosController::Instance()->disconnectVpn();
