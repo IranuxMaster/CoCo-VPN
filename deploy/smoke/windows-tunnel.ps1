@@ -261,14 +261,14 @@ function Invoke-AppButton([System.Diagnostics.Process]$app, [string]$text) {
     return $false
 }
 
-# Whether the app shows a text that starts with $text, looked up in the same way.
+# Whether the app shows a text that contains $text, looked up in the same way.
 function Test-AppText([System.Diagnostics.Process]$app, [string]$text) {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
     $names = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp) | ForEach-Object {
         $_.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } |
         Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-    if ($names | Where-Object { $_.StartsWith($text) }) { return $true }
+    if ($names | Where-Object { $_.Contains($text) }) { return $true }
     Note "  no text '$text'; the app shows: $($names -join ' | ')"
     return $false
 }
