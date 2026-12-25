@@ -365,6 +365,7 @@ bool VpnConnection::isBusy() const
 void VpnConnection::request(Operation operation, const std::function<void()> &action)
 {
     if (isBusy()) {
+        qDebug() << "VpnConnection: a request waits for the running operation";
         m_pendingOperation = operation;
         m_pendingAction = action;
         m_pendingTimer.start(0);
@@ -727,6 +728,7 @@ void VpnConnection::disconnectFromVpn()
     }
     if (m_operation == Operation::Disconnect) {
         // The running one does it. A connection asked for in between is cancelled.
+        qDebug() << "VpnConnection: a repeated disconnect joins the running one";
         m_pendingAction = nullptr;
         return;
     }
