@@ -14,12 +14,11 @@
 #include "platforms/windows/windowscommons.h"
 #include "platforms/windows/windowsutils.h"
 #include "windowsdaemon.h"
-
-#define TUNNEL_NAMED_PIPE \
-  "\\\\."                 \
-  "\\pipe\\ProtectedPrefix\\Administrators\\AmneziaWG\\AmneziaVPN"
+#include "wireguardutilswindows.h"
 
 constexpr uint32_t WINDOWS_TUNNEL_MONITOR_TIMEOUT_MSEC = 2000;
+constexpr int WINDOWS_TUNNEL_PIPE_BUSY_RETRIES = 4;
+constexpr DWORD WINDOWS_TUNNEL_PIPE_BUSY_WAIT_MSEC = 500;
 
 namespace {
 Logger logger("WindowsTunnelService");
@@ -27,6 +26,14 @@ Logger logger("WindowsTunnelService");
 
 static bool stopAndDeleteTunnelService(SC_HANDLE service);
 static bool waitForServiceStatus(SC_HANDLE service, DWORD expectedStatus);
+
+// tunnel.dll names its control pipe after the tunnel, so the path has to come
+// from the same name that WindowsDaemonTunnel passes to it.
+static QString tunnelPipePath() {
+  return QStringLiteral(
+             "\\\\.\\pipe\\ProtectedPrefix\\Administrators\\AmneziaWG\\") +
+         WireguardUtilsWindows::s_interfaceName();
+}
 
 WindowsTunnelService::WindowsTunnelService(QObject* parent) : QObject(parent) {
   MZ_COUNT_CTOR(WindowsTunnelService);
@@ -237,18 +244,23 @@ static bool stopAndDeleteTunnelService(SC_HANDLE service) {
 
 QString WindowsTunnelService::uapiCommand(const QString& command) {
   // Create a pipe to the tunnel service.
-  LPTSTR tunnelName = (LPTSTR)TEXT(TUNNEL_NAMED_PIPE);
-  HANDLE pipe = CreateFile(tunnelName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                           OPEN_EXISTING, 0, nullptr);
+  const QString pipePath = tunnelPipePath();
+  const wchar_t* pipeName = (const wchar_t*)pipePath.utf16();
+  HANDLE pipe = INVALID_HANDLE_VALUE;
+  for (int i = 0; i <= WINDOWS_TUNNEL_PIPE_BUSY_RETRIES; ++i) {
+    pipe = CreateFileW(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                       OPEN_EXISTING, 0, nullptr);
+    if (pipe != INVALID_HANDLE_VALUE || GetLastError() != ERROR_PIPE_BUSY) {
+      break;
+    }
+    WaitNamedPipeW(pipeName, WINDOWS_TUNNEL_PIPE_BUSY_WAIT_MSEC);
+  }
   if (pipe == INVALID_HANDLE_VALUE) {
+    WindowsUtils::windowsLog("Failed to open the tunnel pipe");
     return QString();
   }
 
   auto guard = qScopeGuard([&] { CloseHandle(pipe); });
-  if (!WaitNamedPipe(tunnelName, 1000)) {
-    WindowsUtils::windowsLog("Failed to wait for named pipes");
-    return QString();
-  }
 
   DWORD mode = PIPE_READMODE_BYTE;
   if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {

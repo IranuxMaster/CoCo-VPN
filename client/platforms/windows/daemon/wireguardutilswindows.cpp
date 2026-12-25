@@ -20,6 +20,17 @@
 
 namespace {
 Logger logger("WireguardUtilsWindows");
+
+// The tunnel ends every reply with "errno=<code>"; 0 is success. No reply, or
+// one without a code, is a failure too.
+bool uapiSucceeded(const QString& reply) {
+  for (const QString& line : reply.split('\n')) {
+    if (line.startsWith("errno=")) {
+      return line == "errno=0";
+    }
+  }
+  return false;
+}
 };  // namespace
 
 std::unique_ptr<WireguardUtilsWindows> WireguardUtilsWindows::create(
@@ -166,7 +177,7 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   QTextStream out(&message);
   out << "set=1\n";
   out << "public_key=" << QString(publicKey.toHex()) << "\n";
-  if (!config.m_serverPskKey.isNull()) {
+  if (!config.m_serverPskKey.isEmpty()) {
     out << "preshared_key=" << QString(pskKey.toHex()) << "\n";
   }
   if (!config.m_serverIpv4AddrIn.isNull()) {
@@ -194,7 +205,10 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
   }
 
   QString reply = m_tunnel.uapiCommand(message);
-  logger.debug() << "DATA:" << reply;
+  if (!uapiSucceeded(reply)) {
+    logger.error() << "Peer configuration failed:" << reply;
+    return false;
+  }
   return true;
 }
 
@@ -218,7 +232,10 @@ bool WireguardUtilsWindows::deletePeer(const InterfaceConfig& config) {
   out << "remove=true\n";
 
   QString reply = m_tunnel.uapiCommand(message);
-  logger.debug() << "DATA:" << reply;
+  if (!uapiSucceeded(reply)) {
+    logger.error() << "Peer deletion failed:" << reply;
+    return false;
+  }
   return true;
 }
 
@@ -309,11 +326,11 @@ bool WireguardUtilsWindows::deleteRoutePrefix(const IPAddress& prefix) {
 }
 
 bool WireguardUtilsWindows::addExclusionRoute(const IPAddress& prefix) {
-  return m_routeMonitor->addExclusionRoute(prefix);
+  return m_routeMonitor && m_routeMonitor->addExclusionRoute(prefix);
 }
 
 bool WireguardUtilsWindows::deleteExclusionRoute(const IPAddress& prefix) {
-  return m_routeMonitor->deleteExclusionRoute(prefix);
+  return m_routeMonitor && m_routeMonitor->deleteExclusionRoute(prefix);
 }
 
 bool WireguardUtilsWindows::excludeLocalNetworks(
