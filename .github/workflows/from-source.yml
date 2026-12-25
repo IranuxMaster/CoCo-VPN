@@ -1,0 +1,170 @@
+name: Build from source
+
+# Proves that the Windows installer and the Android APK build with Amnezia's package server unreachable:
+# every recipe in recipes/ is then compiled in the run. Runs only when a pull request changes the switch or
+# this file. It keeps no build output. Amnezia's source repositories on GitHub are still used.
+
+on:
+  pull_request:
+    paths:
+      - 'cmake/recipes_bootstrap.cmake'
+      - '.github/workflows/from-source.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: from-source-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/
+  QT_VERSION: 6.10.1
+  COCO_CONAN_NO_PREBUILTS: 1
+  AMNEZIA_BUILD_TESTS: OFF
+
+jobs:
+  Windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      QIF_VERSION: 4.7
+      QT_INSTALL_DIR: ${{ runner.temp }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtremoteobjects qt5compat qtshadertools
+          dir: ${{ runner.temp }}
+          setup-python: true
+          tools: tools_ifw
+          set-env: true
+          aqtversion: '==3.3.0'
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Conan
+        run: python -m pip install "conan==2.28.0"
+
+      - name: Make the package server unreachable
+        shell: bash
+        run: |
+          echo "0.0.0.0 artifactory.amnezia.org" >> /c/Windows/System32/drivers/etc/hosts
+          if curl -sS --max-time 20 https://artifactory.amnezia.org/; then echo "still reachable"; exit 1; fi
+
+      - name: Build Windows installer
+        shell: cmd
+        run: deploy\build.bat --installer ifw > "%RUNNER_TEMP%\build.log" 2>&1
+
+      - name: Show and check where packages came from
+        if: always()
+        shell: bash
+        run: |
+          LOG="$(cygpath "$RUNNER_TEMP")/build.log"
+          cat "$LOG"
+          bash deploy/smoke/check-source-build.sh "$LOG" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l deploy/build/CoCoVPN_*_windows_x64.exe | tee -a "$GITHUB_STEP_SUMMARY"
+
+  Android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
+      ANDROID_PLATFORM: android-28
+      NDK_VERSION: 27.0.11718014
+      APP_ANDROID_MIN_SDK: 28
+      QT_INSTALL_DIR: ${{ runner.temp }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install desktop Qt (host tools)
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'linux'
+          target: 'desktop'
+          arch: 'linux_gcc_64'
+          modules: ${{ env.QT_MODULES }}
+          dir: ${{ runner.temp }}
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Install Android arm64-v8a Qt
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'all_os'
+          target: 'android'
+          arch: 'android_arm64_v8a'
+          modules: ${{ env.QT_MODULES }}
+          dir: ${{ runner.temp }}
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;${{ env.ANDROID_PLATFORM }} ndk;${{ env.NDK_VERSION }}"
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Conan
+        run: pip install "conan==2.28.0"
+
+      - name: Make the package server unreachable
+        run: |
+          echo "0.0.0.0 artifactory.amnezia.org" | sudo tee -a /etc/hosts
+          if curl -sS --max-time 20 https://artifactory.amnezia.org/; then echo "still reachable"; exit 1; fi
+
+      # The APK is signed with a key made here and thrown away with the runner
+      - name: Build APK
+        shell: bash
+        run: |
+          PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/android.keystore" -storepass "$PASS" -keypass "$PASS" \
+            -alias cocovpn-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=CoCo VPN source build check"
+          export QT_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/android.keystore"
+          export QT_ANDROID_KEYSTORE_ALIAS=cocovpn-test
+          export QT_ANDROID_KEYSTORE_STORE_PASS="$PASS"
+          deploy/build.sh -t android --sign --abi arm64-v8a 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Check where packages came from
+        if: always()
+        shell: bash
+        run: |
+          bash deploy/smoke/check-source-build.sh "$RUNNER_TEMP/build.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          ls -l deploy/build/client/android-build/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
