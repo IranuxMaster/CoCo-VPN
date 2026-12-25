@@ -493,10 +493,7 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     if (m_pendingAction) {
         return;
     }
-    if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
-        setConnectionState(Vpn::ConnectionState::Error);
-        onProtocolError(err);
-    }
+    startProtocol();
 }
 
 void VpnConnection::createProtocolConnections()
@@ -706,6 +703,22 @@ void VpnConnection::reconnectToVpn() {
     run(Operation::Reconnect, [this] { doReconnect(); });
 }
 
+void VpnConnection::startProtocol()
+{
+    const ErrorCode error = m_vpnProtocol->start();
+    if (error == ErrorCode::NoError) {
+        return;
+    }
+    // The page reads its message from the protocol, and some protocols only return the reason.
+    if (m_vpnProtocol->lastError() != error) {
+        m_vpnProtocol->setLastError(error);
+    }
+    if (m_connectionState != Vpn::ConnectionState::Error) {
+        setConnectionState(Vpn::ConnectionState::Error);
+    }
+    onProtocolError(error);
+}
+
 void VpnConnection::doReconnect()
 {
     m_hasFailed = false;
@@ -714,10 +727,7 @@ void VpnConnection::doReconnect()
     if (m_pendingAction || m_hasFailed) {
         return;
     }
-    if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
-        setConnectionState(Vpn::ConnectionState::Error);
-        onProtocolError(err);
-    }
+    startProtocol();
 }
 
 void VpnConnection::disconnectFromVpn()

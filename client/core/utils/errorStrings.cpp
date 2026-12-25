@@ -60,18 +60,23 @@ QString errorString(ErrorCode code) {
     case(ErrorCode::SshScpFailureError): errorMessage = QObject::tr("SCP error: Generic failure"); break;
 
     // Local errors
-    case (ErrorCode::OpenVpnConfigMissing): errorMessage = QObject::tr("OpenVPN config missing"); break;
-    case (ErrorCode::OpenVpnManagementServerError): errorMessage = QObject::tr("OpenVPN management server error"); break;
+    case (ErrorCode::OpenVpnConfigMissing): errorMessage = QObject::tr("The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one"); break;
+    case (ErrorCode::OpenVpnManagementServerError): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
 
     // Distro errors
     case (ErrorCode::OpenVpnExecutableMissing): errorMessage = QObject::tr("OpenVPN executable missing"); break;
-    case (ErrorCode::AmneziaServiceConnectionFailed): errorMessage = QObject::tr("VPN helper service error"); break;
+    case (ErrorCode::AmneziaServiceConnectionFailed): errorMessage = QObject::tr("The app cannot reach its background service. Restart the computer and connect again. If this happens again, reinstall CoCo VPN"); break;
     case (ErrorCode::OpenSslFailed): errorMessage = QObject::tr("OpenSSL failed"); break;
-    case (ErrorCode::DnsttClientExecutableMissing): errorMessage = QObject::tr("DNS tunnel client is missing from this installation"); break;
+    case (ErrorCode::DnsttClientExecutableMissing): errorMessage = QObject::tr("A file of the DNS tunnel is missing. Reinstall CoCo VPN, and check that your antivirus did not remove it"); break;
     case (ErrorCode::DnsttClientFailed): errorMessage = QObject::tr("DNS tunnel could not start. Check the DNS records of the tunnel domain, or try another DNS resolver"); break;
     case (ErrorCode::DnsttResolverUnreachable): errorMessage = QObject::tr("DNS tunnel: no usable DNS resolver. Add one in the protocol settings"); break;
 
     // VPN errors
+    case (ErrorCode::XrayExecutableCrashed): errorMessage = QObject::tr("XRay could not be started. Connect again. If this happens again, import the config of this server again or use another connection method"); break;
+    case (ErrorCode::Tun2SockExecutableCrashed): errorMessage = QObject::tr("The network adapter of the VPN stopped working. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
+    case (ErrorCode::ConnectionConfigInvalid): errorMessage = QObject::tr("The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one"); break;
+    case (ErrorCode::TunnelNetworkSetupFailed): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
+    case (ErrorCode::ServerAddressNotFound): errorMessage = QObject::tr("The address of the server was not found. Check your internet connection, or try another network"); break;
     case (ErrorCode::OpenVpnAdaptersInUseError): errorMessage = QObject::tr("Can't connect: another VPN connection is active"); break;
     case (ErrorCode::OpenVpnTapAdapterError): errorMessage = QObject::tr("Can't setup OpenVPN TAP network adapter"); break;
     case (ErrorCode::AddressPoolError): errorMessage = QObject::tr("VPN pool error: no available addresses"); break;

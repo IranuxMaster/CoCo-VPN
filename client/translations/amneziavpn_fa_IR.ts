@@ -6107,11 +6107,6 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/containers/containerUtils.cpp" line="0"/>
-        <source>DNS tunnel client is missing from this installation</source>
-        <translation>کلاینت تونل DNS در این نصب وجود ندارد</translation>
-    </message>
-    <message>
-        <location filename="../core/utils/containers/containerUtils.cpp" line="0"/>
         <source>DNS tunnel could not start. Check the DNS records of the tunnel domain, or try another DNS resolver</source>
         <translation>تونل DNS راه‌اندازی نشد. رکوردهای DNS دامنه‌ی تونل را بررسی کنید یا یک DNS resolver دیگر را امتحان کنید</translation>
     </message>
@@ -6336,11 +6331,6 @@ Features:
         <translation>کد خطا: ⁨%1⁩. </translation>
     </message>
     <message>
-        <location filename="../core/utils/errorStrings.cpp" line="57"/>
-        <source>OpenVPN config missing</source>
-        <translation>پیکربندی ⁦OpenVPN⁩ پیدا نشد.</translation>
-    </message>
-    <message>
         <location filename="../core/utils/errorStrings.cpp" line="14"/>
         <source>Background service is not running</source>
         <translation>سرویس پس‌زمینه در حال اجرا نیست</translation>
@@ -6381,11 +6371,6 @@ Features:
         <translation>خطای ⁦SCP:⁩ خطای عمومی</translation>
     </message>
     <message>
-        <location filename="../core/utils/errorStrings.cpp" line="58"/>
-        <source>OpenVPN management server error</source>
-        <translation>ارتباط با بخش مدیریت ⁦OpenVPN⁩ با خطا روبه‌رو شد.</translation>
-    </message>
-    <message>
         <location filename="../core/utils/errorStrings.cpp" line="61"/>
         <source>OpenVPN executable missing</source>
         <translation>فایل اجرایی ⁦OpenVPN⁩ پیدا نشد.</translation>
@@ -6414,6 +6399,41 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="68"/>
         <source>VPN pool error: no available addresses</source>
         <translation>آدرس خالی برای اتصال ⁦VPN⁩ در دسترس نیست.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The app cannot reach its background service. Restart the computer and connect again. If this happens again, reinstall CoCo VPN</source>
+        <translation>برنامه به سرویس پس‌زمینهٔ خود دسترسی ندارد. کامپیوتر را دوباره روشن کنید و دوباره وصل شوید. اگر باز هم تکرار شد، ⁦CoCo VPN⁩ را دوباره نصب کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>A file of the DNS tunnel is missing. Reinstall CoCo VPN, and check that your antivirus did not remove it</source>
+        <translation>یک فایل تونل ⁦DNS⁩ پیدا نشد. ⁦CoCo VPN⁩ را دوباره نصب کنید و ببینید آنتی‌ویروس آن را حذف نکرده باشد</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one</source>
+        <translation>تنظیمات ذخیره‌شدهٔ این سرور ناقص یا خراب است. پیکربندی آن را دوباره وارد کنید یا پیکربندی تازه‌ای بخواهید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer</source>
+        <translation>تنظیمات شبکهٔ ⁦VPN⁩ اعمال نشد. برنامه‌های ⁦VPN⁩ دیگر را ببندید و دوباره وصل شوید. اگر باز هم تکرار شد، کامپیوتر را دوباره روشن کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>XRay could not be started. Connect again. If this happens again, import the config of this server again or use another connection method</source>
+        <translation>⁦XRay⁩ راه‌اندازی نشد. دوباره وصل شوید. اگر باز هم تکرار شد، پیکربندی این سرور را دوباره وارد کنید یا روش اتصال دیگری را انتخاب کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The network adapter of the VPN stopped working. Close other VPN apps and connect again. If this happens again, restart the computer</source>
+        <translation>آداپتور شبکهٔ ⁦VPN⁩ از کار افتاد. برنامه‌های ⁦VPN⁩ دیگر را ببندید و دوباره وصل شوید. اگر باز هم تکرار شد، کامپیوتر را دوباره روشن کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The address of the server was not found. Check your internet connection, or try another network</source>
+        <translation>آدرس سرور پیدا نشد. اتصال اینترنت خود را بررسی کنید یا شبکهٔ دیگری را امتحان کنید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
