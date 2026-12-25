@@ -180,8 +180,9 @@ adb shell "su shell am start -W --grant-read-uri-permission -a android.intent.ac
 # "trusted sources", from the warning of PageSetupWizardViewConfig.qml
 wait_for_text import-page 'منابع'
 tap_button connect
-# "another protocol", from the message of error 909. Text recognition does not read every word there.
-wait_for_text openvpn-refused 'OpenVPN' 'پروتکل'
+# "protocol" and "device", from the message of error 909. Text recognition does not read every word there. If the file
+# were imported, the home page would open: it can show the first two words as well, but it never says "device".
+wait_for_text openvpn-refused 'OpenVPN' 'پروتکل' 'دستگاه'
 check_app
 
 # Not a check: shows whether later tests can find buttons by name instead of by position.
