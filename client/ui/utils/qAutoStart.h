@@ -30,6 +30,9 @@ class Autostart
 public:
     static bool isAutostart();
     static void setAutostart(bool autostart);
+#ifdef Q_OS_WIN
+    static void removeOldEntry();
+#endif
 
 protected:
     static QString appPath();

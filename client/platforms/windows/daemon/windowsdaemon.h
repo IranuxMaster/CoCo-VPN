@@ -14,7 +14,8 @@
 #include "windowstunnelservice.h"
 #include "wireguardutilswindows.h"
 
-#define TUNNEL_SERVICE_NAME L"AmneziaWGTunnel$AmneziaVPN"
+// CoCo: tunnel.dll expects "AmneziaWGTunnel$" and the tunnel's name (WireguardUtilsWindows::s_interfaceName).
+#define TUNNEL_SERVICE_NAME L"AmneziaWGTunnel$CoCoVPN"
 
 class WindowsDaemon final : public Daemon {
   Q_DISABLE_COPY_MOVE(WindowsDaemon)

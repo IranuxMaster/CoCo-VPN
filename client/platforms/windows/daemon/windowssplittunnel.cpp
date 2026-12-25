@@ -120,8 +120,9 @@ using ProcessInfo = struct {
 
 constexpr static const auto DRIVER_SYMLINK = L"\\\\.\\MULLVADSPLITTUNNEL";
 constexpr static const auto DRIVER_FILENAME = "mullvad-split-tunnel.sys";
-constexpr static const auto DRIVER_SERVICE_NAME = L"AmneziaVPNSplitTunnel";
+constexpr static const auto DRIVER_SERVICE_NAME = L"CoCoVPNSplitTunnel";
 constexpr static const auto MV_SERVICE_NAME = L"MullvadVPN";
+constexpr static const auto AMNEZIA_SERVICE_NAME = L"AmneziaVPN-service";
 
 #pragma endregion
 
@@ -286,6 +287,8 @@ WindowsSplitTunnel::WindowsSplitTunnel(HANDLE driverIO) : m_driver(driverIO) {
 }
 
 WindowsSplitTunnel::~WindowsSplitTunnel() {
+  // CoCo: the driver cannot be unloaded, on uninstall, while it is initialized.
+  resetDriver(m_driver);
   CloseHandle(m_driver);
   uninstallDriver();
 }
@@ -633,7 +636,7 @@ SC_HANDLE WindowsSplitTunnel::installDriver() {
                                       scm_rights);
   auto service = CreateService(
       serviceManager, DRIVER_SERVICE_NAME, displayName, SERVICE_ALL_ACCESS,
-      SERVICE_KERNEL_DRIVER, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, binPath,
+      SERVICE_KERNEL_DRIVER, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, binPath,
       nullptr, nullptr, nullptr, nullptr, nullptr);
   CloseServiceHandle(serviceManager);
   return service;
@@ -742,6 +745,14 @@ bool WindowsSplitTunnel::detectConflict() {
     // Mullvad is installed, so we would certainly break things.
     return true;
   }
+  // CoCo: AmneziaVPN uses the same driver, which serves one program at a time.
+  servicehandle =
+      OpenService(serviceManager, AMNEZIA_SERVICE_NAME, SERVICE_QUERY_STATUS);
+  if (servicehandle != nullptr) {
+    CloseServiceHandle(servicehandle);
+    logger.warning() << "AmneziaVPN is installed - Disabling SplitTunnel";
+    return true;
+  }
   auto symlink = QFileInfo(QString::fromWCharArray(DRIVER_SYMLINK));
   if (!symlink.exists()) {
     // The driver is not loaded / installed.. MV is not installed, all good!
@@ -753,9 +764,15 @@ bool WindowsSplitTunnel::detectConflict() {
   // someone else so we should not use that :)
   servicehandle =
       OpenService(serviceManager, DRIVER_SERVICE_NAME, GENERIC_READ);
-  err = GetLastError();
+  if (servicehandle == nullptr) {
+    return true;
+  }
+  // CoCo: our service can also exist while another program loaded the driver.
+  SERVICE_STATUS status;
+  const bool isOurs = QueryServiceStatus(servicehandle, &status) &&
+                      status.dwCurrentState == SERVICE_RUNNING;
   CloseServiceHandle(servicehandle);
-  return err == ERROR_SERVICE_DOES_NOT_EXIST;
+  return !isOurs;
 }
 
 bool WindowsSplitTunnel::isRunning() { return getState() == STATE_RUNNING; }
