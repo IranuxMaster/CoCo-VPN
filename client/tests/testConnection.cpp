@@ -73,7 +73,8 @@ private slots:
         QSignalSpy prepareConfigSpy(m_coreController->m_connectionUiController, &ConnectionUiController::prepareConfig);
         QSignalSpy connectionErrorSpy(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred);
 
-        // Nothing answers prepareConfig here, so the state stays Disconnected and every toggle asks for a connection again.
+        // The app answers prepareConfig by checking the config in the background and then connecting. This test never
+        // returns to the event loop, so it stops at "preparing"; going back to Disconnected allows the next attempt.
         int expectedPrepareCount = 0;
         const QList<QPair<QString, QString>> keys = {
             { "AWG", awgKey }, { "XRay", xrayKey }, { "WireGuard", wgKey }, { "OpenVPN", ovpnKey }
@@ -90,6 +91,7 @@ private slots:
                          qPrintable(QString("%1: prepareConfig should be emitted %2 times, got %3")
                                             .arg(name).arg(expectedPrepareCount).arg(prepareConfigSpy.count())));
                 QVERIFY2(!m_coreController->m_connectionUiController->isConnected(), "Connection should NOT be active");
+                m_coreController->m_connectionUiController->onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
             }
         }
         QCOMPARE(connectionErrorSpy.count(), 0);

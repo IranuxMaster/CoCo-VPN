@@ -11,6 +11,9 @@ SSH_PORT=2222
 SSH_USER=cococi          # the product looks for "sudo" and "amnezia" in command output, so neither may be in the name
 RESOLVER_PORT=5300
 TUNNEL_DOMAIN=t.coco-ci.example
+# Where the tunnel test's own server listens. XRay blocks private and documentation ranges, so this is an address of
+# the AS112 sink network (RFC 7535), which no real service uses; it exists on this machine only.
+TARGET_ADDRESS=192.31.196.1
 
 ROUTE_IP=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}')
 [ -n "$ROUTE_IP" ] || { echo "No IPv4 default route" >&2; exit 1; }
@@ -34,6 +37,8 @@ sudo systemctl restart docker
 docker info > /dev/null
 sudo modprobe wireguard
 sudo modprobe tcp_hybla || echo "tcp_hybla is not available"
+
+sudo ip address add "$TARGET_ADDRESS/32" dev lo
 
 echo "SSH account"
 PASSWORD=$(openssl rand -hex 24)
@@ -107,5 +112,6 @@ SELF_HOSTED_SERVER_SSH_PORT=$SSH_PORT
 SELF_HOSTED_SERVER_USER_NAME=$SSH_USER
 SELF_HOSTED_SERVER_PASSWORD=$PASSWORD
 COCO_TEST_DNS_RESOLVER=udp:127.0.0.1:$RESOLVER_PORT
+COCO_TEST_TARGET_ADDRESS=$TARGET_ADDRESS
 EOF
 echo "Ready"

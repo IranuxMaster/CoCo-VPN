@@ -14,7 +14,6 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
-#include <QUdpSocket>
 #include <QUuid>
 
 #include <libssh/libssh.h>
@@ -92,12 +91,11 @@ private:
         return bytes;
     }
 
-    // The address the container publishes UDP 53 on (run_container.sh): that of the default route.
-    static QHostAddress defaultRouteAddress()
+    // Where the test server listens: an address of this machine that is not in a private range, because XRay does not
+    // let VPN users reach private addresses from the server.
+    static QHostAddress targetAddress()
     {
-        QUdpSocket socket;
-        socket.connectToHost(QHostAddress("1.1.1.1"), 53);
-        return socket.waitForConnected(3000) ? socket.localAddress() : QHostAddress();
+        return QHostAddress(getEnvValue("COCO_TEST_TARGET_ADDRESS"));
     }
 
     static int freePort()
@@ -142,7 +140,7 @@ private:
 
         QTcpServer server;
         server.setProxy(QNetworkProxy::NoProxy);
-        if (!server.listen(defaultRouteAddress(), 0)) {
+        if (!server.listen(targetAddress(), 0)) {
             qWarning() << "The test server could not listen:" << server.errorString();
             return result;
         }
@@ -251,7 +249,7 @@ private slots:
         ssh_init();
 
         for (const char *variable : { "SELF_HOSTED_SERVER_HOST_NAME", "SELF_HOSTED_SERVER_USER_NAME", "SELF_HOSTED_SERVER_PASSWORD",
-                                      "COCO_TEST_DNSTT_CLIENT", "COCO_TEST_DNS_RESOLVER" }) {
+                                      "COCO_TEST_DNSTT_CLIENT", "COCO_TEST_DNS_RESOLVER", "COCO_TEST_TARGET_ADDRESS" }) {
             if (getEnvValue(variable).isEmpty()) {
                 QSKIP(qPrintable(QString("Set ") + variable));
             }

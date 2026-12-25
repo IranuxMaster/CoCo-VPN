@@ -154,12 +154,12 @@ private:
         QCOMPARE(file.error(), QFileDevice::NoError);
     }
 
-    void skipIfContainerNotInstalled(const QString &containerName, int containerIndex)
+    void verifyContainerInstalled(const QString &containerName, int containerIndex)
     {
-        if (!m_coreController->m_containersModel->data(containerIndex, ContainersModel::Roles::IsInstalledRole).toBool()) {
-            const QString reason = QString("%1: Not installed").arg(containerName);
-            QSKIP(reason.toUtf8().constData());
-        }
+        const auto server = m_coreController->m_serversRepository->selfHostedAdminConfig(m_serverId);
+        QVERIFY(server.has_value());
+        QVERIFY2(server->containers.contains(static_cast<DockerContainer>(containerIndex)),
+                 qPrintable(QString("%1 should be installed").arg(containerName)));
     }
 
 private slots:
@@ -216,7 +216,10 @@ private slots:
         QFETCH(QString, containerName);
         QFETCH(int, containerIndex);
 
-        skipIfContainerNotInstalled(containerName, containerIndex);
+        verifyContainerInstalled(containerName, containerIndex);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
 
         const QString clientName = "MultipleExports Test Client";
         const auto exportResult =
@@ -261,7 +264,10 @@ private slots:
         QFETCH(int, containerIndex);
         QFETCH(int, nativeExportKind);
 
-        skipIfContainerNotInstalled(containerName, containerIndex);
+        verifyContainerInstalled(containerName, containerIndex);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
 
         const QString clientName = "MultipleExports Test Client";
         ExportController::ExportResult exportResult;
