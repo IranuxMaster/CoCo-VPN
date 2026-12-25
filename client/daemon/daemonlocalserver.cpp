@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QLocalSocket>
 
+#include "daemon.h"
 #include "daemonlocalserverconnection.h"
 #include "leakdetector.h"
 #include "logger.h"
@@ -20,6 +21,9 @@
 constexpr const char* TMP_PATH = "/tmp/amneziavpn.socket";
 constexpr const char* VAR_PATH = "/var/run/amneziavpn/daemon.socket";
 #endif
+
+// CoCo: long enough for the app to replace its connection when the user retries.
+constexpr int CLIENTS_GONE_MSEC = 5000;
 
 namespace {
 Logger logger("DaemonLocalServer");
@@ -46,6 +50,11 @@ bool DaemonLocalServer::initialize() {
     return false;
   }
 
+  m_clientsGoneTimer.setSingleShot(true);
+  m_clientsGoneTimer.setInterval(CLIENTS_GONE_MSEC);
+  connect(&m_clientsGoneTimer, &QTimer::timeout, this,
+          [] { Daemon::instance()->clientsGone(); });
+
   connect(&m_server, &QLocalServer::newConnection, [&] {
     logger.debug() << "New connection received";
 
@@ -60,6 +69,14 @@ bool DaemonLocalServer::initialize() {
         new DaemonLocalServerConnection(&m_server, socket);
     connect(socket, &QLocalSocket::disconnected, connection,
             &DaemonLocalServerConnection::deleteLater);
+
+    ++m_clients;
+    m_clientsGoneTimer.stop();
+    connect(socket, &QLocalSocket::disconnected, this, [this] {
+      if (--m_clients == 0) {
+        m_clientsGoneTimer.start();
+      }
+    });
   });
 
   return true;

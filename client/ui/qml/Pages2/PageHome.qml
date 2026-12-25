@@ -164,6 +164,15 @@ PageType {
                 Layout.alignment: Qt.AlignCenter
             }
 
+            TrafficBlockedNotice {
+                objectName: "trafficBlockedNotice"
+
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 16
+            }
+
             BasicButtonType {
                 id: splitTunnelingButton
                 objectName: "splitTunnelingButton"
