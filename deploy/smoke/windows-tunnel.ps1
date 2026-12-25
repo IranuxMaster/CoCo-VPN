@@ -56,7 +56,16 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
     } finally {
         Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
     }
-    return [pscustomobject]@{ Process = $process; Config = $config }
+    return [pscustomobject]@{ Process = $process; Config = $config; Log = (Join-Path $OutputDirectory "peer-$port.err.log") }
+}
+
+# Ends the peer and shows the receive errors it met.
+function Stop-Peer($peer) {
+    if (-not $peer) { return }
+    if (-not $peer.Process.HasExited) { $peer.Process.Kill() }
+    $null = $peer.Process.WaitForExit(5000)
+    Get-Content -LiteralPath $peer.Log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'receive error' } |
+        Select-Object -First 10 | ForEach-Object { Note "  peer: $_" }
 }
 
 # The app's 'activate' message (LocalSocketController::activate).
@@ -170,7 +179,7 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
         if ($service) { $service.Pipe.Dispose() }
-        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+        Stop-Peer $peer
     }
 }
 
@@ -360,7 +369,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
-        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+        Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
             Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -472,6 +481,10 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         $answer = Wait-Service $service @('activationFailed') 10
         Check ($answer.type -eq 'activationFailed' -and $answer.noAnswer -eq $false -and $answer.trafficBlocked -eq $false) "${name}: a request without a connection is answered"
 
+        # The peer's last packet to the client that went away finds a closed port (10 s after the page above).
+        # It must not keep the peer from answering the next client.
+        Start-Sleep -Seconds 5
+
         # Without a keepalive in the profile and without traffic the tunnel must still ask the server.
         $idle = New-Activation $peer.Config $localIp $false $true $false
         $idle.Remove('persistentKeepalive')
@@ -523,7 +536,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
             if ($service.Pipe.IsConnected) { try { Send-Service $service @{ type = 'deactivate' } } catch { Note "  $($_.Exception.Message)" } }
             $service.Pipe.Dispose()
         }
-        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+        Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
             Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force

@@ -278,7 +278,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
             $null = Wait-TunnelGone
             $service.Pipe.Dispose()
         } catch { Note "  cleaning up: $($_.Exception.Message)" }
-        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+        Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
             Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
