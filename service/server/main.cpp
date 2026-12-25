@@ -45,6 +45,7 @@ int runApplication(int argc, char** argv)
 int main(int argc, char **argv)
 {
     Utils::initializePath(Logger::systemLogDir());
+    Logger::removeOldLog(true);
 
     if (argc >= 2) {
         qInfo() << "Started as console application";

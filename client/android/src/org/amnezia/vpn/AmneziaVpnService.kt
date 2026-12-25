@@ -53,6 +53,7 @@ import org.amnezia.vpn.protocol.putStatus
 import org.amnezia.vpn.util.LoadLibraryException
 import org.amnezia.vpn.util.Log
 import org.amnezia.vpn.util.Prefs
+import org.amnezia.vpn.util.maskAccessData
 import org.amnezia.vpn.util.net.NetworkState
 import org.amnezia.vpn.util.net.TrafficStats
 import org.json.JSONException
@@ -123,7 +124,8 @@ open class AmneziaVpnService : VpnService() {
             is VpnStartException,
             is VpnException -> onError(e.message ?: e.toString())
 
-            is JSONException,
+            is JSONException -> onError("VPN config format error")
+
             is BadConfigException -> onError("VPN config format error: ${e.message}")
 
             is LoadLibraryException -> onError("${e.message}. Caused: ${e.cause?.message}")
@@ -507,7 +509,7 @@ open class AmneziaVpnService : VpnService() {
         try {
             vpnProto = VpnProto.get(config.getString("protocol"))
         } catch (e: Exception) {
-            onError("Invalid VPN config: ${e.message}")
+            onError("Invalid VPN config: ${e.javaClass.simpleName}")
             protocolState.value = DISCONNECTED
             return
         }
@@ -572,7 +574,8 @@ open class AmneziaVpnService : VpnService() {
     /**
      * Utils methods
      */
-    private fun onError(msg: String) {
+    private fun onError(error: String) {
+        val msg = error.maskAccessData()
         Log.e(TAG, msg)
         mainScope.launch {
             clientMessengers.send {
@@ -590,7 +593,7 @@ open class AmneziaVpnService : VpnService() {
             try {
                 JSONObject(vpnConfig)
             } catch (e: JSONException) {
-                onError("Invalid VPN config json format: ${e.message}")
+                onError("Invalid VPN config json format")
                 null
             }
         }

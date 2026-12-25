@@ -284,6 +284,7 @@ void CoreController::initAppleController()
 void CoreController::initLogging()
 {
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+    Logger::removeOldLog(false);
     bool enabled = m_appSettingsRepository->isSaveLogs();
     if (enabled) {
         if (!Logger::init(false)) {

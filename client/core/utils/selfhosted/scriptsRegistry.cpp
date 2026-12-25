@@ -101,6 +101,7 @@ QString amnezia::scriptData(amnezia::SharedScriptType type)
     if (ba.isEmpty()) {
         qDebug() << "Warning: script is empty" << fileName;
     }
+    qDebug() << "Script" << fileName;
     return ba;
 }
 
@@ -114,6 +115,7 @@ QString amnezia::scriptData(amnezia::ProtocolScriptType type, DockerContainer co
     }
     QByteArray data = file.readAll();
     data.replace("\r", "");
+    qDebug() << "Script" << fileName;
     return data;
 }
 

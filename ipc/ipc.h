@@ -66,6 +66,7 @@ inline QStringList sanitizeArguments(PermittedProcess proc, const QStringList &a
     switch (proc) {
     case OpenVPN: {
         namedArgs["--config"] = [](const QString& v) { return !v.isEmpty(); };
+        namedArgs["--verb"] = [](const QString& v) { return v == "3"; };
         namedArgs["--management"] = [](const QString& v) { return !v.isEmpty(); };
         namedArgs["--management-client"] = nullptr;
         positionalArgs.append([](const QString& v) {
