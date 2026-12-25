@@ -116,7 +116,12 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     if (!Daemon::instance()->activate(config)) {
       logger.error() << "Failed to activate the interface";
       activationFailed();
+      return;
     }
+#ifdef Q_OS_WIN
+    // CoCo: from here on the app waits for the server, not for the service.
+    write(QJsonObject{{"type", "activated"}});
+#endif
     return;
   }
 
@@ -126,6 +131,11 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     } else {
       Daemon::instance()->deactivate(true);
     }
+    return;
+  }
+
+  if (type == "failActivation") {
+    Daemon::instance()->failActivation();
     return;
   }
 
@@ -167,8 +177,9 @@ void DaemonLocalServerConnection::disconnected() {
 
 // CoCo: not "disconnected", which the app also gets from its own stop and
 // therefore ignores while it reconnects.
-void DaemonLocalServerConnection::activationFailed() {
+void DaemonLocalServerConnection::activationFailed(bool noAnswer) {
 #ifndef Q_OS_WIN
+  Q_UNUSED(noAnswer)
   // The other platforms do not clean up after a failed activation yet.
   disconnected();
   return;
@@ -176,6 +187,7 @@ void DaemonLocalServerConnection::activationFailed() {
   QJsonObject obj;
   obj.insert("type", "activationFailed");
   obj.insert("trafficBlocked", Daemon::instance()->isTrafficBlocked());
+  obj.insert("noAnswer", noAnswer);
   write(obj);
 }
 

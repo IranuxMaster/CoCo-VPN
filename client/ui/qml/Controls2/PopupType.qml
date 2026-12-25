@@ -77,6 +77,10 @@ Popup {
 
                 text: root.text
 
+                // CoCo: read by screen readers, and by the Windows test in CI
+                Accessible.role: Accessible.StaticText
+                Accessible.name: root.text.replace(/<[^>]*>/g, "")
+
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.NoButton
