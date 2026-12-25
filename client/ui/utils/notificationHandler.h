@@ -17,7 +17,8 @@ class NotificationHandler : public QObject {
 public:
     enum Message {
         VpnState,
-        UnsecuredNetwork
+        UnsecuredNetwork,
+        TrafficBlocked
     };
 
     static NotificationHandler* create(QObject* parent);
@@ -32,6 +33,8 @@ public:
 
 public slots:
     virtual void setConnectionState(Vpn::ConnectionState state);
+    // CoCo: tells the user, who may not have the window open, why the internet does not work.
+    virtual void setTrafficBlocked(bool blocked);
     virtual void onTranslationsUpdated();
 
 signals:
@@ -54,6 +57,7 @@ private:
 
 protected:
     Message m_lastMessage = VpnState;
+    bool m_trafficBlocked = false;
 
 private:
 

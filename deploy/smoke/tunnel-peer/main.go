@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -19,6 +20,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
@@ -62,7 +64,7 @@ func main() {
 
 	tun, tnet, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr(peerIP)}, nil, mtu)
 	check(err)
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelVerbose, "peer: "))
+	dev := device.NewDevice(tun, patientBind{conn.NewDefaultBind()}, device.NewLogger(device.LogLevelVerbose, "peer: "))
 	check(dev.IpcSet(config.String()))
 	check(dev.Up())
 
@@ -88,6 +90,28 @@ func main() {
 	log.Fatal(http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, hex.EncodeToString(token))
 	})))
+}
+
+// patientBind goes on receiving after an error. When the client has gone away, Windows answers a late packet to its
+// closed port with an error on this socket. The device takes that for the end of the socket and stops receiving for
+// good, and then no later client gets an answer.
+type patientBind struct{ conn.Bind }
+
+func (b patientBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	fns, actualPort, err := b.Bind.Open(port)
+	for i, receive := range fns {
+		fns[i] = func(packets [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
+			for {
+				n, err := receive(packets, sizes, eps)
+				if err == nil || errors.Is(err, net.ErrClosed) {
+					return n, err
+				}
+				log.Printf("still listening after a receive error: %v (%T %d)", err, err, err)
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}
+	return fns, actualPort, err
 }
 
 func newKey() *ecdh.PrivateKey { return must(ecdh.X25519().GenerateKey(rand.Reader)) }

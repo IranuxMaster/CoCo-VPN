@@ -448,6 +448,8 @@ void CoreSignalHandlers::initNotificationHandler()
 
     connect(m_coreController->m_connectionController, &ConnectionController::connectionStateChanged, m_coreController->m_notificationHandler,
             &NotificationHandler::setConnectionState);
+    connect(m_coreController->m_connectionController, &ConnectionController::trafficBlockedChanged, m_coreController->m_notificationHandler,
+            &NotificationHandler::setTrafficBlocked);
 
     connect(m_coreController->m_notificationHandler, &NotificationHandler::raiseRequested, m_coreController->m_pageController, &PageController::raiseMainWindow);
     connect(m_coreController->m_notificationHandler, &NotificationHandler::connectRequested, m_coreController->m_connectionUiController,
