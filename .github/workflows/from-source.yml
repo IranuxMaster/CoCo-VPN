@@ -29,7 +29,6 @@ jobs:
     timeout-minutes: 180
     env:
       QIF_VERSION: 4.7
-      QT_INSTALL_DIR: ${{ runner.temp }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -69,6 +68,8 @@ jobs:
 
       - name: Build Windows installer
         shell: cmd
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
         run: deploy\build.bat --installer ifw > "%RUNNER_TEMP%\build.log" 2>&1
 
       - name: Show and check where packages came from
@@ -88,7 +89,6 @@ jobs:
       ANDROID_PLATFORM: android-28
       NDK_VERSION: 27.0.11718014
       APP_ANDROID_MIN_SDK: 28
-      QT_INSTALL_DIR: ${{ runner.temp }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -152,6 +152,8 @@ jobs:
       # The APK is signed with a key made here and thrown away with the runner
       - name: Build APK
         shell: bash
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
         run: |
           PASS=$(openssl rand -hex 16)
           echo "::add-mask::$PASS"
