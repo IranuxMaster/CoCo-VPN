@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts the CoCo VPN test APK on the running emulator, opens its second page and reads the Persian text there,
-# then opens an OpenVPN file, which the Android app must refuse, and an AmneziaWG and an XRay file, with which it must connect.
+# then opens an OpenVPN file, which the Android app must refuse, and AmneziaWG, XRay and DNS tunnel files, with which it must connect.
 # Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots,
-# $FIXTURE the directory android-awg-server.sh and android-xray-server.sh filled.
+# $FIXTURE the directory the android-*-server.sh scripts filled.
 set -euo pipefail
 
 : "${APK:?Set APK to the x86_64 test APK}"
@@ -25,6 +25,7 @@ collect() {
 secrets() {
     sed -nE 's/^(PrivateKey|PresharedKey|HeaderProtectionKey) *= *//p' "$FIXTURE/client.conf"
     sed -nE 's/.*"(id|shortId)": *"([^"]+)".*/\2/p' "$FIXTURE/xray.json"
+    cat "$FIXTURE/dnstt-id"
     if [ -f "$FIXTURE/made-by-app" ]; then cat "$FIXTURE/made-by-app"; fi
 }
 
@@ -226,22 +227,21 @@ connect_with() {
         preview "the app without a connection"
         case $name in
             awg) sudo docker exec coco-ci-awg awg show awg0 | grep -E 'handshake|transfer' || echo "The server saw no handshake" ;;
-            xray) sudo docker top coco-ci-xray || true ;;
+            *) sudo docker top "coco-ci-$name" || true ;;
         esac
-        adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|AmneziaActivity' | tail -60 | hide_keys || true
+        adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|[Dd]nstt|AmneziaActivity' | tail -60 | hide_keys || true
         fail "No traffic through the tunnel"
     fi
     echo "Traffic goes through the tunnel"
     wait_for_ring "$name-connected-page" on
     check_app
-    if [ "$name" = xray ]; then
-        # The app makes a name and a password for its own local proxy.
+    if [ "$name" != awg ]; then
+        # XRay runs in both. For each connection the app makes a name and a password for its own local proxy.
         adb shell cat "/data/data/$PACKAGE/cache/config.json" \
             | python3 -I -c 'import json, sys
 for inbound in json.load(sys.stdin)["inbounds"]:
     for account in inbound["settings"].get("accounts", []):
-        print(account["user"], account["pass"], sep="\n")' > "$FIXTURE/made-by-app"
-        [ "$(wc -l < "$FIXTURE/made-by-app")" -ge 2 ] || fail "The app's own proxy has no password"
+        print(account["user"], account["pass"], sep="\n")' >> "$FIXTURE/made-by-app"
     fi
 
     echo "Disconnects"
@@ -356,14 +356,17 @@ connect_with awg "$FIXTURE/client.conf" 10.8.1.0 "$FIXTURE/answer"
 echo "Connects with an XRay file"
 connect_with xray "$FIXTURE/xray.json" 192.31.196.1 "$FIXTURE/xray-answer"
 
+echo "Connects through the DNS tunnel"
+connect_with dnstt "$FIXTURE/dnstt.vpn" 192.31.196.1 "$FIXTURE/dnstt-answer"
+
 echo "Reads what the app and Android logged"
 read_logs
-# Without these lines, one from the app and two from its VPN services, the check would have nothing to look at.
-for line in 'AndroidVpnProtocol::start()' 'Start VPN connection' 'Run XRay'; do
+# Without these lines, one from the app and the others from its VPN services, the check would have nothing to look at.
+for line in 'AndroidVpnProtocol::start()' 'Start VPN connection' 'Run XRay' 'Start dnstt-client'; do
     grep -qF "$line" "$FIXTURE/logs" || fail "Missing in the logs: $line"
 done
-# Three of AmneziaWG, two of XRay, two the app made
-[ "$(secrets | wc -l)" = 7 ] || fail "The connections have another number of secrets than expected"
+# Three of AmneziaWG, two of XRay, one of the DNS tunnel, and two the app made for each of the last two
+[ "$(secrets | wc -l)" = 10 ] || fail "The connections have another number of secrets than expected"
 if secrets | logs_hold; then fail "The logs do not pass the check"; fi
 echo "Read $(wc -l < "$FIXTURE/logs") lines"
 # The search has to find a secret when there is one: two made-up values, one in Android's log and one in the app's.
@@ -381,4 +384,4 @@ if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
     grep -oE '(text|content-desc|class)="[^"]+"' "$EVIDENCE/ui.xml" | sort | uniq -c | head -40 || true
 fi
 
-echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file and connected with an AmneziaWG and an XRay file"
+echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file and connected with an AmneziaWG, an XRay and a DNS tunnel file"
