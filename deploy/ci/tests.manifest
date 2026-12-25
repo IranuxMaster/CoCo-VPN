@@ -10,7 +10,7 @@ XraySerializationTest 8
 LogMaskTest 15
 OldLogTest 3
 ConfigFormatVersionTest 8
-ReconnectTest 22
+ReconnectTest 28
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12
