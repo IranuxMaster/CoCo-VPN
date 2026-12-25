@@ -20,6 +20,7 @@
 #include "ui/controllers/importUiController.h"
 #include "core/controllers/selfhosted/importController.h"
 #include "ui/controllers/selfhosted/installUiController.h"
+#include "ui/controllers/selfhosted/sshTrustUiController.h"
 #include "ui/controllers/qml/pageController.h"
 #include "ui/controllers/settingsUiController.h"
 #include "ui/controllers/serversUiController.h"
@@ -47,6 +48,7 @@
 #include "core/controllers/updateController.h"
 
 #include "core/repositories/secureServersRepository.h"
+#include "core/utils/selfhosted/sshTrustStore.h"
 #include "core/repositories/secureAppSettingsRepository.h"
 #include "secureQSettings.h"
 
@@ -156,6 +158,7 @@ private:
     QTranslator* m_translator;
 
     SecureServersRepository* m_serversRepository;
+    SshTrustStore* m_sshTrustStore;
     SecureAppSettingsRepository* m_appSettingsRepository;
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
@@ -168,6 +171,7 @@ private:
     FocusController* m_focusController;
     PageController* m_pageController;
     InstallUiController* m_installUiController;
+    SshTrustUiController* m_sshTrustUiController;
     ImportUiController* m_importController;
     ImportController* m_importCoreController;
     ExportUiController* m_exportUiController;
