@@ -17,12 +17,15 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DISPLAY = ":97"
 PORT = 2223
 WIDTH, HEIGHT = 600, 800  # the size the app has on Windows
-SCALE = 3  # for OCR; at 2 it misses the dark text of light buttons
+# How the screen is prepared for OCR: enlarged, and with more contrast for gray texts on black
+GRAY_TEXT = ["-level", "5%,45%", "-negate"]
+READINGS = {"plain": (3, []), "gray": (3, GRAY_TEXT), "small": (2, GRAY_TEXT)}
 
 
 def run(*command, **options) -> str:
@@ -89,19 +92,23 @@ class Screen:
         run("import", "-window", self.window, str(path))
 
     def words(self) -> list:
-        """[(text, x, y, line)] in window coordinates. Read twice, as light on dark and as dark on light."""
+        """[(text, x, y, line)] in window coordinates. Read three times: each way finds texts that the others miss."""
         shot = self.folder / "now.png"
         self.grab(shot)
+        with ThreadPoolExecutor() as pool:
+            return [word for words in pool.map(lambda name: self.read(shot, name), READINGS) for word in words]
+
+    def read(self, shot: Path, name: str) -> list:
+        scale, contrast = READINGS[name]
+        big = self.folder / f"now-{name}.png"
+        run("convert", str(shot), "-colorspace", "Gray", "-resize", f"{scale * 100}%", *contrast, str(big))
+        table = run("tesseract", str(big), "-", "--psm", "11", "tsv", env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         found = []
-        for name, extra in (("a", []), ("b", ["-negate"])):
-            big = self.folder / f"now-{name}.png"
-            run("convert", str(shot), "-colorspace", "Gray", *extra, "-resize", f"{SCALE * 100}%", str(big))
-            table = run("tesseract", str(big), "-", "--psm", "11", "tsv", env={**os.environ, "OMP_THREAD_LIMIT": "1"})
-            for row in csv.DictReader(table.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
-                if (row["text"] or "").strip():
-                    x = (int(row["left"]) + int(row["width"]) / 2) / SCALE
-                    y = (int(row["top"]) + int(row["height"]) / 2) / SCALE
-                    found.append((row["text"], x, y, (name, row["block_num"], row["par_num"], row["line_num"])))
+        for row in csv.DictReader(table.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+            if (row["text"] or "").strip():
+                x = (int(row["left"]) + int(row["width"]) / 2) / scale
+                y = (int(row["top"]) + int(row["height"]) / 2) / scale
+                found.append((row["text"], x, y, (name, row["block_num"], row["par_num"], row["line_num"])))
         return found
 
     @staticmethod
@@ -124,7 +131,7 @@ class Screen:
     def contains(words: list, text: str, likeness: float = 0.9) -> bool:
         """Whether the text is on screen, also when it is broken into lines."""
         wanted = letters(text)
-        for reading in ("a", "b"):
+        for reading in READINGS:
             screen = letters("".join(w[0] for w in words if w[3][0] == reading))
             for start in range(max(1, len(screen) - len(wanted) + 1)):
                 matcher = difflib.SequenceMatcher(None, screen[start:start + len(wanted)], wanted, autojunk=False)
