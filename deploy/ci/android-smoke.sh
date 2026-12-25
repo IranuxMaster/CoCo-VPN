@@ -101,7 +101,11 @@ wait_for_text() {
     for _ in $(seq 10); do
         sleep 3
         adb exec-out screencap -p > "$EVIDENCE/$name.png"
-        tesseract "$EVIDENCE/$name.png" - -l fas+eng > "$EVIDENCE/$name.txt" 2> /dev/null
+        # Read twice: with English allowed, a short Persian word can come out as Latin letters.
+        : > "$EVIDENCE/$name.txt"
+        for language in fas fas+eng; do
+            tesseract "$EVIDENCE/$name.png" - -l "$language" >> "$EVIDENCE/$name.txt" 2> /dev/null
+        done
         missing=
         for word in "$@"; do grep -q "$word" "$EVIDENCE/$name.txt" || missing="$missing $word"; done
         [ -n "$missing" ] || break
@@ -119,6 +123,9 @@ adb shell setprop persist.sys.locale fa-IR
 adb shell 'setprop sys.boot_completed 0; stop; start'
 wait_for_boot
 [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" = fa-IR ] || fail "The system language was not changed"
+
+echo "Libraries"
+GO_LIBRARIES=$(python3 -I "$HERE/android_libraries.py" "$APK") || fail "The APK's native libraries are not where they belong"
 
 echo "Install"
 adb install -r "$APK"
@@ -145,6 +152,14 @@ done
 adb exec-out screencap -p > "$EVIDENCE/first-page.png"
 preview "the first page"
 [ -n "$drawn" ] || fail "The app's window stayed blank"
+
+echo "Libraries of the screen process"
+# Libraries written in Go belong to the VPN service processes; two of them here make the app crash now and then.
+adb shell cat "/proc/$PID/maps" > "$EVIDENCE/maps.txt"
+grep -q libQt6Core "$EVIDENCE/maps.txt" || fail "The app's list of libraries could not be read"
+for library in $GO_LIBRARIES; do
+    if grep -qF "/$library" "$EVIDENCE/maps.txt"; then fail "The screen process loaded $library"; fi
+done
 
 echo "Second page"
 # The first page has only a logo and one button, too little for text recognition.

@@ -98,6 +98,26 @@
         <source>Application removed: %1</source>
         <translation>برنامهٔ «⁨%1⁩» حذف شد.</translation>
     </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. You are connected and all apps go through the VPN. To use this option, remove that app.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند، چون یک برنامهٔ ⁦VPN⁩ دیگر روی این رایانه (⁦AmneziaVPN⁩ یا ⁦Mullvad⁩) این بخش ویندوز را در اختیار دارد. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند. برای استفاده از این امکان، آن برنامه را حذف کنید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. When you connect, all apps go through the VPN. To use this option, remove that app.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند، چون یک برنامهٔ ⁦VPN⁩ دیگر روی این رایانه (⁦AmneziaVPN⁩ یا ⁦Mullvad⁩) این بخش ویندوز را در اختیار دارد. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند. برای استفاده از این امکان، آن برنامه را حذف کنید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now. You are connected and all apps go through the VPN.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now. When you connect, all apps go through the VPN.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+    </message>
 </context>
 <context>
     <name>CaptchaDialogType</name>
@@ -187,6 +207,11 @@
         <location filename="../ui/controllers/connectionUiController.cpp" line="90"/>
         <source>Preparing...</source>
         <translation>در حال آماده‌سازی...</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/connectionUiController.cpp" line="0"/>
+        <source>AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two.</source>
+        <translation>⁦AmneziaVPN⁩ هم وصل شده است. دو ⁦VPN⁩ هم‌زمان درست کار نمی‌کنند. ⁦CoCo VPN⁩ وصل مانده تا اینترنت شما بدون محافظ نشود. یکی از این دو را قطع کنید.</translation>
     </message>
 </context>
 <context>
@@ -437,6 +462,11 @@ Already installed containers were found on the server. All installed containers 
 </context>
 <context>
     <name>NotificationHandler</name>
+    <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>Your internet is blocked, because the VPN connection was lost or failed. Click here to connect again or disconnect.</source>
+        <translation>اینترنت شما بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد. برای اتصال دوباره یا قطع اتصال اینجا کلیک کنید.</translation>
+    </message>
     <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
         <location filename="../ui/utils/notificationHandler.cpp" line="64"/>
@@ -6417,8 +6447,28 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
-        <source>The VPN connection failed. KillSwitch is blocking the internet until you connect again or disconnect</source>
-        <translation>اتصال ⁦VPN⁩ برقرار نشد. «قطع اضطراری اینترنت» تا اتصال دوباره یا خروج از اتصال، اینترنت را بسته نگه می‌دارد</translation>
+        <source>The VPN connection was lost or failed. KillSwitch is blocking the internet until you connect again or disconnect. To use another server, disconnect first</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد یا برقرار نشد. «قطع اضطراری اینترنت» اینترنت را بسته نگه می‌دارد تا دوباره وصل شوید یا اتصال را قطع کنید. برای استفاده از سرور دیگر، اول اتصال را قطع کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The server did not answer. It may be blocked on this network. Try another connection method or another server</source>
+        <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server</source>
+        <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. «قطع اضطراری اینترنت» اینترنت را بسته نگه می‌دارد: اتصال را قطع کنید و بعد روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>AmneziaVPN is connected, and only one of the two apps can be connected at a time. Disconnect AmneziaVPN, then connect again</source>
+        <translation>⁦AmneziaVPN⁩ وصل است و از این دو برنامه هر بار فقط یکی می‌تواند وصل باشد. اتصال ⁦AmneziaVPN⁩ را قطع کنید و بعد دوباره وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected</source>
+        <translation>⁦AmneziaVPN⁩ وصل شد. دو ⁦VPN⁩ هم‌زمان کار نمی‌کنند، برای همین ⁦CoCo VPN⁩ قطع شد</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
@@ -7230,13 +7280,18 @@ For more detailed information, you can
     <name>TrafficBlockedNotice</name>
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
-        <source>The VPN connection failed and KillSwitch is blocking the internet. Connect again, or disconnect to use the internet without the VPN.</source>
-        <translation>اتصال ⁦VPN⁩ برقرار نشد و «قطع اضطراری اینترنت» اینترنت را بسته است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ از اتصال خارج شوید.</translation>
+        <source>Your internet is blocked now, because the VPN connection was lost or failed and KillSwitch is on. Connect again, or disconnect to use the internet without the VPN.</source>
+        <translation>اینترنت شما الان بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
         <source>Disconnect and unblock the internet</source>
-        <translation>خروج از اتصال و باز کردن اینترنت</translation>
+        <translation>قطع اتصال و باز کردن اینترنت</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
+        <source>Likely cause: AmneziaVPN is connected at the same time.</source>
+        <translation>علت احتمالی: ⁦AmneziaVPN⁩ هم‌زمان وصل است.</translation>
     </message>
 </context>
 <context>

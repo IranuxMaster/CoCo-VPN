@@ -59,7 +59,10 @@ void NotificationHandler::setConnectionState(Vpn::ConnectionState state)
         break;
 
     case Vpn::ConnectionState::Disconnected:
-        if (m_connected) {
+        // While traffic is blocked, that notification has already said more.
+        if (m_trafficBlocked) {
+            m_connected = false;
+        } else if (m_connected) {
             m_connected = false;
             title = tr("CoCo VPN");
             message = tr("VPN Disconnected");
@@ -75,6 +78,23 @@ void NotificationHandler::setConnectionState(Vpn::ConnectionState state)
     if (!title.isEmpty()) {
         notifyInternal(VpnState, title, message, 2000);
     }
+}
+
+void NotificationHandler::setTrafficBlocked(bool blocked)
+{
+    if (m_trafficBlocked == blocked) {
+        return;
+    }
+    m_trafficBlocked = blocked;
+    if (blocked) {
+        notifyInternal(TrafficBlocked, tr("CoCo VPN"),
+                       tr("Your internet is blocked, because the VPN connection was lost or failed. Click here to connect again or disconnect."), 10000);
+    }
+}
+
+void NotificationHandler::notifyBesideAmneziaVpn(const QString& message)
+{
+    notifyInternal(BesideAmneziaVpn, tr("CoCo VPN"), message, 10000);
 }
 
 void NotificationHandler::onTranslationsUpdated()
