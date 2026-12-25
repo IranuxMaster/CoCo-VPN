@@ -109,8 +109,12 @@ flowchart LR
   `SecureServersRepository`), `Conf/gatewayEndpoint`, and CoCo's `Sharing/accountGroups`,
   `Sharing/templates`, `Sharing/templateDefaults` (JSON, written by `ExportUiController`), and the
   encrypted `Webpack/*` keys (`session` holds only the refresh token and profile, `deviceKey`,
-  `purchases`, `servers`; `Webpack/baseUrl` is plain). `Webpack/*` is not part of backups. A server
-  may carry `cocoHostKeySha256`: `sshClient` then refuses a host key that does not match. Settings
+  `purchases`, `servers`; `Webpack/baseUrl` is plain). `Webpack/*` is not part of backups. SSH host keys: `sshClient` settles the
+  server's identity before it signs in. A server from webpack.ir carries `cocoHostKeySha256`, the only key accepted for
+  it; for every other server the key must be one the user confirmed, kept per host and port in
+  `Servers/sshKnownHosts` (`SshTrustStore`, encrypted, part of backups). An unknown or changed key stops the
+  operation with an error code, and `SshTrustUiController` opens `HostKeyDrawer.qml`; the user then starts the
+  operation again (the add-server page does so itself). OpenSSH's own config and known_hosts are not used. Settings
   migrations: `client/core/utils/migrations.cpp`.
 
 ## 4. Main flows

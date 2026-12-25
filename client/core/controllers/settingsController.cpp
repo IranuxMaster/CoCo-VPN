@@ -1,5 +1,7 @@
 #include "settingsController.h"
 
+#include "core/utils/selfhosted/sshTrustStore.h"
+
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -131,6 +133,9 @@ ErrorCode SettingsController::restoreAppConfigFromData(const QByteArray &data)
     }
 
     m_serversRepository->invalidateCache();
+    if (SshTrustStore *trustStore = SshTrustStore::instance()) {
+        trustStore->reload();
+    }
 
     QJsonObject newConfigData = QJsonDocument::fromJson(data).object();
 

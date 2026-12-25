@@ -26,6 +26,10 @@ on:
       - 'client/cmake/**'
       - 'client/ui/**'
       - 'client/core/**'
+      - 'cmake/**'
+      - 'recipes/**'
+      - 'conanfile.py'
+      - 'CMakeLists.txt'
       - 'deploy/ci/android_libraries.py'
       - '.github/workflows/android-build.yml'
 

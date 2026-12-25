@@ -30,7 +30,8 @@ struct SelfHostedAdminServerConfig {
     QString userName;
     QString password;
     int port = 0;
-    // CoCo: pinned SSH host key fingerprint (servers bought from webpack.ir); empty means no pin.
+    // CoCo: pinned SSH host key fingerprint (servers bought from webpack.ir); empty means the
+    // key the user confirmed is looked up in SshTrustStore.
     QString hostKeySha256;
 
     bool hasCredentials() const;
