@@ -18,6 +18,16 @@ ColumnLayout {
         iconPath: "qrc:/images/controls/alert-circle.svg"
     }
 
+    WarningType {
+        objectName: "trafficBlockedCause"
+
+        Layout.fillWidth: true
+
+        visible: ConnectionController.isBesideAmneziaVpn
+        textString: qsTr("Likely cause: AmneziaVPN is connected at the same time.")
+        iconPath: "qrc:/images/controls/alert-circle.svg"
+    }
+
     BasicButtonType {
         id: disconnectButton
         objectName: "trafficBlockedDisconnectButton"

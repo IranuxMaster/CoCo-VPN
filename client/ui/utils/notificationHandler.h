@@ -19,6 +19,7 @@ public:
         VpnState,
         UnsecuredNetwork,
         TrafficBlocked,
+        BesideAmneziaVpn,
         ConnectionLost
     };
 
@@ -36,6 +37,8 @@ public slots:
     virtual void setConnectionState(Vpn::ConnectionState state);
     // CoCo: tells the user, who may not have the window open, why the internet does not work.
     virtual void setTrafficBlocked(bool blocked);
+    // CoCo: AmneziaVPN has connected while CoCo stays connected.
+    void notifyBesideAmneziaVpn(const QString& message);
     // CoCo: call it before the "Disconnected" that follows an error.
     void onConnectionError(amnezia::ErrorCode error);
     virtual void onTranslationsUpdated();

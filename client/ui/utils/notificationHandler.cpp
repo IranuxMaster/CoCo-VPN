@@ -92,6 +92,11 @@ void NotificationHandler::setTrafficBlocked(bool blocked)
     }
 }
 
+void NotificationHandler::notifyBesideAmneziaVpn(const QString& message)
+{
+    notifyInternal(BesideAmneziaVpn, tr("CoCo VPN"), message, 10000);
+}
+
 void NotificationHandler::onConnectionError(amnezia::ErrorCode error)
 {
     if (error != amnezia::ErrorCode::TunnelLostNoAnswer) {
