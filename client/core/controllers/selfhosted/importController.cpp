@@ -45,6 +45,28 @@ namespace
         return true;
     }
 
+    // CoCo: true when OpenVPN is the only VPN in the profile and this platform does not offer it.
+    bool needsUnsupportedOpenVpn(const QJsonObject &config)
+    {
+        if (ContainerUtils::isSupportedByCurrentPlatform(DockerContainer::OpenVpn)) {
+            return false;
+        }
+
+        bool hasOpenVpn = false;
+        const QJsonArray containers = config.value(configKey::containers).toArray();
+        for (const QJsonValue &value : containers) {
+            const auto container =
+                    ContainerUtils::containerFromString(value.toObject().value(configKey::container).toString());
+            if (container == DockerContainer::OpenVpn) {
+                hasOpenVpn = true;
+            } else if (ContainerUtils::containerService(container) == ServiceType::Vpn
+                       && ContainerUtils::isSupportedByCurrentPlatform(container)) {
+                return false;
+            }
+        }
+        return hasOpenVpn;
+    }
+
     ConfigTypes checkConfigFormat(const QString &config)
     {
         const QString openVpnConfigPatternCli = "client";
@@ -408,6 +430,12 @@ void ImportController::importConfig(const QJsonObject &config)
     credentials.port = config.value(configKey::port).toInt();
     credentials.userName = config.value(configKey::userName).toString();
     credentials.secretData = config.value(configKey::password).toString();
+
+    // An admin profile is still useful without a connection: it manages the server.
+    if (!credentials.isValid() && needsUnsupportedOpenVpn(config)) {
+        emit importErrorOccurred(ErrorCode::ImportOpenVpnNotSupportedError, false);
+        return;
+    }
 
     if (credentials.isValid() || config.contains(configKey::containers)) {
         m_serversRepository->addServer(QString(), config, serverConfigUtils::configTypeFromJson(config));
