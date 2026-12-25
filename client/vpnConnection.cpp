@@ -204,6 +204,17 @@ void VpnConnection::setRepositories(SecureServersRepository* serversRepository, 
 {
     m_serversRepository = serversRepository;
     m_appSettingsRepository = appSettingsRepository;
+
+    if (m_serversRepository) {
+        connect(m_serversRepository, &SecureServersRepository::defaultServerChanged, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverEdited, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverRemoved, this, &VpnConnection::onServerChange);
+    }
+}
+
+void VpnConnection::onServerChange()
+{
+    m_hasServerChange = true;
 }
 
 void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
@@ -328,7 +339,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         m_afterReconnect = [this, serverId, container, vpnConfiguration] { connectToVpn(serverId, container, vpnConfiguration); };
         return;
     }
-    m_retriesReconnect = false;
+    m_hasServerChange = false;
 
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
@@ -597,8 +608,9 @@ void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull() || m_isReconnecting)
         return;
 
-    // The user interface turns "Error" into "Disconnected" after showing the message.
-    const bool isRetry = m_retriesReconnect
+    // A lost connection that left traffic blocked is tried again, until the user disconnects. The user interface turns
+    // "Error" into "Disconnected" after showing the message.
+    const bool isRetry = m_trafficBlocked && !m_hasServerChange
             && (m_connectionState == Vpn::ConnectionState::Error || m_connectionState == Vpn::ConnectionState::Disconnected);
     if (m_connectionState != Vpn::ConnectionState::Connected && !isRetry) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
@@ -610,7 +622,6 @@ void VpnConnection::reconnectToVpn() {
 
     m_isReconnecting = true;
     m_hasFailed = false;
-    m_retriesReconnect = m_vpnProtocol->canRetryReconnect();
     setConnectionState(Vpn::ConnectionState::Reconnecting);
     m_vpnProtocol->stopForReconnect();
     // Not a check of the state: the end of the stop can replace every other state.
@@ -636,7 +647,6 @@ void VpnConnection::disconnectFromVpn()
         m_afterReconnect = [this] { disconnectFromVpn(); };
         return;
     }
-    m_retriesReconnect = false;
 
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
@@ -714,10 +724,8 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
         return;
 
-    if (state == Vpn::Connected) {
-        m_retriesReconnect = false;
+    if (state == Vpn::Connected)
         setTrafficBlocked(false);
-    }
 
     m_connectionState = state;
     emit connectionStateChanged(state);

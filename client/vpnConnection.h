@@ -74,6 +74,8 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    void setTrafficBlocked(bool blocked);
+    void onServerChange();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -100,11 +102,10 @@ private:
    bool m_isReconnecting = false;
    std::function<void()> m_afterReconnect;
    bool m_hasFailed = false; // an error was reported since the reconnect began
-   // The connection was lost in a reconnect, and the user has not disconnected: the next network change tries again.
-   bool m_retriesReconnect = false;
+   // The user changed the servers since the last connect, so a lost connection is not restored by itself.
+   bool m_hasServerChange = false;
 
    bool m_trafficBlocked = false;
-   void setTrafficBlocked(bool blocked);
 
    QString m_lastHostName;
    QString m_lastHostAddress;

@@ -123,6 +123,12 @@ void LocalSocketController::daemonConnected() {
 }
 
 void LocalSocketController::activate(const QJsonObject &rawConfig) {
+  // CoCo: the service was restarted since the last connection.
+  if (m_daemonState == eReady &&
+      m_socket->state() == QLocalSocket::UnconnectedState) {
+    initializeInternal();
+  }
+
   QString protocolName = rawConfig.value("protocol").toString();
 
   int splitTunnelType = rawConfig.value("splitTunnelType").toInt();

@@ -23,7 +23,6 @@ public:
     void stop() override;
     void stopForReconnect() override;
     void keepTrafficBlocked() override;
-    bool canRetryReconnect() const override { return true; }
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();

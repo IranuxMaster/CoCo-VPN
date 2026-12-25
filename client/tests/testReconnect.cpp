@@ -19,6 +19,9 @@ public:
         ++starts;
         setConnectionState(Vpn::ConnectionState::Connecting);
         runOnce(duringStart);
+        if (!answers) {
+            emit trafficBlockedChanged(blocks);
+        }
         setConnectionState(answers ? Vpn::ConnectionState::Connected : Vpn::ConnectionState::Error);
         return ErrorCode::NoError;
     }
@@ -36,10 +39,8 @@ public:
         isStopping = false;
     }
 
-    bool canRetryReconnect() const override { return retries; }
-
     bool answers = true;
-    bool retries = true;
+    bool blocks = true; // the kill switch is on
     bool reportsDisconnecting = false;
     bool isStopping = false;
     int starts = 0;
@@ -61,11 +62,13 @@ class FakeConnection : public VpnConnection
 {
 public:
     FakeConnection() : VpnConnection(nullptr, nullptr) { }
+    using VpnConnection::onServerChange;
 
     void use(const QSharedPointer<FakeProtocol> &protocol)
     {
         m_vpnProtocol = protocol;
         connect(protocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
+        connect(protocol.data(), &VpnProtocol::trafficBlockedChanged, this, &FakeConnection::setTrafficBlocked);
     }
 };
 
@@ -143,10 +146,11 @@ private slots:
         QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
     }
 
-    void noRetryWhereTheProtocolHasNone()
+    // With an open internet the user has seen the message and goes on without the VPN.
+    void noRetryWithoutABlock()
     {
-        m_protocol->retries = false;
         m_protocol->answers = false;
+        m_protocol->blocks = false;
         m_connection->reconnectToVpn();
 
         m_connection->reconnectToVpn();
@@ -154,12 +158,11 @@ private slots:
         QCOMPARE(m_protocol->starts, 2);
     }
 
-    // A connection that failed or ended outside a reconnect is the user's to start again.
-    void noRetryWithoutAReconnect()
+    void noRetryAfterAServerChange()
     {
+        m_protocol->answers = false;
         m_connection->reconnectToVpn();
-        QCOMPARE(m_protocol->starts, 2);
-        m_protocol->setConnectionState(Vpn::ConnectionState::Error);
+        m_connection->onServerChange();
 
         m_connection->reconnectToVpn();
 

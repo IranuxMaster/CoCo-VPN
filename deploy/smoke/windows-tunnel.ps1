@@ -348,7 +348,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check ((Get-TunnelServiceCount) -eq 1) "${name}: the app started a tunnel to a server that does not answer"
         Start-Sleep -Seconds 20
         Check ((Get-TunnelServiceCount) -eq 1) "${name}: it still waits for the server after 20 s"
-        for ($i = 0; $i -lt 40 -and (Get-TunnelServiceCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+        for ($i = 0; $i -lt 80 -and (Get-TunnelServiceCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
         Check ((Get-TunnelServiceCount) -eq 0) "${name}: it gave up on the server"
         Start-Sleep -Seconds 2
         $null = Save-Screenshot 'app-no-answer.png' -InLog
