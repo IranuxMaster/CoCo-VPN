@@ -217,19 +217,35 @@ void WindowsDaemon::monitorBackendFailure() {
   // CoCo: activate() returns before the first handshake. Until then the end of
   // the tunnel is a failed activation as well. With the kill switch on it is
   // treated the same way after that, too.
-  const bool wasConnected =
-      std::any_of(m_connections.cbegin(), m_connections.cend(),
-                  [](const ConnectionState& c) { return c.m_date.isValid(); });
+  const bool wasConnected = hasHandshake();
   if (!m_activating && !m_connections.isEmpty() &&
       (!wasConnected || isKillSwitchActive())) {
     m_blockOnFailure = m_blockOnFailure || wasConnected;
-    {
-      QScopedValueRollback<bool> activating(m_activating, true);
-      handleActivationFailure();
-    }
-    emit activationLost();
+    loseActivation();
     return;
   }
 
   deactivate();
+}
+
+void WindowsDaemon::failActivation() {
+  if (m_activating || m_connections.isEmpty() || hasHandshake()) {
+    return;
+  }
+  logger.warning() << "The server did not answer in time";
+  loseActivation(true);
+}
+
+void WindowsDaemon::loseActivation(bool noAnswer) {
+  {
+    QScopedValueRollback<bool> activating(m_activating, true);
+    handleActivationFailure();
+  }
+  emit activationLost(noAnswer);
+}
+
+bool WindowsDaemon::hasHandshake() const {
+  return std::any_of(
+      m_connections.cbegin(), m_connections.cend(),
+      [](const ConnectionState& c) { return c.m_date.isValid(); });
 }

@@ -30,6 +30,8 @@ public:
 private:
 
     QScopedPointer<ControllerImpl> m_impl;
+    // Runs from start() to the first answer of the server.
+    QTimer m_answerTimer;
     bool m_wasConnected = false;
     bool m_keepTrafficBlocked = false;
 };

@@ -26,6 +26,7 @@ class WindowsDaemon final : public Daemon {
   bool activate(const InterfaceConfig& config) override;
   bool deactivate(bool emitSignals = true) override;
   bool deactivateForReconnect() override;
+  void failActivation() override;
   bool isTrafficBlocked() const override;
   void clientsGone() override;
 
@@ -40,6 +41,8 @@ class WindowsDaemon final : public Daemon {
  private:
   void monitorBackendFailure();
   void handleActivationFailure();
+  void loseActivation(bool noAnswer = false);
+  bool hasHandshake() const;
   bool isKillSwitchActive() const;
 
  private:

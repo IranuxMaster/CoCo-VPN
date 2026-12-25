@@ -282,6 +282,22 @@ void LocalSocketController::deactivate(bool reconnecting) {
   emit disconnected();
 }
 
+void LocalSocketController::failActivation() {
+  if (m_daemonState != eReady ||
+      m_socket->state() != QLocalSocket::ConnectedState) {
+    // The service may still have an activation waiting to be read.
+    if (m_socket->state() == QLocalSocket::ConnectedState) {
+      write(QJsonObject{{"type", "deactivate"}});
+    }
+    emit activationFailed(false);
+    return;
+  }
+
+  QJsonObject json;
+  json.insert("type", "failActivation");
+  write(json);
+}
+
 void LocalSocketController::checkStatus() {
   logger.debug() << "Check status";
 
@@ -450,7 +466,8 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
 
   if (type == "activationFailed") {
     logger.error() << "The service could not activate the tunnel";
-    emit activationFailed(obj.value("trafficBlocked").toBool());
+    emit activationFailed(obj.value("trafficBlocked").toBool(),
+                          obj.value("noAnswer").toBool());
     return;
   }
 

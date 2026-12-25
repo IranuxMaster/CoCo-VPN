@@ -129,6 +129,11 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     return;
   }
 
+  if (type == "failActivation") {
+    Daemon::instance()->failActivation();
+    return;
+  }
+
   if (type == "status") {
     QJsonObject obj = Daemon::instance()->getStatus();
     obj.insert("type", "status");
@@ -167,8 +172,9 @@ void DaemonLocalServerConnection::disconnected() {
 
 // CoCo: not "disconnected", which the app also gets from its own stop and
 // therefore ignores while it reconnects.
-void DaemonLocalServerConnection::activationFailed() {
+void DaemonLocalServerConnection::activationFailed(bool noAnswer) {
 #ifndef Q_OS_WIN
+  Q_UNUSED(noAnswer)
   // The other platforms do not clean up after a failed activation yet.
   disconnected();
   return;
@@ -176,6 +182,7 @@ void DaemonLocalServerConnection::activationFailed() {
   QJsonObject obj;
   obj.insert("type", "activationFailed");
   obj.insert("trafficBlocked", Daemon::instance()->isTrafficBlocked());
+  obj.insert("noAnswer", noAnswer);
   write(obj);
 }
 

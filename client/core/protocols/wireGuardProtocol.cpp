@@ -9,12 +9,19 @@
 
 #include "mozilla/localsocketcontroller.h"
 
+namespace
+{
+    // A working server answers within a few seconds, and the tunnel asks again every five.
+    constexpr int answerTimeoutMsec = 30000;
+}
+
 WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *parent)
     : VpnProtocol(configuration, parent)
 {
     m_impl.reset(new LocalSocketController());
     connect(m_impl.get(), &ControllerImpl::connected, this,
             [this](const QString &pubkey, const QDateTime &connectionTimestamp) {
+                m_answerTimer.stop();
                 m_wasConnected = true;
                 setConnectionState(Vpn::ConnectionState::Connected);
             });
@@ -39,11 +46,26 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
             });
 
     connect(m_impl.get(), &ControllerImpl::disconnected, this,
-            [this]() { setConnectionState(Vpn::ConnectionState::Disconnected); });
-    connect(m_impl.get(), &ControllerImpl::activationFailed, this, [this](bool blocked) {
+            [this]() {
+                // During a reconnect this is the end of the old tunnel, and the timer belongs to the new one.
+                if (!isDisconnected()) {
+                    m_answerTimer.stop();
+                }
+                setConnectionState(Vpn::ConnectionState::Disconnected);
+            });
+    connect(m_impl.get(), &ControllerImpl::activationFailed, this, [this](bool blocked, bool noAnswer) {
+        m_answerTimer.stop();
         emit trafficBlockedChanged(blocked);
-        setLastError(blocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : ErrorCode::TunnelActivationFailed);
+        if (noAnswer) {
+            setLastError(blocked ? ErrorCode::TunnelNoAnswerTrafficBlocked : ErrorCode::TunnelNoAnswer);
+        } else {
+            setLastError(blocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : ErrorCode::TunnelActivationFailed);
+        }
     });
+
+    m_answerTimer.setSingleShot(true);
+    m_answerTimer.setInterval(answerTimeoutMsec);
+    connect(&m_answerTimer, &QTimer::timeout, this, [this]() { m_impl->failActivation(); });
     m_impl->initialize(nullptr, nullptr);
 }
 
@@ -55,6 +77,7 @@ WireguardProtocol::~WireguardProtocol()
 
 void WireguardProtocol::stop()
 {
+    m_answerTimer.stop();
     if (m_keepTrafficBlocked) {
         return;
     }
@@ -64,6 +87,7 @@ void WireguardProtocol::stop()
 
 void WireguardProtocol::stopForReconnect()
 {
+    m_answerTimer.stop();
     m_impl->deactivate(true);
 }
 
@@ -81,6 +105,10 @@ ErrorCode WireguardProtocol::startMzImpl()
     m_rawConfig[configKey::hostName] = NetworkUtilities::getIPAddress(m_rawConfig[configKey::hostName].toString());
 
     m_rawConfig["blockOnFailure"] = m_wasConnected;
+#ifdef Q_OS_WIN
+    // Only the Windows service knows how to end an unanswered activation.
+    m_answerTimer.start();
+#endif
     m_impl->activate(m_rawConfig);
     return ErrorCode::NoError;
 }

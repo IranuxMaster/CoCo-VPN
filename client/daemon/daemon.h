@@ -36,6 +36,9 @@ class Daemon : public QObject {
   virtual bool deactivate(bool emitSignals = true);
   // CoCo: the client activates again right after this.
   virtual bool deactivateForReconnect() { return deactivate(); }
+  // CoCo: ends an activation whose first handshake did not come in time, and
+  // reports it with activationLost(). Does nothing once there is a handshake.
+  virtual void failActivation() {}
   virtual QJsonObject getStatus();
 
   // CoCo: whether traffic is being kept blocked after a failed activation, and
@@ -60,7 +63,8 @@ class Daemon : public QObject {
    */
   void activationFailure();
   // CoCo: the tunnel ended after activate() but before its first handshake.
-  void activationLost();
+  // "noAnswer": the server did not answer in time.
+  void activationLost(bool noAnswer);
   void disconnected();
   void backendFailure(DaemonError reason = DaemonError::ERROR_FATAL);
 
