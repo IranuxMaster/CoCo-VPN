@@ -14,8 +14,8 @@ QString getEnvValue(const QString &key);
 
 bool isEnvValueConfigured(const QString &value);
 
-// Logs the env var state and value. Secret values coming from GitHub Actions
-// secrets are masked as *** in CI logs automatically.
+// Logs whether the env var is set and its length, never its value: test logs are public,
+// and values made during a run are not masked the way GitHub Actions secrets are.
 void logEnvValueState(const QString &key);
 
 std::optional<QString> serverDescription(SecureServersRepository *repo, const QString &serverId);
