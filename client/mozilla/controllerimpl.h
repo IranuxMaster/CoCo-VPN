@@ -45,6 +45,9 @@ class ControllerImpl : public QObject {
   // CoCo: "reconnecting" is set when activate() follows at once.
   virtual void deactivate(bool reconnecting = false) = 0;
 
+  // CoCo: the server has not answered in time. The answer is activationFailed().
+  virtual void failActivation() { deactivate(); }
+
   // This method is used to retrieve the VPN tunnel status (mainly the number
   // of bytes sent and received). It's called always when the VPN tunnel is
   // active.
@@ -77,9 +80,13 @@ class ControllerImpl : public QObject {
                  const QDateTime& connectionTimestamp = QDateTime());
   void disconnected();
 
+  // CoCo: the tunnel is up. connected() follows when the server has answered.
+  void activated();
+
   // CoCo: the service could not bring the tunnel up. "trafficBlocked" is set when
   // it keeps traffic blocked until the user disconnects or a connection succeeds.
-  void activationFailed(bool trafficBlocked);
+  // "noAnswer" is set when the server did not answer in time.
+  void activationFailed(bool trafficBlocked, bool noAnswer = false);
 
   // This method should be emitted after a checkStatus() call.
   // "serverIpv4Gateway" is the current VPN tunnel gateway.

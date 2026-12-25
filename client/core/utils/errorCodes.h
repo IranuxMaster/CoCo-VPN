@@ -75,6 +75,10 @@ namespace amnezia
         AddressPoolError = 703,
         TunnelActivationFailed = 704,
         TunnelActivationFailedTrafficBlocked = 705,
+        TunnelNoAnswer = 706,
+        TunnelNoAnswerTrafficBlocked = 707,
+        AmneziaVpnConnected = 708, // CoCo: only one of the two apps can be connected at a time
+        DisconnectedForAmneziaVpn = 709, // CoCo: AmneziaVPN connected while CoCo was connected
 
         // 3rd party utils errors
         OpenSslFailed = 800,

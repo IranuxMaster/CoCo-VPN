@@ -6,8 +6,8 @@ wins: fix this document in the same change.
 ## 1. What the product is
 
 CoCo VPN is a cross-platform VPN client (Windows, macOS, Linux, Android, iOS) that is a fork of the
-open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client), version 5.0.3.1
-(`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
+open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client), version 5.0.3.1.
+Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
    (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
@@ -54,7 +54,7 @@ the CoCo brand, and a Windows-only CI build. The primary test platform is Window
 | `common/` | Code shared by client and service (logger, crypto utils). |
 | `recipes/`, `conanfile.py`, `cmake/` | Conan 2 recipes for native dependencies (OpenVPN, OpenSSL, libssh, awg-*, xray bindings, tun2socks, wintun, ...), CMake platform settings, packaging (CPack, signing). |
 | `deploy/` | `build.sh` / `build.bat` (the only supported build entry points), installer scripts (Qt IFW, WiX), OS service files. |
-| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on pull requests and pushes to `main`), `linux-tests.yml` (Qt tests against a test server on the runner, scripts in `deploy/ci/`), `deploy.yml` / `tag-*.yml` (inherited from upstream, multi-platform, started by hand only; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
+| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on pull requests and pushes to `main`), `linux-tests.yml` (Qt tests against a test server on the runner, scripts in `deploy/ci/`), `release.yml` (runs those on a tag and makes a draft release, `docs/ai/RELEASE.md`), `deploy.yml` (inherited from upstream, multi-platform, started by hand only; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
 | `docs/` | This documentation set (`docs/ai/`, `docs/integration/`, `ROADMAP.md`) and upstream PlantUML workflows. |
 
 ## 3. Runtime model
