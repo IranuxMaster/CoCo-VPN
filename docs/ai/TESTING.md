@@ -38,6 +38,7 @@ ctest --test-dir deploy/build -R XraySerializationTest       # one
 | `ReconnectTest` | `VpnConnection` with a fake protocol: a reconnect starts again after every kind of stop, and a connect or disconnect asked for during a reconnect or a disconnect waits for its turn, the last one winning. An overlap with a real connect is not covered |
 | `LogMaskTest` (`client/tests/testLogMask.cpp`) | The function that text from other programs goes through before it is logged (`common/logger/logMask.h`). |
 | `OldLogTest` (`client/tests/testOldLog.cpp`) | The log file of an earlier version is removed once, on the first start (`Logger::removeOldLog`). |
+| `PressGuardTest` (`client/tests/testPressGuard.cpp`) | The connect button ignores a second press within half a second, by the time of the click or key and not by the app's speed (`ui/utils/pressGuard`). |
 | `SshHostKeyTrustTest` (`client/tests/ssh/`) | Server identity: the rule that decides whether sign-in may start, host input and lookup keys, the store of confirmed keys (restart, backup, threads), and real connections to a local `sshd` with new, confirmed and changed keys (skipped when `sshd` or `ssh-keygen` is missing). `HostKeyDrawer.qml` and `SshTrustUiController`: `deploy/ci/ui_add_server.py`. |
 | Android (`run_android_tests.sh`) | OpenSSL and backup restore on a device or emulator; not registered with CTest |
 
