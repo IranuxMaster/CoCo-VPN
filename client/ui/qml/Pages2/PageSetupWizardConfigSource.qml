@@ -289,7 +289,7 @@ PageType {
                                      ? "qrc:/images/controls/server.svg"
                                      : "qrc:/images/cocoVpnIcon.png"
         property bool featuredAmneziaConnection: true
-        // CoCo (KI-01): this card lists Amnezia's own paid and free services from the Amnezia gateway,
+        // CoCo (roadmap S4): this card lists Amnezia's own paid and free services from the Amnezia gateway,
         // which would sell Amnezia subscriptions under the CoCo name. Hidden; webpackVpn below replaces it.
         property bool isVisible: false
         property var handler: function() {
@@ -397,7 +397,7 @@ PageType {
         property string title: qsTr("Restore purchases")
         property string description: qsTr("")
         property string imageSource: "qrc:/images/controls/refresh-cw.svg"
-        // CoCo (KI-01): restores Amnezia store purchases; CoCo sells nothing through the stores.
+        // CoCo (roadmap S4): restores Amnezia store purchases; CoCo sells nothing through the stores.
         property bool isVisible: false
         property var handler: function() {
             PageController.showBusyIndicator(true)

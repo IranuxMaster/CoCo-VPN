@@ -1,0 +1,177 @@
+name: Draft release
+
+# Builds the Windows installer and the Android APK from a tag, checks them and puts them into a DRAFT release, which only
+# people with write access to the repository can see. It never publishes: the owner does that by hand.
+# Started by hand on the tag (docs/ai/RELEASE.md); pushing a tag starts nothing. Everything but a manual start with
+# "dry_run" switched off is a rehearsal: the same steps with a throwaway key, and no release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Rehearsal: build and check, but create no draft release'
+        type: boolean
+        default: true
+      platforms:
+        description: 'What to release'
+        type: choice
+        options: [both, windows]
+        default: both
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'deploy/release/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # A newer push replaces a rehearsal; a real run is never cancelled
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  Preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      real: ${{ steps.preflight.outputs.real }}
+      platforms: ${{ steps.preflight.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Test the release script
+        run: python3 deploy/release/test_release.py
+
+      - name: May this commit be released?
+        id: preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PLATFORMS: ${{ inputs.platforms || 'both' }}
+          # Only whether they are set, never the values
+          HAS_ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_ANDROID_RELEASE_KEYSTORE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_ALIAS != '' }}
+          HAS_ANDROID_RELEASE_KEYSTORE_KEY_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_PASS != '' }}
+        run: python3 deploy/release/release.py preflight
+
+  # The same jobs as on every pull request. They get no secrets, so the APK comes out signed with a throwaway key.
+  Linux:
+    needs: Preflight
+    uses: ./.github/workflows/linux-tests.yml
+    with:
+      release: true
+
+  Windows:
+    needs: Preflight
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      release: true
+
+  Android:
+    needs: Preflight
+    if: needs.Preflight.outputs.platforms == 'both'
+    uses: ./.github/workflows/android-build.yml
+    with:
+      release: true
+
+  Rehearsal:
+    needs: [Preflight, Linux, Windows, Android]
+    if: >-
+      !cancelled() && needs.Preflight.outputs.real == 'false'
+      && needs.Linux.result == 'success' && needs.Windows.result == 'success'
+      && (needs.Android.result == 'success' || needs.Preflight.outputs.platforms == 'windows')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the built files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: CoCoVPN_*
+          path: ${{ runner.temp }}/built
+          merge-multiple: true
+
+      - name: Check, sign with a throwaway key, write notes and checksums
+        env:
+          REAL: 'false'
+          PLATFORMS: ${{ needs.Preflight.outputs.platforms }}
+          KEYSTORE: ${{ runner.temp }}/rehearsal.keystore
+          KEYSTORE_ALIAS: rehearsal
+        run: |
+          KEYSTORE_PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$KEYSTORE_PASS"
+          export KEYSTORE_PASS
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass:env KEYSTORE_PASS -keypass:env KEYSTORE_PASS \
+            -alias "$KEYSTORE_ALIAS" -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CoCo VPN rehearsal"
+          python3 deploy/release/release.py assemble "$RUNNER_TEMP/built" "$RUNNER_TEMP/release"
+          ls -l "$RUNNER_TEMP/release"
+          cat "$RUNNER_TEMP/release-notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+  Draft:
+    needs: [Preflight, Linux, Windows, Android]
+    if: >-
+      !cancelled() && needs.Preflight.outputs.real == 'true'
+      && needs.Linux.result == 'success' && needs.Windows.result == 'success'
+      && (needs.Android.result == 'success' || needs.Preflight.outputs.platforms == 'windows')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The only job that gets the signing key or may write. Only GitHub's own actions here.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get the built files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: CoCoVPN_*
+          path: ${{ runner.temp }}/built
+          merge-multiple: true
+
+      - name: Check, sign, write notes and checksums
+        env:
+          REAL: 'true'
+          PLATFORMS: ${{ needs.Preflight.outputs.platforms }}
+          KEYSTORE: ${{ runner.temp }}/release.keystore
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_ALIAS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_PASS }}
+        run: |
+          trap 'rm -f "$KEYSTORE"' EXIT
+          (umask 077 && base64 --decode <<< "$KEYSTORE_BASE64" > "$KEYSTORE")
+          unset KEYSTORE_BASE64
+          python3 deploy/release/release.py assemble "$RUNNER_TEMP/built" "$RUNNER_TEMP/release"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 deploy/release/release.py draft "$RUNNER_TEMP/release"
+
+  # Anyone signed in to GitHub can fetch a run's files, so they do not stay until they expire
+  Remove-built-files:
+    needs: [Preflight, Linux, Windows, Android, Rehearsal, Draft]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the installer and the APK from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("CoCoVPN_")) | "\(.id) \(.name)"' |
+          while read -r id name; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "Deleted $name"
+          done

@@ -6,6 +6,7 @@
 #include "core/utils/protocolEnum.h"
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/constants/configKeys.h"
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/payloadSender.h"
 #include "core/utils/utilities.h"
 #include "core/utils/serverConfigUtils.h"
@@ -30,6 +31,8 @@ ConnectionController::ConnectionController(SecureServersRepository* serversRepos
 {
     connect(m_vpnConnection, &VpnConnection::connectionStateChanged, this, &ConnectionController::connectionStateChanged);
     connect(m_vpnConnection, &VpnConnection::trafficBlockedChanged, this, &ConnectionController::trafficBlockedChanged);
+    connect(m_vpnConnection, &VpnConnection::besideAmneziaVpnChanged, this, &ConnectionController::besideAmneziaVpnChanged);
+    connect(m_vpnConnection, &VpnConnection::keptBesideAmneziaVpn, this, &ConnectionController::keptBesideAmneziaVpn);
     connect(this, &ConnectionController::openConnectionRequested, m_vpnConnection, &VpnConnection::connectToVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::closeConnectionRequested, m_vpnConnection, &VpnConnection::disconnectFromVpn, Qt::QueuedConnection);
     connect(this, &ConnectionController::killSwitchModeChangedRequested, m_vpnConnection, &VpnConnection::onKillSwitchModeChanged, Qt::QueuedConnection);
@@ -99,6 +102,10 @@ ErrorCode ConnectionController::isConnectionSupported(const QString &serverId) c
 {
     if (serverId.isEmpty()) {
         return ErrorCode::InternalError;
+    }
+
+    if (amneziaApiPolicy::isBlockedSubscription(m_serversRepository->serverKind(serverId))) { // CoCo
+        return ErrorCode::AmneziaApiDisabledError;
     }
 
     if (!isServiceReady()) {
@@ -209,6 +216,11 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
 
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
+    // CoCo: the tray menu comes here without isConnectionSupported.
+    if (amneziaApiPolicy::isBlockedSubscription(m_serversRepository->serverKind(serverId))) {
+        return ErrorCode::AmneziaApiDisabledError;
+    }
+
     QJsonObject vpnConfiguration;
     DockerContainer container;
 

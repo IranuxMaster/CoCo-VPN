@@ -92,6 +92,22 @@ void NotificationHandler::setTrafficBlocked(bool blocked)
     }
 }
 
+void NotificationHandler::notifyBesideAmneziaVpn(const QString& message)
+{
+    notifyInternal(BesideAmneziaVpn, tr("CoCo VPN"), message, 10000);
+}
+
+void NotificationHandler::onConnectionError(amnezia::ErrorCode error)
+{
+    if (error != amnezia::ErrorCode::TunnelLostNoAnswer) {
+        return;
+    }
+    // This says more than "VPN Disconnected", which would replace it.
+    m_connected = false;
+    notifyInternal(ConnectionLost, tr("CoCo VPN"),
+                   tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server."), 10000);
+}
+
 void NotificationHandler::onTranslationsUpdated()
 {
 }

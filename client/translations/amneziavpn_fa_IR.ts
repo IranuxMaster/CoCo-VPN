@@ -98,6 +98,26 @@
         <source>Application removed: %1</source>
         <translation>برنامهٔ «⁨%1⁩» حذف شد.</translation>
     </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. You are connected and all apps go through the VPN. To use this option, remove that app.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند، چون یک برنامهٔ ⁦VPN⁩ دیگر روی این رایانه (⁦AmneziaVPN⁩ یا ⁦Mullvad⁩) این بخش ویندوز را در اختیار دارد. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند. برای استفاده از این امکان، آن برنامه را حذف کنید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. When you connect, all apps go through the VPN. To use this option, remove that app.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند، چون یک برنامهٔ ⁦VPN⁩ دیگر روی این رایانه (⁦AmneziaVPN⁩ یا ⁦Mullvad⁩) این بخش ویندوز را در اختیار دارد. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند. برای استفاده از این امکان، آن برنامه را حذف کنید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now. You are connected and all apps go through the VPN.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
+        <source>Choosing apps does not work right now. When you connect, all apps go through the VPN.</source>
+        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+    </message>
 </context>
 <context>
     <name>CaptchaDialogType</name>
@@ -187,6 +207,11 @@
         <location filename="../ui/controllers/connectionUiController.cpp" line="90"/>
         <source>Preparing...</source>
         <translation>در حال آماده‌سازی...</translation>
+    </message>
+    <message>
+        <location filename="../ui/controllers/connectionUiController.cpp" line="0"/>
+        <source>AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two.</source>
+        <translation>⁦AmneziaVPN⁩ هم وصل شده است. دو ⁦VPN⁩ هم‌زمان درست کار نمی‌کنند. ⁦CoCo VPN⁩ وصل مانده تا اینترنت شما بدون محافظ نشود. یکی از این دو را قطع کنید.</translation>
     </message>
 </context>
 <context>
@@ -441,6 +466,11 @@ Already installed containers were found on the server. All installed containers 
         <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
         <source>Your internet is blocked, because the VPN connection was lost or failed. Click here to connect again or disconnect.</source>
         <translation>اینترنت شما بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد. برای اتصال دوباره یا قطع اتصال اینجا کلیک کنید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server.</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.</translation>
     </message>
     <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
@@ -6107,11 +6137,6 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/containers/containerUtils.cpp" line="0"/>
-        <source>DNS tunnel client is missing from this installation</source>
-        <translation>کلاینت تونل DNS در این نصب وجود ندارد</translation>
-    </message>
-    <message>
-        <location filename="../core/utils/containers/containerUtils.cpp" line="0"/>
         <source>DNS tunnel could not start. Check the DNS records of the tunnel domain, or try another DNS resolver</source>
         <translation>تونل DNS راه‌اندازی نشد. رکوردهای DNS دامنه‌ی تونل را بررسی کنید یا یک DNS resolver دیگر را امتحان کنید</translation>
     </message>
@@ -6142,8 +6167,13 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="19"/>
-        <source>Server port already used. Check for another software</source>
-        <translation>پورت سرور از قبل استفاده شده است. برنامه دیگری را بررسی کنید</translation>
+        <source>This port is already in use on your server. Choose another port for this connection method and install it again.</source>
+        <translation>این پورت روی سرور شما در حال استفاده است. برای این روش اتصال پورت دیگری انتخاب کنید و دوباره نصب کنید.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="20"/>
+        <source>Another program on your server is using a port that this connection method needs, and that port cannot be changed. Stop that program or install another connection method.</source>
+        <translation>برنامهٔ دیگری روی سرور شما از پورتی استفاده می‌کند که این روش اتصال لازم دارد و آن پورت قابل تغییر نیست. آن برنامه را متوقف کنید یا روش اتصال دیگری نصب کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="20"/>
@@ -6152,8 +6182,8 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="21"/>
-        <source>Server error: Docker failed</source>
-        <translation>خطای سرور: ⁦Docker⁩ با خطا مواجه شد</translation>
+        <source>Docker could not set up this method on your server. Try again. If it happens again, restart the server and try once more.</source>
+        <translation>⁦Docker⁩ نتوانست این روش را روی سرور شما اجرا کند. دوباره امتحان کنید. اگر باز هم همین پیام را دیدید، سرور را دوباره راه‌اندازی کنید و یک بار دیگر امتحان کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="22"/>
@@ -6341,11 +6371,6 @@ Features:
         <translation>کد خطا: ⁨%1⁩. </translation>
     </message>
     <message>
-        <location filename="../core/utils/errorStrings.cpp" line="57"/>
-        <source>OpenVPN config missing</source>
-        <translation>پیکربندی ⁦OpenVPN⁩ پیدا نشد.</translation>
-    </message>
-    <message>
         <location filename="../core/utils/errorStrings.cpp" line="14"/>
         <source>Background service is not running</source>
         <translation>سرویس پس‌زمینه در حال اجرا نیست</translation>
@@ -6386,19 +6411,9 @@ Features:
         <translation>خطای ⁦SCP:⁩ خطای عمومی</translation>
     </message>
     <message>
-        <location filename="../core/utils/errorStrings.cpp" line="58"/>
-        <source>OpenVPN management server error</source>
-        <translation>ارتباط با بخش مدیریت ⁦OpenVPN⁩ با خطا روبه‌رو شد.</translation>
-    </message>
-    <message>
         <location filename="../core/utils/errorStrings.cpp" line="61"/>
         <source>OpenVPN executable missing</source>
         <translation>فایل اجرایی ⁦OpenVPN⁩ پیدا نشد.</translation>
-    </message>
-    <message>
-        <location filename="../core/utils/errorStrings.cpp" line="62"/>
-        <source>CoCo VPN helper service error</source>
-        <translation>سرویس کمکی ⁦CoCo VPN⁩ با خطا روبه‌رو شد.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="63"/>
@@ -6422,6 +6437,41 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The app cannot reach its background service. Restart the computer and connect again. If this happens again, reinstall CoCo VPN</source>
+        <translation>برنامه به سرویس پس‌زمینهٔ خود دسترسی ندارد. کامپیوتر را دوباره روشن کنید و دوباره وصل شوید. اگر باز هم تکرار شد، ⁦CoCo VPN⁩ را دوباره نصب کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>A file of the DNS tunnel is missing. Reinstall CoCo VPN, and check that your antivirus did not remove it</source>
+        <translation>یک فایل تونل ⁦DNS⁩ پیدا نشد. ⁦CoCo VPN⁩ را دوباره نصب کنید و ببینید آنتی‌ویروس آن را حذف نکرده باشد</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one</source>
+        <translation>تنظیمات ذخیره‌شدهٔ این سرور ناقص یا خراب است. پیکربندی آن را دوباره وارد کنید یا پیکربندی تازه‌ای بخواهید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer</source>
+        <translation>تنظیمات شبکهٔ ⁦VPN⁩ اعمال نشد. برنامه‌های ⁦VPN⁩ دیگر را ببندید و دوباره وصل شوید. اگر باز هم تکرار شد، کامپیوتر را دوباره روشن کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>XRay could not be started. Connect again. If this happens again, import the config of this server again or use another connection method</source>
+        <translation>⁦XRay⁩ راه‌اندازی نشد. دوباره وصل شوید. اگر باز هم تکرار شد، پیکربندی این سرور را دوباره وارد کنید یا روش اتصال دیگری را انتخاب کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The network adapter of the VPN stopped working. Close other VPN apps and connect again. If this happens again, restart the computer</source>
+        <translation>آداپتور شبکهٔ ⁦VPN⁩ از کار افتاد. برنامه‌های ⁦VPN⁩ دیگر را ببندید و دوباره وصل شوید. اگر باز هم تکرار شد، کامپیوتر را دوباره روشن کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The address of the server was not found. Check your internet connection, or try another network</source>
+        <translation>آدرس سرور پیدا نشد. اتصال اینترنت خود را بررسی کنید یا شبکهٔ دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The VPN tunnel could not be started. Check the server settings and try again</source>
         <translation>تونل ⁦VPN⁩ راه‌اندازی نشد. تنظیمات سرور را بررسی کنید و دوباره امتحان کنید</translation>
     </message>
@@ -6437,13 +6487,38 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server</source>
         <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. «قطع اضطراری اینترنت» اینترنت را بسته نگه می‌دارد: اتصال را قطع کنید و بعد روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>AmneziaVPN is connected, and only one of the two apps can be connected at a time. Disconnect AmneziaVPN, then connect again</source>
+        <translation>⁦AmneziaVPN⁩ وصل است و از این دو برنامه هر بار فقط یکی می‌تواند وصل باشد. اتصال ⁦AmneziaVPN⁩ را قطع کنید و بعد دوباره وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected</source>
+        <translation>⁦AmneziaVPN⁩ وصل شد. دو ⁦VPN⁩ هم‌زمان کار نمی‌کنند، برای همین ⁦CoCo VPN⁩ قطع شد</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
         <source>This version of CoCo VPN does not support OpenVPN on this device. Ask for a profile with another protocol, such as AmneziaWG or XRay.</source>
         <translation>این نسخهٔ CoCo VPN روی این دستگاه از OpenVPN پشتیبانی نمی‌کند. پروفایلی با پروتکل دیگر، مثل AmneziaWG یا XRay، بخواهید.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN does not work with Amnezia subscriptions. Use a server of your own or a key made with CoCo VPN.</source>
+        <translation>⁦CoCo VPN⁩ با اشتراک‌های ⁦Amnezia⁩ کار نمی‌کند. از سرور خودتان یا کلیدی که با ⁦CoCo VPN⁩ ساخته شده استفاده کنید.</translation>
+    </message>
+    <message>
+        <location filename="../core/models/serverDescription.cpp" line="0"/>
+        <source>Amnezia subscription, not supported in CoCo VPN</source>
+        <translation>اشتراک ⁦Amnezia⁩، در ⁦CoCo VPN⁩ پشتیبانی نمی‌شود</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="71"/>
@@ -7258,6 +7333,11 @@ For more detailed information, you can
         <source>Disconnect and unblock the internet</source>
         <translation>قطع اتصال و باز کردن اینترنت</translation>
     </message>
+    <message>
+        <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
+        <source>Likely cause: AmneziaVPN is connected at the same time.</source>
+        <translation>علت احتمالی: ⁦AmneziaVPN⁩ هم‌زمان وصل است.</translation>
+    </message>
 </context>
 <context>
     <name>UpdateSupportDrawer</name>
@@ -7407,16 +7487,16 @@ For more detailed information, you can
         <translation>ذخیره</translation>
     </message>
     <message>
-        <location filename="../ui/qml/main2.qml" line="400"/>
-        <source>This subscription format is no longer supported</source>
-        <translation>این قالب اشتراک دیگر پشتیبانی نمی‌شود</translation>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>This server is from an Amnezia subscription</source>
+        <translation>این سرور از اشتراک ⁦Amnezia⁩ است</translation>
     </message>
     <message>
-        <location filename="../ui/qml/main2.qml" line="401"/>
-        <source>This legacy CoCo VPN subscription type can no longer be used to connect in this application version.
-Remove the server from the app to continue.</source>
-        <translation>این نوع اشتراک قدیمی ⁦CoCo VPN⁩ دیگر برای اتصال در این نسخه برنامه قابل استفاده نیست.
-برای ادامه، سرور را از برنامه حذف کنید.</translation>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>CoCo VPN does not work with Amnezia subscriptions, so it cannot connect to this server.
+Remove it from the app?</source>
+        <translation>⁦CoCo VPN⁩ با اشتراک‌های ⁦Amnezia⁩ کار نمی‌کند و نمی‌تواند به این سرور وصل شود.
+از برنامه حذف شود؟</translation>
     </message>
     <message>
         <location filename="../ui/qml/main2.qml" line="402"/>
