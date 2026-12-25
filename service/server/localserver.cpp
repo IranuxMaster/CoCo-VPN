@@ -68,13 +68,17 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
 
 #ifdef Q_OS_WIN
     // Signal handling for a proper shutdown.
-    QObject::connect(qApp, &QCoreApplication::aboutToQuit,
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, this,
                      []() { WindowsDaemon::instance()->deactivate(); });
 #endif
 }
 
 LocalServer::~LocalServer()
 {
+#ifdef Q_OS_WIN
+    // SystemService::stop() deletes this object before the application quits.
+    daemon.deactivate();
+#endif
     qDebug() << "Local server stopped";
 }
 

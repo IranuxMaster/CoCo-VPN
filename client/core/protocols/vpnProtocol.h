@@ -60,6 +60,8 @@ public:
     virtual bool isDisconnected() const;
     virtual ErrorCode start() = 0;
     virtual void stop() = 0;
+    // CoCo: a stop that start() follows at once, so a kill switch can stay closed in between.
+    virtual void stopForReconnect() { stop(); }
 
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
     virtual void keepTrafficBlocked() {}

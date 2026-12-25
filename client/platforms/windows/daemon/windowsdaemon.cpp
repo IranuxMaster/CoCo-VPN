@@ -80,6 +80,24 @@ bool WindowsDaemon::deactivate(bool emitSignals) {
   return Daemon::deactivate(emitSignals);
 }
 
+// The block starts before the tunnel is removed. The activation that follows
+// ends it if it succeeds and keeps it if it fails.
+bool WindowsDaemon::deactivateForReconnect() {
+  // The tunnel may have ended, and left a block, just before this request.
+  if (!isKillSwitchActive() && !isTrafficBlocked()) {
+    return deactivate();
+  }
+  QScopedValueRollback<bool> activating(m_activating, true);
+  m_firewallManager->blockAll(m_allowedDnsServers);
+  return deactivate();
+}
+
+bool WindowsDaemon::isKillSwitchActive() const {
+  return std::any_of(
+      m_connections.cbegin(), m_connections.cend(),
+      [](const ConnectionState& c) { return c.m_config.m_killSwitchEnabled; });
+}
+
 // A failed activation must not leave a half-configured tunnel behind: the next
 // activation would reuse it, with the previous key. This can run twice for one
 // activation, because Daemon::activate() may call itself.
@@ -197,12 +215,14 @@ void WindowsDaemon::monitorBackendFailure() {
   emit backendFailure();
 
   // CoCo: activate() returns before the first handshake. Until then the end of
-  // the tunnel is a failed activation as well.
-  const bool isPending =
-      !m_activating && !m_connections.isEmpty() &&
-      std::none_of(m_connections.cbegin(), m_connections.cend(),
-                   [](const ConnectionState& c) { return c.m_date.isValid(); });
-  if (isPending) {
+  // the tunnel is a failed activation as well. With the kill switch on it is
+  // treated the same way after that, too.
+  const bool wasConnected =
+      std::any_of(m_connections.cbegin(), m_connections.cend(),
+                  [](const ConnectionState& c) { return c.m_date.isValid(); });
+  if (!m_activating && !m_connections.isEmpty() &&
+      (!wasConnected || isKillSwitchActive())) {
+    m_blockOnFailure = m_blockOnFailure || wasConnected;
     {
       QScopedValueRollback<bool> activating(m_activating, true);
       handleActivationFailure();

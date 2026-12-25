@@ -600,8 +600,13 @@ void VpnConnection::reconnectToVpn() {
 
     setConnectionState(Vpn::ConnectionState::Reconnecting);
 
-    m_vpnProtocol->stop();
-    if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
+    const QSharedPointer<VpnProtocol> protocol = m_vpnProtocol;
+    protocol->stopForReconnect();
+    // The stop runs the event loop, so the user may have disconnected or chosen another server meanwhile.
+    if (m_vpnProtocol != protocol || m_connectionState != Vpn::ConnectionState::Reconnecting) {
+        return;
+    }
+    if (ErrorCode err = protocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
         emit vpnProtocolError(err);
     }
