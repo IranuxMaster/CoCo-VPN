@@ -9,6 +9,9 @@
 #include "utils/testUtils.h"
 #include "vpnConnection.h"
 #include "secureQSettings.h"
+#include "core/utils/containerEnum.h"
+#include "core/utils/containers/containerUtils.h"
+#include "core/utils/errorCodes.h"
 #include "core/utils/utilities.h"
 #include "version.h"
 
@@ -68,72 +71,43 @@ private slots:
         }
 
         QSignalSpy prepareConfigSpy(m_coreController->m_connectionUiController, &ConnectionUiController::prepareConfig);
+        QSignalSpy connectionErrorSpy(m_coreController->m_connectionUiController, &ConnectionUiController::connectionErrorOccurred);
 
-        auto importResult0 = m_coreController->m_importCoreController->extractConfigFromData(awgKey);
-        if (importResult0.errorCode == ErrorCode::NoError) {
-            m_coreController->m_importCoreController->importConfig(importResult0.config);
+        // Nothing answers prepareConfig here, so the state stays Disconnected and every toggle asks for a connection again.
+        int expectedPrepareCount = 0;
+        const QList<QPair<QString, QString>> keys = {
+            { "AWG", awgKey }, { "XRay", xrayKey }, { "WireGuard", wgKey }, { "OpenVPN", ovpnKey }
+        };
+        for (const auto &[name, key] : keys) {
+            const auto importResult = m_coreController->m_importCoreController->extractConfigFromData(key);
+            QVERIFY2(importResult.errorCode == ErrorCode::NoError, qPrintable(name + " key should be imported"));
+            m_coreController->m_importCoreController->importConfig(importResult.config);
 
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(prepareConfigSpy.count() == 1, "prepareConfig signal should be emitted once");
+            for (int toggle = 0; toggle < 2; ++toggle) {
+                m_coreController->m_connectionUiController->toggleConnection();
+                ++expectedPrepareCount;
+                QVERIFY2(prepareConfigSpy.count() == expectedPrepareCount,
+                         qPrintable(QString("%1: prepareConfig should be emitted %2 times, got %3")
+                                            .arg(name).arg(expectedPrepareCount).arg(prepareConfigSpy.count())));
+                QVERIFY2(!m_coreController->m_connectionUiController->isConnected(), "Connection should NOT be active");
+            }
+        }
+        QCOMPARE(connectionErrorSpy.count(), 0);
 
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(m_coreController->m_connectionUiController->isConnected() == false, "Connection should NOT be active");
+        const auto ikevResult = m_coreController->m_importCoreController->extractConfigFromData(ikevKey);
+        QVERIFY2(ikevResult.errorCode == ErrorCode::NoError, "IKEv2 key should be imported");
+        m_coreController->m_importCoreController->importConfig(ikevResult.config);
+        m_coreController->m_connectionUiController->toggleConnection();
+
+        if (ContainerUtils::isSupportedByCurrentPlatform(DockerContainer::Ipsec)) {
+            QCOMPARE(prepareConfigSpy.count(), expectedPrepareCount + 1);
         } else {
-            qWarning() << "Error on AWG key import";
+            // IKEv2 has no client on this platform: the app has to say so instead of trying to connect.
+            QCOMPARE(prepareConfigSpy.count(), expectedPrepareCount);
+            QCOMPARE(connectionErrorSpy.count(), 1);
+            QCOMPARE(connectionErrorSpy.at(0).at(0).value<ErrorCode>(), ErrorCode::NotSupportedOnThisPlatform);
         }
-
-        auto importResult1 = m_coreController->m_importCoreController->extractConfigFromData(xrayKey);
-        if (importResult1.errorCode == ErrorCode::NoError) {
-            m_coreController->m_importCoreController->importConfig(importResult1.config);
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(prepareConfigSpy.count() == 3, "prepareConfig signal should be emitted three times");
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(m_coreController->m_connectionUiController->isConnected() == false, "Connection should NOT be active");
-        } else {
-            qWarning() << "Error on XRay key import";
-        }
-
-        auto importResult2 = m_coreController->m_importCoreController->extractConfigFromData(wgKey);
-        if (importResult2.errorCode == ErrorCode::NoError) {
-            m_coreController->m_importCoreController->importConfig(importResult2.config);
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(prepareConfigSpy.count() == 5, "prepareConfig signal should be emitted five times");
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(m_coreController->m_connectionUiController->isConnected() == false, "Connection should NOT be active");
-        } else {
-            qWarning() << "Error on WG key import";
-        }
-
-        auto importResult3 = m_coreController->m_importCoreController->extractConfigFromData(ovpnKey);
-        if (importResult3.errorCode == ErrorCode::NoError) {
-            m_coreController->m_importCoreController->importConfig(importResult3.config);
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(prepareConfigSpy.count() == 7, "prepareConfig signal should be emitted seven times");
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(m_coreController->m_connectionUiController->isConnected() == false, "Connection should NOT be active");
-        } else {
-            qWarning() << "Error on OpenVPN key import";
-        }
-
-        auto importResult4 = m_coreController->m_importCoreController->extractConfigFromData(ikevKey);
-        if (importResult4.errorCode == ErrorCode::NoError) {
-            m_coreController->m_importCoreController->importConfig(importResult4.config);
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(prepareConfigSpy.count() == 9, "prepareConfig signal should be emitted nine times");
-
-            m_coreController->m_connectionUiController->toggleConnection();
-            QVERIFY2(m_coreController->m_connectionUiController->isConnected() == false, "Connection should NOT be active");
-        }
-        else {
-            qWarning() << "Error on IKEV key import";
-        }
+        QVERIFY2(!m_coreController->m_connectionUiController->isConnected(), "Connection should NOT be active");
     }
 };
 

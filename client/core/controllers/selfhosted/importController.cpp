@@ -165,7 +165,8 @@ ImportController::ImportResult ImportController::extractConfigFromData(const QSt
         configType = ConfigTypes::ShadowSocks;
         // Took only first config from list
         if (!servers.isEmpty()) {
-            result.config = extractXrayConfig(servers.first().first, configType);
+            result.config = extractXrayConfig(
+                    Utils::JsonToString(servers.first().second, QJsonDocument::JsonFormat::Compact), configType, servers.first().first);
         }
         if (!result.config.empty()) {
             result.configType = configType;
@@ -436,8 +437,8 @@ void ImportController::importConfig(const QJsonObject &config)
             emit importFinished();
         }
     } else {
-        qDebug() << "Failed to import profile";
-        qDebug().noquote() << QJsonDocument(config).toJson();
+        // Names only: the values may be keys and passwords.
+        qDebug() << "Failed to import profile, fields:" << config.keys();
         emit importErrorOccurred(ErrorCode::ImportInvalidConfigError, false);
     }
 }

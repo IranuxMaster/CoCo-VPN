@@ -21,7 +21,7 @@ next product step, P2 later. Owner decisions are listed in §4 and block the ite
 | S3 | Extract account groups, template rendering and batch orchestration from `ExportUiController` into `client/core/`, with Qt tests for rendering and file names | KI-04, first CoCo tests | `ARCHITECTURE.md` §7 |
 | S4 | Decide and apply the Amnezia Premium / Free policy: hide those pages and the gateway calls in CoCo builds (a CMake option such as `COCO_DISABLE_AMNEZIA_API`), until webpack replaces them | KI-01, decision O1 | |
 | S5 | CoCo update feed: a signed manifest and the update controller reading it | KI-02, request 3 in `docs/integration/WEBPACK.md` §7 | |
-| S6 | CI: a test job, and `deploy.yml` trimmed to what CoCo ships (or disabled) | KI-06, KI-07 | `docs/ai/TESTING.md` |
+| S6 | CI: `deploy.yml` trimmed to what CoCo ships (or disabled); the test job exists (`linux-tests.yml`) | KI-06 | `docs/ai/TESTING.md` |
 | S7 | Keep account groups in step with the server: mark a method revoked when the client is revoked, and offer "check all accounts" | KI-05 | |
 
 ## 3. Features

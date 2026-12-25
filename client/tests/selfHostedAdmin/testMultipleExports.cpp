@@ -1,4 +1,6 @@
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QUuid>
 #include <QTest>
 
@@ -105,8 +107,6 @@ private:
         }
 
         QVERIFY2(credentials.isValid(), "Server credentials should be valid");
-        qDebug() << "Using server:" << credentials.hostName << "user:" << credentials.userName
-                 << "port:" << credentials.port;
 
         QString sshOutput;
         const ErrorCode sshError =
@@ -137,6 +137,21 @@ private:
         }
 
         qDebug() << "All VPN containers installed for export tests";
+    }
+
+    // With COCO_TEST_EXPORT_DIR set, the keys made here become the input of the import tests
+    // (deploy/ci/make_test_data.py). They open real containers, so the folder has to stay private.
+    void saveForOtherTests(const QString &fileName, const QString &key)
+    {
+        const QString dir = getEnvValue("COCO_TEST_EXPORT_DIR");
+        if (dir.isEmpty()) {
+            return;
+        }
+        QFile file(QDir(dir).filePath(fileName));
+        QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), "COCO_TEST_EXPORT_DIR should be writable");
+        file.write(key.toUtf8());
+        file.close();
+        QCOMPARE(file.error(), QFileDevice::NoError);
     }
 
     void skipIfContainerNotInstalled(const QString &containerName, int containerIndex)
@@ -211,6 +226,17 @@ private slots:
                  QString("\n%1: Export should succeed").arg(containerName).toUtf8().constData());
         QVERIFY2(!exportResult.config.isEmpty(),
                  QString("%1: Exported config should not be empty").arg(containerName).toUtf8().constData());
+
+        saveForOtherTests(QString::fromLatin1(QTest::currentDataTag()) + ".key", exportResult.config);
+    }
+
+    void testFullAccessExport()
+    {
+        const auto exportResult = m_coreController->m_exportController->generateFullAccessConfig(m_serverId);
+        QCOMPARE(exportResult.errorCode, ErrorCode::NoError);
+        QVERIFY(exportResult.config.startsWith("vpn://"));
+
+        saveForOtherTests("full_access.key", exportResult.config);
     }
 
     void testMultipleExportsNative_data()

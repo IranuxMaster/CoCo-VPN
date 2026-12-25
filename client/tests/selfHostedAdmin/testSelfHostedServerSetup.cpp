@@ -170,7 +170,6 @@ private slots:
         }
         
         QVERIFY2(credentials.isValid(), "Server credentials should be valid");
-        qDebug() << "Using server:" << credentials.hostName << "user:" << credentials.userName << "port:" << credentials.port;
         
         verifySshConnection(credentials);
         
@@ -255,7 +254,6 @@ private slots:
         }
         
         QVERIFY2(credentials.isValid(), "Server credentials should be valid");
-        qDebug() << "Using server:" << credentials.hostName << "user:" << credentials.userName << "port:" << credentials.port;
         
         verifySshConnection(credentials);
         
@@ -336,7 +334,6 @@ private slots:
         }
         
         QVERIFY2(credentials.isValid(), "Server credentials should be valid");
-        qDebug() << "Using server:" << credentials.hostName << "user:" << credentials.userName << "port:" << credentials.port;
         
         verifySshConnection(credentials);
         

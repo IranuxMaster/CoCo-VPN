@@ -1,0 +1,107 @@
+name: Linux tests
+
+# Builds the client on Linux and runs all Qt tests against a test server on the runner itself: installs over SSH,
+# exports, imports, and real traffic through the DNS tunnel container. What runs and why: docs/ai/TESTING.md.
+# Needs no secrets, so it also works for forks.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &paths
+      - 'client/**'
+      - 'service/**'
+      - 'ipc/**'
+      - 'common/**'
+      - 'cmake/**'
+      - 'recipes/**'
+      - 'conanfile.py'
+      - 'CMakeLists.txt'
+      - 'deploy/build.sh'
+      - 'deploy/ci/**'
+      - '.github/workflows/linux-tests.yml'
+  push:
+    branches:
+      - main
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/
+
+jobs:
+  Linux-Tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    env:
+      QT_VERSION: 6.10.1
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Prepare the test server
+        run: |
+          echo "COCO_CI_DIR=$RUNNER_TEMP/coco-ci" >> "$GITHUB_ENV"
+          COCO_CI_DIR="$RUNNER_TEMP/coco-ci" bash deploy/ci/linux-fixtures.sh
+          python3 deploy/ci/make_test_data.py --self-test
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          modules: qtremoteobjects qt5compat qtshadertools
+          dir: ${{ runner.temp }}
+          setup-python: true
+          set-env: true
+          aqtversion: '==3.3.0'
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.14
+
+      - name: Install Conan and system packages
+        run: |
+          pip install "conan==2.28.0"
+          sudo apt-get install -y -qq libxkbcommon-x11-0 libsecret-1-dev > /dev/null
+
+      - name: Cache Conan packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.conan2
+          key: linux-tests-conan-ubuntu-22.04-${{ hashFiles('recipes/**', 'conanfile.py', 'cmake/*.cmake') }}
+          restore-keys: linux-tests-conan-ubuntu-22.04-
+
+      - name: Build client and tests
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
+          AMNEZIA_BUILD_TESTS: ON
+        run: deploy/build.sh --generator Ninja
+
+      - name: Get dnstt-client
+        # Not part of the Linux app; the same recipe that Windows and Android use.
+        run: |
+          version=$(grep -om1 'dnstt/[0-9.]*' conanfile.py)
+          conan profile detect --exist-ok > /dev/null
+          conan install --requires="$version" --build=missing --deployer=direct_deploy \
+            --deployer-folder="$RUNNER_TEMP/dnstt"
+          echo "COCO_TEST_DNSTT_CLIENT=$(find "$RUNNER_TEMP/dnstt" -name dnstt-client -type f | head -1)" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        env:
+          QT_ROOT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/gcc_64
+        run: python3 deploy/ci/run_tests.py deploy/build
