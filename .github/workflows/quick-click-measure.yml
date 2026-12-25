@@ -22,7 +22,20 @@ env:
 jobs:
   Measure:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: window, kill_switch: 'true' }
+          - { part: connect, kill_switch: 'false' }
+          - { part: connect, kill_switch: 'true' }
+          - { part: disconnect, kill_switch: 'false' }
+          - { part: disconnect, kill_switch: 'true' }
+          - { part: cancel, kill_switch: 'false' }
+          - { part: cancel, kill_switch: 'true' }
+          - { part: wake, kill_switch: 'true' }
+          - { part: list, kill_switch: 'false' }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -37,4 +50,4 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1
-          & .\deploy\smoke\quick-click-measure.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\measure"
+          & .\deploy\smoke\quick-click-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\measure" -Part ${{ matrix.part }} -KillSwitch ${{ matrix.kill_switch }}

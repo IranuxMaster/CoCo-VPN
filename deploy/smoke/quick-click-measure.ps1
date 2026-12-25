@@ -1,5 +1,6 @@
 # Measuring run for the quick-click rounds. Never merged: it reports what it sees and fails only when it cannot measure.
-param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
+param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
+    [Parameter(Mandatory)] [ValidateSet('window', 'connect', 'disconnect', 'cancel', 'wake', 'list')] [string]$Part, [ValidateSet('true', 'false')] [string]$KillSwitch = 'true')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'measure.txt'
@@ -42,6 +43,16 @@ function Get-Page([int]$seconds) {
     do {
         try { if ([string](Invoke-WebRequest -Uri $pageUrl -TimeoutSec 3 -NoProxy).Content -eq $token) { return $true } } catch { $script:pageError = $_.Exception.Message }
         Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# A page only the internet has: while the tunnel is up, the test's own server answers every address.
+function Test-Online([int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        try { if ([string](Invoke-WebRequest -Uri 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -eq 'Microsoft Connect Test') { return $true } } catch { }
+        Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
     return $false
 }
@@ -108,7 +119,7 @@ function Show-End($button, [string]$end) {
     }
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     do { $left = @(Get-Leftovers); $same = (Get-Dns) -eq $dnsBefore; if ($left.Count -or -not $same) { Start-Sleep -Milliseconds 500 } } while (($left.Count -or -not $same) -and $watch.Elapsed.TotalSeconds -lt 15)
-    Note "    end: '$end', clean after $([int]$watch.Elapsed.TotalSeconds) s: left [$($left -join ', ')], DNS as before $same, names $(Wait-Lookup 10), internet $(Wait-Internet $internetIp 10), page still reachable $(Get-Page 1)"
+    Note "    end: '$end', clean after $([int]$watch.Elapsed.TotalSeconds) s: left [$($left -join ', ')], DNS as before $same, names $(Wait-Lookup 10), internet $(Test-Online 10), page still reachable $(Get-Page 1)"
 }
 function Start-App([string[]]$arguments) {
     $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
@@ -126,11 +137,14 @@ if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceNam
 Stop-App
 $internetIp = Get-InternetIp
 $dnsBefore = Get-Dns
+Set-Content -LiteralPath (Join-Path $OutputDirectory 'installed') -Value 'yes'
 
 # --- 1. the hidden window
 Note 'MEASURE 1: Power Monitor window'
 Note "  OS: $((Get-CimInstance Win32_OperatingSystem).Caption); wlansvc: $((Get-Service wlansvc -ErrorAction SilentlyContinue).Status)"
-Invoke-Session0 'list' | ForEach-Object { Note "  $_" }
+if ($Part -in 'window', 'wake') { Invoke-Session0 'list' | ForEach-Object { Note "  $_" } }
+
+if ($Part -eq 'window') { exit 0 }
 
 # --- 2. servers
 Note 'MEASURE 2: XRay server and app'
@@ -162,7 +176,6 @@ $conf = (@('[Interface]', "PrivateKey = $($c.clientPrivateKey)", "Address = $($c
     @($c.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }) +
     @('[Peer]', "PublicKey = $($c.peerPublicKey)", "PresharedKey = $($c.presharedKey)", "AllowedIPs = $($c.peerIp)/32", "Endpoint = ${localIp}:51899", 'PersistentKeepalive = 25')) -join "`n"
 
-$watchdog = Start-Watchdog 1500
 try {
     $app = Start-App @('--import', $conf); $null = Find-Button $app $states 60; Start-Sleep -Seconds 3; Stop-App
     $app = Start-App @('--import', $link); $button = Find-Button $app $states 60; Start-Sleep -Seconds 3
@@ -170,22 +183,25 @@ try {
     Show-Elements $app 'start page, two servers'
     Stop-App
 
-    foreach ($killSwitch in 'true', 'false') {
-        Note "MEASURE 3: rounds with the kill switch $killSwitch"
-        New-ItemProperty $settings -Name killSwitchEnabled -Value $killSwitch -PropertyType String -Force | Out-Null
-        New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
-        $app = Start-App @('--connect', '1')   # also makes the XRay server the selected one
-        $button = Find-Button $app $states 60
-        $ok = (Watch-State $button) -eq 'Connected' -and (Get-Page 10)
-        Note "  selected server is XRay: $($null -ne (Find-Button $app @('QuickXray') 3)); button '$($button.Current.Name)'"
-        Note "  first connection, page fetched: $ok (last error: $script:pageError)"
-        Note "  while connected: internet $(Test-Internet $internetIp), adapters $((Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object Name) -join ', '), 10.33 routes $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object NextHop -eq '10.33.0.2').Count)"
-        if (-not $ok) { Show-Elements $app 'after a failed connection' }
+    Note "MEASURE 3: part $Part, kill switch $KillSwitch"
+    New-ItemProperty $settings -Name killSwitchEnabled -Value $KillSwitch -PropertyType String -Force | Out-Null
+    New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
+    $app = Start-App @('--connect', '1')   # also makes the XRay server the selected one
+    $button = Find-Button $app $states 60
+    $ok = (Watch-State $button) -eq 'Connected' -and (Get-Page 10)
+    Note "  selected server is XRay: $($null -ne (Find-Button $app @('QuickXray') 3)); button '$($button.Current.Name)'"
+    Note "  first connection, page fetched: $ok (last error: $script:pageError)"
+    Note "  while connected: internet $(Test-Online 2), adapters $((Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object Name) -join ', '), 10.33 routes $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object NextHop -eq '10.33.0.2').Count)"
+    if (-not $ok) { Show-Elements $app 'after a failed connection' }
 
-        Note '  stays offline for 60 s, to see whether the runner survives it'
-        Start-Sleep -Seconds 60
-        Note "    page still fetched: $(Get-Page 5)"
+    if ($Part -eq 'connect') {
+        Start-Sleep -Seconds 20
+        Note "    page still fetched after 20 s: $(Get-Page 5)"
+        $null = Press $button
+        Show-End $button (Watch-State $button)
+    }
 
+    if ($Part -eq 'disconnect') {
         foreach ($gap in 0, 50, 200, 600) {
             Note "  round: disconnect twice, gap $gap ms"
             if (-not (Connect-First $button)) { Note '    could not connect first'; continue }
@@ -193,6 +209,9 @@ try {
             Note "    clicks took $a and $b ms"
             Show-End $button (Watch-State $button)
         }
+    }
+
+    if ($Part -eq 'cancel') {
         foreach ($gap in 0, 50, 200, 600, 1500) {
             Note "  round: connect, then cancel after $gap ms"
             if ($button.Current.Name -eq 'Connected') { $null = Press $button; $null = Watch-State $button }
@@ -202,7 +221,9 @@ try {
         Note '  round: five clicks, 100 ms apart'
         1..5 | ForEach-Object { $null = Press $button; Start-Sleep -Milliseconds 100 }
         Show-End $button (Watch-State $button)
+    }
 
+    if ($Part -eq 'disconnect') {
         Note '  round: disconnect during a download'
         if (Connect-First $button) {
             $download = Start-ThreadJob -ArgumentList $pageUrl -ScriptBlock {
@@ -218,7 +239,9 @@ try {
             Note "    settled after $([int]$watch.Elapsed.TotalSeconds) s (3 s of it waiting); downloaded $([int](($download | Wait-Job -Timeout 20 | Receive-Job) / 1MB)) MB"
             Show-End $button $end
         }
+    }
 
+    if ($Part -eq 'wake') {
         Note '  round: wake-up message while connected, then disconnect'
         if (Connect-First $button) {
             Invoke-Session0 'resume' | ForEach-Object { Note "    $_" }
@@ -227,8 +250,11 @@ try {
             $null = Press $button
             Show-End $button (Watch-State $button)
         }
-        if ($button.Current.Name -ne 'Connect') { $null = Press $button; $null = Watch-State $button }
+    }
 
+    if ($button.Current.Name -ne 'Connect') { $null = Press $button; $null = Watch-State $button }
+
+    if ($Part -eq 'list') {
         Note '  round: cancel a server that does not answer'
         $row = Find-Button $app @('QuickXray') 3
         if ($row) {
@@ -262,13 +288,10 @@ try {
     }
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-40) } -ErrorAction SilentlyContinue |
         Where-Object { $_.Message -match 'CoCoVPN' } | ForEach-Object { Note "  crash event: $(($_.Message -split "`n")[0..1] -join ' | ')" }
-    Note "  the watchdog was not needed: $(-not $watchdog.HasExited)"
 } catch {
     Check $false "measuring: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
     Stop-App
-    if (-not $watchdog.HasExited) { $watchdog.Kill() }
-    if (-not (Wait-Internet $internetIp 20)) { Note 'the internet did not come back: ending the service'; Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force }
     $xray, $target, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
     $rule, $rule2 | Remove-NetFirewallRule
 }
