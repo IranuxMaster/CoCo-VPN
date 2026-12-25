@@ -94,7 +94,7 @@ class Screen:
                         return middle, round(centre), state
         return None
 
-    def preview(self, step=4):
+    def preview(self, step=2):
         rows = b"".join(
             b"\0" + b"".join(row[x:x + 3] for x in range(0, self.width * 4, step * 4))
             for row in map(self.row, range(0, self.height, step)))

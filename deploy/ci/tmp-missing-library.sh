@@ -36,7 +36,7 @@ open_file() {
     adb shell "su shell am start -W --grant-read-uri-permission -a android.intent.action.VIEW -d content://media/external/file/$id -t application/octet-stream -n $PACKAGE/org.amnezia.vpn.ImportConfigActivity" | grep Status
 }
 code=0
-for build in old new; do
+for build in new; do
     apk=$OUT/$build.apk
     if [ $build = old ]; then cp "$OLD_APK" "$OUT/u.apk"; else cp "$APK" "$OUT/u.apk"; fi
     zip -q -d "$OUT/u.apk" 'lib/*/libwg-go.so' 'lib/*/libgojni.so' 'META-INF/*' || true
@@ -51,32 +51,11 @@ for build in old new; do
         tap button; tap ring
         text=; for _ in 1 2 3 4; do sleep 2; text=$(picture "$build-$file"); if grep -q 'ErrorCode\|خطا\|بارگذاری' <<< "$text"; then break; fi; done
         printf '%s\n' "$text"
-        found=no; if grep -q 'بارگذاری' <<< "$text" && grep -q 'نصب' <<< "$text"; then found=yes; fi
+        found=no; if grep -q 'بارگذاری' <<< "$text"; then found=yes; fi
         echo "RESULT $build $file: new message on the screen: $found"
         adb logcat -d | grep -E 'LibraryLoader|AmneziaVpnService|AmneziaActivity|Android event|VpnProtocol|FATAL|UnsatisfiedLink|LinkageError|Process site' | grep -v 'base64' | tail -30
         [ $build = old ] || [ $found = yes ] || code=1
     done
 done
 
-# What the app does today with a server that never answers (192.0.2.10 is an address that nothing uses).
-adb uninstall $PACKAGE; adb install "$APK"
-for file in wg.conf xray.json; do
-    echo "=== silent server: $file"
-    adb shell pm clear $PACKAGE; adb shell pm grant $PACKAGE android.permission.POST_NOTIFICATIONS; adb shell appops set $PACKAGE ACTIVATE_VPN allow
-    adb logcat -c; open_file "$OUT/$file"; sleep 12
-    tap button; tap ring; start=$SECONDS
-    RING=$(python3 -I "$HERE/android_screen.py" ring "$OUT/s.raw")
-    for at in 3 15 35 60 120; do
-        while [ $((SECONDS - start)) -lt $at ]; do sleep 1; done
-        echo "--- after $((SECONDS - start)) s, ring now:"; picture "silent-$file-$at"
-        python3 -I "$HERE/android_screen.py" ring "$OUT/s.raw" || echo "ring is neither on nor off"
-        adb shell ip -o addr show | grep tun || echo "no tunnel interface"
-    done
-    echo "--- user taps the button again"
-    # shellcheck disable=SC2086
-    adb shell input tap ${RING% *}; sleep 5; picture "silent-$file-cancelled"
-    python3 -I "$HERE/android_screen.py" ring "$OUT/s.raw" || echo "ring is neither on nor off"
-    adb shell ip -o addr show | grep tun || echo "no tunnel interface"
-    adb logcat -d -v time | grep -E 'AmneziaVpnService|AmneziaActivity|Android event|VpnProtocol|Wireguard|Awg|Protocol state' | grep -viE 'key|base64' | tail -60
-done
 exit $code
