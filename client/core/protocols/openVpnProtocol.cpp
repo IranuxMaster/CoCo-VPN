@@ -18,6 +18,7 @@ OpenVpnProtocol::OpenVpnProtocol(const QJsonObject &configuration, QObject *pare
     readOpenVpnConfiguration(configuration);
     connect(&m_managementServer, &ManagementServer::readyRead, this,
             &OpenVpnProtocol::onReadyReadDataFromManagementServer);
+    connect(&m_answerLimit, &OpenVpnAnswerLimit::expired, this, &OpenVpnProtocol::onNoAnswer);
 }
 
 OpenVpnProtocol::~OpenVpnProtocol()
@@ -62,6 +63,7 @@ void OpenVpnProtocol::cleanupResources()
 void OpenVpnProtocol::stop()
 {
     qDebug() << "OpenVpnProtocol::stop()";
+    m_answerLimit.stop();
 
     const bool wasActive = m_connectionState == Vpn::ConnectionState::Preparing
             || m_connectionState == Vpn::ConnectionState::Connecting
@@ -244,6 +246,13 @@ ErrorCode OpenVpnProtocol::start()
 
     setConnectionState(Vpn::ConnectionState::Connecting);
 
+    if (!m_wasConnected) {
+        m_answerLimit.setConfig(m_configData.value(ProtocolUtils::key_proto_config_data(Proto::OpenVpn))
+                                        .toObject()
+                                        .value(configKey::config)
+                                        .toString());
+    }
+
     m_openVpnProcess = IpcClient::CreatePrivilegedProcess();
 
     if (!m_openVpnProcess) {
@@ -301,12 +310,17 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             qDebug().noquote() << line;
         }
 
+        if (!m_wasConnected) {
+            m_answerLimit.readLine(line);
+        }
+
         if (line.contains(">INFO:OpenVPN Management Interface")) {
             sendInitialData();
         } else if (line.startsWith(">STATE")) {
             if (line.contains("CONNECTED,SUCCESS")) {
                 sendByteCount();
                 stopTimeoutTimer();
+                m_wasConnected = true;
                 setConnectionState(Vpn::ConnectionState::Connected);
                 continue;
             } else if (line.contains("EXITING,SIGTER")) {
@@ -350,6 +364,26 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             setBytesChanged(r, s);
         }
     }
+}
+
+void OpenVpnProtocol::onNoAnswer()
+{
+    // The stop below releases the process, so it must not run inside one of this protocol's own waits.
+    if (QThread::currentThread()->loopLevel() > 1) {
+        QTimer::singleShot(20, this, &OpenVpnProtocol::onNoAnswer);
+        return;
+    }
+    if (m_wasConnected
+        || (m_connectionState != Vpn::ConnectionState::Connecting && m_connectionState != Vpn::ConnectionState::Reconnecting)) {
+        return;
+    }
+    qWarning() << "OpenVpnProtocol: no server has answered";
+    if (m_openVpnProcess) {
+        // Its end is no news after the error.
+        disconnect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this, nullptr);
+    }
+    stop();
+    setLastError(ErrorCode::TunnelNoAnswer);
 }
 
 void OpenVpnProtocol::updateVpnGateway(const QString &line)

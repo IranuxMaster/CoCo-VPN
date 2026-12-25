@@ -422,6 +422,11 @@ if(NOT ANDROID)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
 
+    # CoCo: how long the first OpenVPN connection waits for a server
+    add_executable(test_openvpn_answer_limit testOpenVpnAnswerLimit.cpp)
+    target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
+
     # CoCo: which SSH host keys are trusted; the connection tests start a local sshd and skip without one
     add_executable(test_ssh_host_key_trust ssh/testSshHostKeyTrust.cpp)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)

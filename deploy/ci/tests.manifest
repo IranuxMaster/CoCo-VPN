@@ -14,6 +14,7 @@ LogMaskTest 15
 OldLogTest 3
 ConfigFormatVersionTest 8
 ReconnectTest 22
+OpenVpnAnswerLimitTest 21
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12

@@ -6,6 +6,7 @@
 #include <QTimer>
 
 #include "core/utils/managementServer.h"
+#include "openVpnAnswerLimit.h"
 #include "vpnProtocol.h"
 
 #include "core/utils/ipcClient.h"
@@ -53,6 +54,11 @@ private:
 private:
     void updateRouteGateway(QString line);
     void updateVpnGateway(const QString &line);
+
+    // CoCo: the first connection ends when no server answers.
+    void onNoAnswer();
+    OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
+    bool m_wasConnected = false;
 
     QSharedPointer<IpcProcessInterfaceReplica> m_openVpnProcess;
 };
