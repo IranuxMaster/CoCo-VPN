@@ -35,10 +35,6 @@ jobs:
   Build-x86_64:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        libs: [linked, packaged]
     env:
       QT_VERSION: 6.10.1
       QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
@@ -52,13 +48,6 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
-
-      - name: Link the VPN libraries as main does
-        if: matrix.libs == 'linked'
-        run: |
-          git fetch --depth 1 origin main
-          git checkout FETCH_HEAD -- client/cmake/android.cmake
-          git diff --cached --stat
 
       - name: Free disk space
         run: |
@@ -133,12 +122,6 @@ jobs:
           mkdir -p deploy/artifacts
           cp "$(ls deploy/build/client/android-build/*.apk | head -1)" deploy/artifacts/emulator-test-x86_64.apk
           ls -l deploy/artifacts
-          cat deploy/build/client/android-build/res/values/libs.xml
-          unzip -l deploy/artifacts/emulator-test-x86_64.apk | grep '\.so'
-          READELF=$(ls "$ANDROID_HOME"/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
-          for f in $(find deploy/build/client/android-build/libs -name '*.so' | grep -E 'CoCo|Amnezia|wg|ovpn'); do
-            echo "$f"; "$READELF" -d "$f" | grep NEEDED
-          done
 
       - name: Save Conan packages
         if: steps.conan-cache.outputs.cache-hit != 'true'
@@ -150,7 +133,7 @@ jobs:
       - name: Hand the APK to the emulator job
         uses: actions/upload-artifact@v7
         with:
-          name: emulator-test-apk-${{ matrix.libs }}
+          name: emulator-test-apk
           path: deploy/artifacts/emulator-test-x86_64.apk
           if-no-files-found: error
           retention-days: 1
@@ -169,7 +152,7 @@ jobs:
       - name: Get the test APK
         uses: actions/download-artifact@v7
         with:
-          name: emulator-test-apk-${{ matrix.libs }}
+          name: emulator-test-apk
           path: ${{ runner.temp }}/apk
 
       - name: Install Persian text recognition
@@ -198,13 +181,13 @@ jobs:
           disable-animations: true
           # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash deploy/ci/android-start-loop.sh
+          script: bash deploy/ci/android-smoke.sh
 
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: android-emulator-${{ matrix.libs }}
+          name: android-emulator
           path: ${{ runner.temp }}/evidence
           if-no-files-found: warn
           retention-days: 7
