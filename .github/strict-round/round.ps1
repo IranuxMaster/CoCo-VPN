@@ -108,7 +108,9 @@ try {
         Check ($LASTEXITCODE -eq 0) 'the machine for the test server exists'
         $bin = (& wsl.exe -d tunnelpeer -u root wslpath -a ("$env:RUNNER_TEMP\peer" -replace '\\', '/')).Trim()
         & wsl.exe -d tunnelpeer -u root sh -c "cp $bin/* /tmp/ && chmod 755 /tmp/peer /tmp/dnstt-server"
-        $wsl = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', '/tmp/peer', '-token', $token -PassThru -WindowStyle Hidden -RedirectStandardOutput "$OutputDirectory\peer.out" -RedirectStandardError "$OutputDirectory\peer.err"
+        # Only on this address: another DNS server listens on the machine's own ones.
+        $address = ((& wsl.exe -d tunnelpeer -u root ip -4 -o addr show eth0) -join ' ' | Select-String 'inet (\d+(\.\d+){3})').Matches[0].Groups[1].Value
+        $wsl = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', '/tmp/peer', '-token', $token, '-udp', "${address}:53" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$OutputDirectory\peer.out" -RedirectStandardError "$OutputDirectory\peer.err"
         $key = ''
         for ($i = 0; $i -lt 30 -and -not $key; $i++) {
             Start-Sleep -Seconds 1
@@ -119,7 +121,6 @@ try {
             Get-Content "$OutputDirectory\peer.out", "$OutputDirectory\peer.err" | ForEach-Object { Note "  server: $_" }
             throw "the test server did not start (ended: $($wsl.HasExited))"
         }
-        $address = ((& wsl.exe -d tunnelpeer -u root ip -4 -o addr show eth0) -join ' ' | Select-String 'inet (\d+(\.\d+){3})').Matches[0].Groups[1].Value
         # The app sends its resolver through the network's gateway. This one is on a network inside this computer.
         $adapter = (Find-NetRoute -RemoteIPAddress $address | Select-Object -First 1).InterfaceIndex
         Set-NetIPInterface -InterfaceIndex $adapter -AddressFamily IPv4 -InterfaceMetric 1

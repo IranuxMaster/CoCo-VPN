@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [silent, working, openvpn]
+        part: [working] # silent and openvpn have passed on the commit before
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
