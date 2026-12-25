@@ -212,6 +212,27 @@ function Wait-Internet([string]$ip, [int]$seconds) {
 }
 
 # Ends the service, and any block with it, if a round that takes the runner offline does not finish.
+# An address outside the tunnel. Looked up once, before the first block.
+function Get-InternetIp {
+    if (-not $script:internetIp) {
+        $script:internetIp = ([System.Net.Dns]::GetHostAddresses('github.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+    }
+    return $script:internetIp
+}
+
+# Whether names can be looked up, which every browser needs. Windows takes a moment to change its DNS servers.
+function Wait-Lookup([int]$seconds) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $null = [System.Net.Dns]::GetHostAddresses('github.com')
+            Note "  names can be looked up after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
+            return $true
+        } catch { Start-Sleep -Milliseconds 250 }
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
+    return $false
+}
+
 function Start-Watchdog([int]$seconds) {
     return Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-Command', "`"Start-Sleep $seconds; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
@@ -247,7 +268,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
     $peer = $null
     $app = $null
     $watchdog = $null
-    $internetIp = ([System.Net.Dns]::GetHostAddresses('github.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+    $internetIp = Get-InternetIp
     try {
         $watchdog = Start-Watchdog 240
         $peer = Start-Peer $peerExe $port $true
@@ -283,6 +304,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         $null = Save-Screenshot 'app-notice.png' -InLog
         Check (Invoke-AppButton $app 'Disconnect and unblock the internet') "${name}: the notice has its button"
         Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+        Check (Wait-Lookup 10) "${name}: names can be looked up again after that"
 
         $app.Kill()
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
@@ -307,7 +329,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     $service = $null
     $watchdog = $null
     # Looked up now, because name lookups are blocked later.
-    $internetIp = ([System.Net.Dns]::GetHostAddresses('github.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+    $internetIp = Get-InternetIp
     try {
         Check (Test-Internet $internetIp) "${name}: the internet is reachable before the test"
         $watchdog = Start-Watchdog 300
@@ -382,6 +404,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         Check (-not (Test-Internet $internetIp)) "${name}: blocked again after a failed reconnect"
         Send-Service $service @{ type = 'deactivate' }
         Check (Wait-Internet $internetIp 10) "${name}: disconnecting ends the block"
+        Check (Wait-Lookup 10) "${name}: names can be looked up again after disconnecting"
 
         # The tunnel starts, but ends before the server has answered: nothing listens on this port.
         $silent = New-Activation $peer.Config $localIp $false $true $true
