@@ -93,7 +93,7 @@ flowchart LR
   have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
   ordinary DNS question to those servers, at most three at once. The check has a local port of its own with its own
   password and a routing rule that ties it to the profile's server (`ServerAnswerCheck::routeToServer`); if the profile
-  does not say clearly which outbound that is, it uses the port of the ordinary traffic. `DnsttProtocol` waits for the handshake of
+  does not say clearly which outbound that is, there is no check. `DnsttProtocol` waits for the handshake of
   `dnstt-client` instead. A first connection does this before it changes routes and has a limit (30 s, DNS tunnel
   60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, with pauses that
   grow to about 30 s, while

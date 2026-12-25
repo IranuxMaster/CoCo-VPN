@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMutex>
+#include <QRegularExpression>
 #include <QRemoteObjectHost>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -319,11 +320,10 @@ private slots:
         xray.stop();
     }
 
-    // Then the check goes the way of the user's traffic, and a profile that works is not refused.
+    // Such a profile connects without the check, the first time and in a reconnect.
     void aProfileThatDoesNotSayWhichIsTheServer()
     {
         m_world.isServerThere = false;
-        m_world.isAnsweredAround = true;
         QJsonObject config = configuration("site.example");
         QJsonObject xrayConfig =
                 QJsonDocument::fromJson(config["xray_config_data"].toObject()["config"].toString().toUtf8()).object();
@@ -331,9 +331,17 @@ private slots:
         config["xray_config_data"] = QJsonObject { { "config", QString::fromUtf8(QJsonDocument(xrayConfig).toJson()) } };
 
         XrayProtocol xray(config);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("the server check is skipped"));
         QCOMPARE(xray.start(), ErrorCode::NoError);
-        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QVERIFY(!xray.isWaitingForServer());
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 5000);
         QCOMPARE(m_world.inbounds, 1);
+
+        xray.stopForReconnect();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("the server check is skipped"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 5000);
+        QVERIFY(!xray.isWaitingForServer());
         xray.stop();
     }
 

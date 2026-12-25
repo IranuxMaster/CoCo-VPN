@@ -32,7 +32,7 @@ private:
     void cleanUp();
     void allowServerAddress();
     void onRoutingReady();
-    void addCheckInbound(QJsonObject &xrayConfig);
+    bool addCheckInbound(QJsonObject &xrayConfig);
     void checkServer(int limitMs);
     ErrorCode setupRouting();
     ErrorCode startTun2Socks();
@@ -48,6 +48,7 @@ private:
     ServerAnswerCheck::LocalProxy m_checkProxy;
 
     bool m_isServerCheckSkipped = false;
+    bool m_isServerChecked = false; // whether this start has a check
     bool m_isReconnecting = false;
     QScopedPointer<ServerAnswerCheck> m_serverCheck;
 
