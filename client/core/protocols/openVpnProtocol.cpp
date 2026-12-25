@@ -2,6 +2,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QNetworkInterface>
@@ -42,6 +43,7 @@ QString OpenVpnProtocol::defaultConfigPath()
 
 void OpenVpnProtocol::cleanupResources(bool keepBlocked)
 {
+    releaseProcess();
     if (m_openVpnProcess || openVpnProcessIsRunning()) {
         if (!sendTermSignal()) {
             killOpenVpnProcess();
@@ -71,7 +73,22 @@ void OpenVpnProtocol::stop()
 
 void OpenVpnProtocol::stopForReconnect()
 {
+    m_answerLimit.stop();
+    releaseProcess();
+    if (isBlockedAfterLoss() && !m_isTrafficBlocked) {
+        // The kill switch has to stay closed until the tunnel is back.
+        m_isTrafficBlocked = blockAllTraffic();
+    }
     stopConnection(m_isTrafficBlocked);
+}
+
+// What the old process still reports must not reach the next connection.
+void OpenVpnProtocol::releaseProcess()
+{
+    ++m_run;
+    if (m_openVpnProcess) {
+        disconnect(m_openVpnProcess.data(), nullptr, this, nullptr);
+    }
 }
 
 void OpenVpnProtocol::stopConnection(bool keepBlocked)
@@ -195,11 +212,27 @@ void OpenVpnProtocol::updateRouteGateway(QString line)
 
 ErrorCode OpenVpnProtocol::start()
 {
+    const ErrorCode error = startOpenVpn();
+    if (error == ErrorCode::NoError || !m_isTrafficBlocked) {
+        return error;
+    }
+    // Asked for again, because a failed step in the service can have opened the firewall.
+    const int run = m_run;
+    const bool isBlocked = blockAllTraffic();
+    if (run != m_run) {
+        return error;
+    }
+    m_isTrafficBlocked = isBlocked;
+    emit trafficBlockedChanged(isBlocked);
+    return isBlocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : error;
+}
+
+ErrorCode OpenVpnProtocol::startOpenVpn()
+{
     cleanupResources(m_isTrafficBlocked);
 
     if (!QFileInfo::exists(configPath())) {
-        setLastError(ErrorCode::OpenVpnConfigMissing);
-        return lastError();
+        return ErrorCode::OpenVpnConfigMissing;
     }
 
 #ifdef AMNEZIA_DESKTOP
@@ -208,9 +241,14 @@ ErrorCode OpenVpnProtocol::start()
         if (hostName.isEmpty()) {
             return ErrorCode::ConnectionConfigInvalid;
         }
-        const QString ip = NetworkUtilities::getIPAddress(hostName);
+        // Names cannot be looked up while traffic is blocked, so a retry goes to the address found before.
+        const QString ip = m_isTrafficBlocked && !m_serverAddress.isEmpty() ? m_serverAddress : NetworkUtilities::getIPAddress(hostName);
         if (ip.isEmpty()) {
             return ErrorCode::ServerAddressNotFound;
+        }
+        m_serverAddress = ip;
+        if (m_isTrafficBlocked && !writeServerAddress(hostName, ip)) {
+            return ErrorCode::OpenVpnConfigMissing;
         }
         QRemoteObjectPendingReply<bool> reply = iface->addKillSwitchAllowedRange(QStringList(ip));
         if (!reply.waitForFinished(1000)) {
@@ -264,8 +302,7 @@ ErrorCode OpenVpnProtocol::start()
     qDebug() << "OpenVpnProtocol::start mgmt port selected:" << mgmtPort;
 
     if (!m_managementServer.start(m_managementHost, mgmtPort)) {
-        setLastError(ErrorCode::OpenVpnManagementServerError);
-        return lastError();
+        return ErrorCode::OpenVpnManagementServerError;
     }
 
     setConnectionState(Vpn::ConnectionState::Connecting);
@@ -280,7 +317,6 @@ ErrorCode OpenVpnProtocol::start()
     m_openVpnProcess = IpcClient::CreatePrivilegedProcess();
 
     if (!m_openVpnProcess) {
-        setLastError(ErrorCode::AmneziaServiceConnectionFailed);
         return ErrorCode::AmneziaServiceConnectionFailed;
     }
 
@@ -294,8 +330,8 @@ ErrorCode OpenVpnProtocol::start()
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred, this, [this](QProcess::ProcessError error) {
         qDebug() << "PrivilegedProcess errorOccurred" << error;
         if (error == QProcess::FailedToStart) {
-            // No "finished" follows, so nothing else would end the wait. Later, because the stop releases the sender.
-            QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::OpenVpnExecutableMissing); });
+            // No "finished" follows, so nothing else would end the wait.
+            endLater(ErrorCode::OpenVpnExecutableMissing);
         }
     });
 
@@ -304,10 +340,8 @@ ErrorCode OpenVpnProtocol::start()
 
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this,
             [this]() {
-                if (isUp() && isBlockedAfterLoss()) {
-                    // Nobody has asked for the end, and the internet stays blocked, so the page has to say why. Later,
-                    // because the stop releases the sender.
-                    QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::OpenVpnUnknownError); });
+                if (isActive()) {
+                    endLater(endReason()); // nobody has asked for the end, so the page has to say why
                     return;
                 }
                 setConnectionState(Vpn::ConnectionState::Disconnected);
@@ -367,11 +401,11 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 continue;
             } else if (line.section(',', 1, 1) == "CONNECTED") {
                 // "ERROR" or "ROUTE_ERROR": the tunnel is up, but some traffic may go around it.
-                QTimer::singleShot(0, this, [this] { endWithError(ErrorCode::TunnelNetworkSetupFailed); });
+                endLater(ErrorCode::TunnelNetworkSetupFailed);
                 continue;
             } else if (line.contains("EXITING,SIGTER")) {
                 // openVpnStateSigTermHandler();
-                if (isUp() && isBlockedAfterLoss()) {
+                if (isActive()) {
                     continue; // it ends by itself, and "finished" follows
                 }
                 setConnectionState(Vpn::ConnectionState::Disconnecting);
@@ -386,15 +420,16 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             updateRouteGateway(line);
         }
 
-        if (line.contains("PUSH: Received control message")) {
+        // Not after the end: it would open what the kill switch has blocked, or the other way round.
+        if (line.contains("PUSH: Received control message") && isActive()) {
             updateVpnGateway(line);
         }
 
         if (line.contains("FATAL")) {
             if (line.contains("tap-windows6 adapters on this system are currently in use or disabled")) {
-                emit protocolError(ErrorCode::OpenVpnAdaptersInUseError);
+                endLater(ErrorCode::OpenVpnAdaptersInUseError);
             } else {
-                emit protocolError(ErrorCode::OpenVpnUnknownError);
+                endLater(endReason());
             }
             return;
         }
@@ -418,18 +453,28 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
 void OpenVpnProtocol::onNoAnswer()
 {
     if (!m_wasConnected) {
-        endWithError(ErrorCode::TunnelNoAnswer);
+        endWithError(ErrorCode::TunnelNoAnswer, m_run);
     }
 }
 
-void OpenVpnProtocol::endWithError(ErrorCode error)
+// Later, because the stop releases the process that reports the error.
+void OpenVpnProtocol::endLater(ErrorCode error)
 {
+    const int run = m_run;
+    QTimer::singleShot(0, this, [this, error, run] { endWithError(error, run); });
+}
+
+void OpenVpnProtocol::endWithError(ErrorCode error, int run)
+{
+    if (run != m_run) {
+        return; // that connection has ended meanwhile
+    }
     // The stop below releases the process, so it must not run inside one of this protocol's own waits.
     if (QThread::currentThread()->loopLevel() > 1) {
-        QTimer::singleShot(20, this, [this, error] { endWithError(error); });
+        QTimer::singleShot(20, this, [this, error, run] { endWithError(error, run); });
         return;
     }
-    if (m_connectionState != Vpn::ConnectionState::Connecting && !isUp()) {
+    if (!isActive()) {
         return;
     }
     qWarning() << "OpenVpnProtocol: the connection ends with an error" << error;
@@ -440,7 +485,7 @@ void OpenVpnProtocol::endWithError(ErrorCode error)
     // The user has seen "Connected" before, so with the kill switch on nothing may go out without the VPN now, until the
     // user disconnects.
     const bool isBlocked = isBlockedAfterLoss() && blockAllTraffic();
-    if (m_connectionState != Vpn::ConnectionState::Connecting && !isUp()) {
+    if (run != m_run || !isActive()) {
         return; // the user has disconnected meanwhile, which also ended the block
     }
     m_isTrafficBlocked = isBlocked;
@@ -455,6 +500,17 @@ bool OpenVpnProtocol::isUp() const
     return m_connectionState == Vpn::ConnectionState::Connected || m_connectionState == Vpn::ConnectionState::Reconnecting;
 }
 
+bool OpenVpnProtocol::isActive() const
+{
+    return m_connectionState == Vpn::ConnectionState::Connecting || isUp();
+}
+
+// When OpenVPN ends without naming a reason that the user can act on.
+ErrorCode OpenVpnProtocol::endReason() const
+{
+    return isUp() ? ErrorCode::OpenVpnUnknownError : ErrorCode::TunnelActivationFailed;
+}
+
 bool OpenVpnProtocol::isBlockedAfterLoss() const
 {
     return m_wasConnected && QVariant(m_configData.value(configKey::killSwitchOption).toString()).toBool();
@@ -464,10 +520,29 @@ bool OpenVpnProtocol::blockAllTraffic()
 {
     return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
         QRemoteObjectPendingReply<bool> reply = iface->disableAllTraffic();
-        return reply.waitForFinished(1000) && reply.returnValue();
+        if (reply.waitForFinished(10000)) {
+            return reply.returnValue();
+        }
+        // A service that is only slow still does it, and until then the rules of the connection hold.
+        return iface->isReplicaValid();
     }, [] {
         return false;
     });
+}
+
+// OpenVPN cannot look up the server's name either while traffic is blocked.
+bool OpenVpnProtocol::writeServerAddress(const QString &hostName, const QString &address)
+{
+    QFile file(configPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QString config = QString::fromUtf8(file.readAll());
+    file.close();
+    const QRegularExpression remote("^(\\s*remote\\s+)" + QRegularExpression::escape(hostName) + "(?=\\s|$)",
+                                    QRegularExpression::MultilineOption);
+    config.replace(remote, "\\1" + address);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(config.toUtf8()) >= 0;
 }
 
 void OpenVpnProtocol::updateVpnGateway(const QString &line)
@@ -495,8 +570,7 @@ void OpenVpnProtocol::updateVpnGateway(const QString &line)
                                 }
                                 m_configData.insert("vpnAdapterIndex", netInterfaces.at(i).index());
                                 m_configData.insert("vpnGateway", m_vpnGateway);
-                                m_configData.insert("vpnServer",
-                                                    NetworkUtilities::getIPAddress(m_configData.value(amnezia::configKey::hostName).toString()));
+                                m_configData.insert("vpnServer", m_serverAddress);
                                 iface->enablePeerTraffic(m_configData);
                             }
                         }
@@ -506,8 +580,7 @@ void OpenVpnProtocol::updateVpnGateway(const QString &line)
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
                 // killSwitch toggle
                 if (QVariant(m_configData.value(configKey::killSwitchOption).toString()).toBool()) {
-                    m_configData.insert("vpnServer",
-                                        NetworkUtilities::getIPAddress(m_configData.value(amnezia::configKey::hostName).toString()));
+                    m_configData.insert("vpnServer", m_serverAddress);
                     IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
                         QRemoteObjectPendingReply<bool> reply = iface->enableKillSwitch(m_configData, 0);
                         if (!reply.waitForFinished(1000) || !reply.returnValue()) {

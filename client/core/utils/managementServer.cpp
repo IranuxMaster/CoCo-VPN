@@ -23,6 +23,18 @@ bool ManagementServer::isOpen() const
 void ManagementServer::stop()
 {
     if (m_tcpServer) m_tcpServer->close();
+    if (m_socket) {
+        // CoCo: a late line of the old connection must not reach the next one. What was written is still sent.
+        QTcpSocket *const socket = m_socket.data();
+        m_socket.clear();
+        socket->disconnect(this);
+        if (socket->state() == QAbstractSocket::UnconnectedState) {
+            socket->deleteLater();
+        } else {
+            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            socket->disconnectFromHost();
+        }
+    }
 }
 
 void ManagementServer::onAcceptError(QAbstractSocket::SocketError socketError)

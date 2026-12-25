@@ -60,13 +60,21 @@ private:
 
     // CoCo: the first connection ends when no server answers, and every one when OpenVPN fails.
     void onNoAnswer();
-    void endWithError(ErrorCode error);
+    ErrorCode startOpenVpn();
+    void releaseProcess();
+    void endLater(ErrorCode error);
+    void endWithError(ErrorCode error, int run);
+    ErrorCode endReason() const;
     bool blockAllTraffic();
+    bool writeServerAddress(const QString &hostName, const QString &address);
     bool isUp() const;
+    bool isActive() const;
     bool isBlockedAfterLoss() const;
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
-    bool m_isTrafficBlocked = false; // by the kill switch, after an error
+    bool m_isTrafficBlocked = false; // by the kill switch, after a loss
+    int m_run = 0; // changes with every start and stop
+    QString m_serverAddress;
 
     QSharedPointer<IpcProcessInterfaceReplica> m_openVpnProcess;
 };
