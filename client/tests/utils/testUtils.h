@@ -20,6 +20,11 @@ bool isEnvValueConfigured(const QString &value);
 // and values made during a run are not masked the way GitHub Actions secrets are.
 void logEnvValueState(const QString &key);
 
+// With COCO_TEST_EXPORT_DIR set, saves a key or config made in this run there: the import tests use the vpn:// keys
+// (deploy/ci/make_test_data.py), and the check for secrets in the logs needs all of them (deploy/ci/secret_values.py).
+// They open real containers, so the folder has to stay private. False when the file could not be written.
+bool saveForOtherPrograms(const QString &fileName, const QString &content);
+
 std::optional<QString> serverDescription(SecureServersRepository *repo, const QString &serverId);
 std::optional<QString> serverDescriptionAt(SecureServersRepository *repo, int index);
 
