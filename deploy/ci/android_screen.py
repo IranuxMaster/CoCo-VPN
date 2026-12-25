@@ -2,11 +2,14 @@
 
 page FILE    exit code 0 when the picture shows a page, 1 when the window is blank
 button FILE  prints "x y", the middle of the lowest wide light button; exit code 1 when there is none
+preview FILE prints a small copy of the picture as a base64 PNG, so that it can be seen from the job log alone
 
 Exit code 2: not a readable screenshot.
 """
+import base64
 import struct
 import sys
+import zlib
 from collections import Counter
 
 RGBA_8888 = 1
@@ -58,6 +61,18 @@ class Screen:
                 bottom = None
         return None
 
+    def preview(self, step=4):
+        rows = b"".join(
+            b"\0" + b"".join(row[x:x + 3] for x in range(0, self.width * 4, step * 4))
+            for row in map(self.row, range(0, self.height, step)))
+
+        def chunk(name, body):
+            return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+        size = struct.pack(">IIBBBBB", len(range(0, self.width, step)), len(range(0, self.height, step)), 8, 2, 0, 0, 0)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size) + chunk(b"IDAT", zlib.compress(rows, 9))
+                + chunk(b"IEND", b""))
+
 
 def main(command, path):
     with open(path, "rb") as picture:
@@ -69,6 +84,9 @@ def main(command, path):
         if place is None:
             return 1
         print(*place)
+        return 0
+    if command == "preview":
+        print(base64.b64encode(screen.preview()).decode())
         return 0
     raise ValueError(f"unknown command {command}")
 

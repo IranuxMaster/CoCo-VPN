@@ -19,6 +19,14 @@ collect() {
 }
 trap collect EXIT
 
+# The job log is the only evidence some readers can open, so it carries a small copy of the picture.
+preview() {
+    adb exec-out screencap > "$EVIDENCE/screen.raw" || return 0
+    echo "Picture of $1 (base64 PNG):"
+    python3 -I "$HERE/android_screen.py" preview "$EVIDENCE/screen.raw" || true
+    rm -f "$EVIDENCE/screen.raw"
+}
+
 wait_for_boot() {
     adb wait-for-device
     for _ in $(seq 120); do
@@ -63,6 +71,7 @@ for _ in $(seq 30); do
     if python3 -I "$HERE/android_screen.py" page "$EVIDENCE/screen.raw"; then drawn=yes; break; fi
 done
 adb exec-out screencap -p > "$EVIDENCE/first-page.png"
+preview "the first page"
 [ -n "$drawn" ] || fail "The app's window stayed blank"
 
 echo "Second page"
@@ -82,6 +91,7 @@ for _ in $(seq 10); do
     if grep -q 'اتصال' "$EVIDENCE/second-page.txt" && grep -q 'کلید' "$EVIDENCE/second-page.txt"; then readable=yes; break; fi
 done
 grep -v '^[[:space:]]*$' "$EVIDENCE/second-page.txt" || true
+preview "the second page"
 [ -n "$readable" ] || fail "The second page did not open in Persian"
 
 echo "Stays up"
