@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QUdpSocket>
 #include <QUuid>
 
 #include <libssh/libssh.h>
@@ -56,6 +57,7 @@ private:
     QString m_xrayPath;
     QJsonObject m_clientConfig;
     QStringList m_containerIps;
+    QUdpSocket m_localDns; // like systemd-resolved: another DNS server, on an address the tunnel does not use
 
     struct Transfer
     {
@@ -249,7 +251,8 @@ private slots:
         ssh_init();
 
         for (const char *variable : { "SELF_HOSTED_SERVER_HOST_NAME", "SELF_HOSTED_SERVER_USER_NAME", "SELF_HOSTED_SERVER_PASSWORD",
-                                      "COCO_TEST_DNSTT_CLIENT", "COCO_TEST_DNS_RESOLVER", "COCO_TEST_TARGET_ADDRESS" }) {
+                                      "COCO_TEST_DNSTT_CLIENT", "COCO_TEST_DNS_RESOLVER", "COCO_TEST_TARGET_ADDRESS",
+                                      "COCO_TEST_SERVER_ADDRESS" }) {
             if (getEnvValue(variable).isEmpty()) {
                 QSKIP(qPrintable(QString("Set ") + variable));
             }
@@ -265,6 +268,9 @@ private slots:
         m_coreController->m_installController->addEmptyServer(credentials);
         m_serverId = m_coreController->m_serversRepository->defaultServerId();
         QVERIFY(!m_serverId.isEmpty());
+
+        QVERIFY2(m_localDns.bind(QHostAddress("127.0.0.101"), 53, QAbstractSocket::DontShareAddress),
+                 qPrintable(m_localDns.errorString()));
     }
 
     void cleanupTestCase()
@@ -278,8 +284,30 @@ private slots:
         delete m_settings;
     }
 
+    // Another DNS server where the tunnel has to listen: the install says so and leaves no container behind.
+    void refusesBusyPort()
+    {
+        QUdpSocket other;
+        QVERIFY2(other.bind(QHostAddress(getEnvValue("COCO_TEST_SERVER_ADDRESS")), 53, QAbstractSocket::DontShareAddress),
+                 qPrintable(other.errorString()));
+
+        m_coreController->m_installController->setDnsttInstallHints(m_domain, QString());
+        bool wasInstalled = false;
+        const ErrorCode error = m_coreController->m_installController->installContainer(
+                m_serverId, DockerContainer::Dnstt, 53, TransportProto::Udp, wasInstalled);
+        QCOMPARE(error, ErrorCode::ServerPortAlreadyAllocatedError);
+        QVERIFY(!wasInstalled);
+
+        const auto server = m_coreController->m_serversRepository->selfHostedAdminConfig(m_serverId);
+        QVERIFY(server.has_value());
+        QVERIFY(!server->containers.contains(DockerContainer::Dnstt));
+        const QString name = ContainerUtils::containerToString(DockerContainer::Dnstt);
+        QCOMPARE(runDocker({ "ps", "-a", "--filter", "name=" + name, "--format", "{{.Names}}" }), QString());
+    }
+
     void installsContainer()
     {
+        QCOMPARE(m_localDns.state(), QAbstractSocket::BoundState);
         m_coreController->m_installController->setDnsttInstallHints(m_domain, QString());
         bool wasInstalled = false;
         const ErrorCode error = m_coreController->m_installController->installContainer(
@@ -299,6 +327,8 @@ private slots:
         m_containerIps = runDocker({ "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name })
                                  .split(' ', Qt::SkipEmptyParts);
         QVERIFY(!m_containerIps.isEmpty());
+        QCOMPARE(runDocker({ "inspect", "-f", "{{range .HostConfig.PortBindings}}{{range .}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}", name }),
+                 getEnvValue("COCO_TEST_SERVER_ADDRESS") + ":53");
 
         // The client runs the same XRay release as the server.
         m_xrayPath = m_dir.filePath("xray");

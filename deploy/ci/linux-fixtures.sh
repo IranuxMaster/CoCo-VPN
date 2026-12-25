@@ -39,6 +39,8 @@ sudo modprobe wireguard
 sudo modprobe tcp_hybla || echo "tcp_hybla is not available"
 
 sudo ip address add "$TARGET_ADDRESS/32" dev lo
+# The tunnel test plays another DNS server on port 53.
+sudo sysctl -q net.ipv4.ip_unprivileged_port_start=53
 
 echo "SSH account"
 PASSWORD=$(openssl rand -hex 24)
@@ -113,5 +115,6 @@ SELF_HOSTED_SERVER_USER_NAME=$SSH_USER
 SELF_HOSTED_SERVER_PASSWORD=$PASSWORD
 COCO_TEST_DNS_RESOLVER=udp:127.0.0.1:$RESOLVER_PORT
 COCO_TEST_TARGET_ADDRESS=$TARGET_ADDRESS
+COCO_TEST_SERVER_ADDRESS=$ROUTE_IP
 EOF
 echo "Ready"
