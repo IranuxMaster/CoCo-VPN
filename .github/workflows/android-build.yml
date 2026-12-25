@@ -30,6 +30,7 @@ on:
       - 'recipes/**'
       - 'conanfile.py'
       - 'CMakeLists.txt'
+      - 'deploy/ci/android_libraries.py'
       - '.github/workflows/android-build.yml'
 
 permissions:
@@ -155,6 +156,9 @@ jobs:
           APK=$(ls deploy/build/client/android-build/*.apk | head -1)
           cp "$APK" "deploy/artifacts/CoCoVPN_${VERSION}_android_arm64-v8a_${{ steps.keystore.outputs.kind }}-signed.apk"
           ls -l deploy/artifacts
+
+      - name: Check the APK's native libraries
+        run: python3 -I deploy/ci/android_libraries.py deploy/artifacts/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
