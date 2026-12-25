@@ -49,7 +49,7 @@ they are large and rarely relevant.
 - **Layers.** New logic goes in `client/core/`; `client/ui/controllers/` stays a thin QML adapter;
   QML holds no logic or persistence (`ARCHITECTURE.md` §7).
 - **Secrets.** Never log or commit SSH passwords, private keys, client configs, API keys or build
-  secrets. Persist secrets only through `SecureQSettings`. The CI secrets (`PROD_AGW_PUBLIC_KEY`,
+  secrets: log names and lengths, never values. Persist secrets only through `SecureQSettings`. The CI secrets (`PROD_AGW_PUBLIC_KEY`,
   `*_ENDPOINT`) stay in GitHub secrets.
 - **Shell.** Never build a remote command from raw user input. Use a script in
   `client/server_scripts/` with `$VAR` placeholders (`scriptsRegistry`, `SshSession::replaceVars`)

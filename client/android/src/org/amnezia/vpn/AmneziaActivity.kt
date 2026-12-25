@@ -246,7 +246,7 @@ class AmneziaActivity : QtActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        Log.v(TAG, "onNewIntent: $intent")
+        Log.v(TAG, "onNewIntent: ${intent?.action}")
         intent?.let(::processIntent)
     }
 
@@ -650,7 +650,7 @@ class AmneziaActivity : QtActivity() {
         require(vpnConfig.isNotBlank()) { "Blank VPN config" }
         VpnProto.get(JSONObject(vpnConfig).getString("protocol"))
     } catch (e: JSONException) {
-        Log.e(TAG, "Invalid VPN config json format: ${e.message}")
+        Log.e(TAG, "Invalid VPN config json format")
         null
     } catch (e: IllegalArgumentException) {
         Log.e(TAG, "Protocol not found: ${e.message}")

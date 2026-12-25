@@ -570,7 +570,7 @@ ErrorCode InstallController::configureContainerWorker(const ServerCredentials &c
     }
 
     if (dockerDaemonContainerMissing(stdOut, ContainerUtils::containerToString(container))) {
-        qDebug() << "configureContainerWorker: Docker daemon reports container missing/stopped, output:" << stdOut;
+        qDebug() << "configureContainerWorker: Docker daemon reports container missing/stopped";
         return ErrorCode::ServerContainerMissingError;
     }
 
@@ -1373,7 +1373,12 @@ ErrorCode InstallController::checkSshConnection(ServerCredentials &credentials, 
                                                 std::function<QString()> passphraseCallback)
 {
     SshSession sshSession;
-    ErrorCode errorCode = ErrorCode::NoError;
+
+    // CoCo: settle the server's identity before asking for a passphrase or sending anything.
+    ErrorCode errorCode = sshSession.checkHostKey(credentials);
+    if (errorCode != ErrorCode::NoError) {
+        return errorCode;
+    }
 
     if (credentials.secretData.contains("BEGIN") && credentials.secretData.contains("PRIVATE KEY")) {
         if (!passphraseCallback) {
@@ -1463,7 +1468,6 @@ ErrorCode InstallController::mountSftpDrive(const ServerCredentials &credentials
     process->waitForStarted(50);
     if (process->state() != QProcess::Running) {
         qDebug() << "mountSftpDrive process not started";
-        qDebug() << args;
         return ErrorCode::ServerContainerMissingError;
     } else {
         process->write((password + "\n").toUtf8());
@@ -1498,16 +1502,12 @@ void InstallController::updateContainerConfigAfterInstallation(DockerContainer c
 
     if (container == DockerContainer::TorWebSite) {
         if (auto* torProtocolConfig = containerConfig.getTorProtocolConfig()) {
-            qDebug() << "amnezia-tor onions" << stdOut;
-
             QString onion = stdOut;
             onion.replace("\n", "");
             torProtocolConfig->serverConfig.site = onion;
         }
     } else if (container == DockerContainer::MtProxy) {
         if (auto* mtProxyConfig = containerConfig.getMtProxyProtocolConfig()) {
-            qDebug() << "amnezia mtproxy" << stdOut;
-
             static const QRegularExpression reSecret(
                     QStringLiteral(R"(\[\*\]\s+Secret:\s+([0-9a-fA-F]{32}))"),
                     QRegularExpression::CaseInsensitiveOption);
@@ -1531,8 +1531,6 @@ void InstallController::updateContainerConfigAfterInstallation(DockerContainer c
         }
     } else if (container == DockerContainer::Telemt) {
         if (auto *telemtConfig = containerConfig.getTelemtProtocolConfig()) {
-            qDebug() << "amnezia-telemt configure stdout" << stdOut;
-
             static const QRegularExpression reSecret(
                     QStringLiteral(R"(\[\*\]\s+Secret:\s+([0-9a-fA-F]{32}))"),
                     QRegularExpression::CaseInsensitiveOption);

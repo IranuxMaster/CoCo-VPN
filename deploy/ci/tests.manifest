@@ -9,8 +9,12 @@ WebpackKeysTest 9
 WebpackShopTest 27
 DnsttUtilsTest 24
 XraySerializationTest 8
+LogMaskTest 15
+OldLogTest 3
 ConfigFormatVersionTest 8
+ReconnectTest 17
 OpenSSLLibraryTest 5
+SshHostKeyTrustTest 31
 SettingsSignalsTest 12
 UiLanguageModelAndControllerTest 5
 UiIpModelAndControllerTest 3

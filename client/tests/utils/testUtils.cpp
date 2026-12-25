@@ -6,6 +6,8 @@
 #include <QFile>
 
 #include "core/repositories/secureServersRepository.h"
+#include "core/utils/selfhosted/sshSession.h"
+#include "core/utils/selfhosted/sshTrustStore.h"
 #include "core/utils/serverConfigUtils.h"
 
 namespace amnezia::test
@@ -84,6 +86,21 @@ std::optional<QString> serverDescription(SecureServersRepository *repo, const QS
 std::optional<QString> serverDescriptionAt(SecureServersRepository *repo, int index)
 {
     return serverDescription(repo, repo->serverIdAt(index));
+}
+
+bool trustTestServer(const ServerCredentials &credentials)
+{
+    SshTrustStore *store = SshTrustStore::instance();
+    if (!store) {
+        return false;
+    }
+    SshSession session;
+    if (session.checkHostKey(credentials) == ErrorCode::NoError) {
+        return true;
+    }
+    const QString hostPort = sshHostKey::hostPortKey(credentials.hostName, credentials.port);
+    const auto pending = store->pending(hostPort);
+    return pending && store->accept(hostPort, pending->sha256);
 }
 
 } // namespace amnezia::test

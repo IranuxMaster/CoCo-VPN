@@ -79,6 +79,10 @@ jobs:
         run: |
           pip install "conan==2.28.0"
           sudo apt-get install -y -qq libxkbcommon-x11-0 libsecret-1-dev > /dev/null
+          # For the app on a virtual screen (ui_add_server.py)
+          sudo apt-get install -y -qq xvfb openbox xdotool imagemagick tesseract-ocr \
+            libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1 > /dev/null
 
       - name: Restore Conan packages
         id: conan-cache
@@ -89,6 +93,7 @@ jobs:
           restore-keys: linux-tests-conan-ubuntu-22.04-
 
       - name: Build client and tests
+        id: build
         env:
           QT_INSTALL_DIR: ${{ runner.temp }}
           AMNEZIA_BUILD_TESTS: ON
@@ -111,7 +116,23 @@ jobs:
           path: ~/.conan2
           key: ${{ steps.conan-cache.outputs.cache-primary-key }}
 
+      - name: Add a server in the app
+        env:
+          QT_ROOT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/gcc_64
+        timeout-minutes: 30
+        run: python3 deploy/ci/ui_add_server.py deploy/build
+
+      - name: Keep the pictures of the app
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: add-server-pictures
+          path: ${{ runner.temp }}/coco-ci/ui/*.png
+          retention-days: 14
+
       - name: Run tests
+        # Also when the app's run failed: one CI run then shows both results.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           QT_ROOT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/gcc_64
         run: python3 deploy/ci/run_tests.py deploy/build

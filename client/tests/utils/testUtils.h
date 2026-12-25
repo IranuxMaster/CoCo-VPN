@@ -5,6 +5,8 @@
 
 #include <QString>
 
+#include "core/utils/commonStructs.h"
+
 class SecureServersRepository;
 
 namespace amnezia::test
@@ -25,6 +27,9 @@ bool saveForOtherPrograms(const QString &fileName, const QString &content);
 
 std::optional<QString> serverDescription(SecureServersRepository *repo, const QString &serverId);
 std::optional<QString> serverDescriptionAt(SecureServersRepository *repo, int index);
+
+// CoCo: confirms the SSH host key a test server presents, as a user does on first contact.
+bool trustTestServer(const ServerCredentials &credentials);
 
 } // namespace amnezia::test
 

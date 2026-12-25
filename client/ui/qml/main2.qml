@@ -209,7 +209,9 @@ Window  {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
 
-        implicitHeight: popupErrorMessage.height
+        // On a desktop the window can be taller than the screen, so the message is centred: at the bottom it could be
+        // out of sight while it covers the page.
+        implicitHeight: GC.isDesktop() ? root.height : popupErrorMessage.height
 
         PopupType {
             id: popupErrorMessage
@@ -329,6 +331,40 @@ Window  {
             id: questionDrawer
 
             anchors.fill: parent
+        }
+    }
+
+    Item {
+        objectName: "hostKeyDrawerItem"
+
+        anchors.fill: parent
+
+        HostKeyDrawer {
+            id: hostKeyDrawer
+
+            anchors.fill: parent
+        }
+    }
+
+    Connections {
+        objectName: "sshTrustControllerConnections"
+
+        target: SshTrustController
+
+        function onIdentityShown(identity) {
+            hostKeyDrawer.show(identity)
+        }
+
+        function onMessageShown(message) {
+            PageController.showNotificationMessage(message)
+        }
+
+        function onErrorOccurred(error) {
+            PageController.showErrorMessage(error)
+        }
+
+        function onBusyChanged(busy) {
+            PageController.showBusyIndicator(busy)
         }
     }
 

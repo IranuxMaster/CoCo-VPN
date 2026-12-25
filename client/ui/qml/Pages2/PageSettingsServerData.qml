@@ -85,6 +85,7 @@ PageType {
 
     property list<QtObject> serverActions: [
         check,
+        identity,
         reboot,
         remove,
         clear,
@@ -102,6 +103,18 @@ PageType {
             PageController.showBusyIndicator(true)
             InstallController.scanServerForInstalledContainers(ServersUiController.processedServerId)
             PageController.showBusyIndicator(false)
+        }
+    }
+
+    QtObject {
+        id: identity
+
+        property bool isVisible: root.isServerWithWriteAccess
+        readonly property string title: qsTr("Server identity")
+        readonly property string description: qsTr("Check the server's SSH host key, or accept a new one after a reinstall")
+        readonly property var tColor: AmneziaStyle.color.paleGray
+        readonly property var clickedHandler: function() {
+            SshTrustController.check(ServersUiController.processedServerId)
         }
     }
 

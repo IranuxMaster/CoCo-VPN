@@ -107,6 +107,7 @@ private:
 
         QVERIFY2(credentials.isValid(), "Server credentials should be valid");
 
+        QVERIFY2(trustTestServer(credentials), "The test server should present a host key");
         QString sshOutput;
         const ErrorCode sshError =
             m_coreController->m_installController->checkSshConnection(credentials, sshOutput);

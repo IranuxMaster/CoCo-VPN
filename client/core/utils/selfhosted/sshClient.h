@@ -29,6 +29,8 @@ namespace libssh {
         ~Client() = default;
 
         ErrorCode connectToHost(const ServerCredentials &credentials);
+        // CoCo: checks the server's host key only; no password or key is sent.
+        ErrorCode checkHostKey(const ServerCredentials &credentials);
         void disconnectFromHost();
         ErrorCode executeCommand(const QString &data,
                                  const std::function<ErrorCode (const QString &, Client &)> &cbReadStdOut,
@@ -40,6 +42,7 @@ namespace libssh {
                                const QString &fileDesc);
         ErrorCode getDecryptedPrivateKey(const ServerCredentials &credentials, QString &decryptedPrivateKey, const std::function<QString()> &passphraseCallback);
     private:
+        ErrorCode openAndVerify(const ServerCredentials &credentials, bool &isNewSession);
         ErrorCode closeChannel();
         void closeScpSession();
         ErrorCode fromLibsshErrorCode();

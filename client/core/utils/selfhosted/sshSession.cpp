@@ -81,10 +81,12 @@ ErrorCode SshSession::runScript(const ServerCredentials &credentials, QString sc
             continue;
         }
 
-        qDebug().noquote() << lineToExec;
+        // Never the text of the line, only its number (empty lines not counted); scriptData() logs the script name.
+        qDebug() << "SshSession::runScript line" << i + 1 << "of" << lines.count();
 
         error = m_sshClient.executeCommand(lineToExec, cbReadStdOut, cbReadStdErr);
         if (error != ErrorCode::NoError) {
+            qWarning() << "SshSession::runScript failed at line" << i + 1 << "error" << static_cast<int>(error);
             return error;
         }
     }
@@ -209,6 +211,11 @@ ErrorCode SshSession::uploadFileToHost(const ServerCredentials &credentials, con
         return error;
     }
     return ErrorCode::NoError;
+}
+
+ErrorCode SshSession::checkHostKey(const ServerCredentials &credentials)
+{
+    return m_sshClient.checkHostKey(credentials);
 }
 
 QString SshSession::checkSshConnection(const ServerCredentials &credentials, ErrorCode &errorCode)
