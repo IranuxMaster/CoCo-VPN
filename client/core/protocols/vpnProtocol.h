@@ -66,6 +66,9 @@ public:
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
     virtual void keepTrafficBlocked() {}
 
+    // CoCo: whether a reconnect that failed is tried again at the next network change.
+    virtual bool canRetryReconnect() const { return false; }
+
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
     QString textConnectionState() const;

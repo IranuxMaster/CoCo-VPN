@@ -80,6 +80,9 @@ class ControllerImpl : public QObject {
                  const QDateTime& connectionTimestamp = QDateTime());
   void disconnected();
 
+  // CoCo: the tunnel is up. connected() follows when the server has answered.
+  void activated();
+
   // CoCo: the service could not bring the tunnel up. "trafficBlocked" is set when
   // it keeps traffic blocked until the user disconnects or a connection succeeds.
   // "noAnswer" is set when the server did not answer in time.

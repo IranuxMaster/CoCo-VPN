@@ -261,6 +261,18 @@ function Invoke-AppButton([System.Diagnostics.Process]$app, [string]$text) {
     return $false
 }
 
+# Whether the app shows a text that starts with $text, looked up in the same way.
+function Test-AppText([System.Diagnostics.Process]$app, [string]$text) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    $names = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp) | ForEach-Object {
+        $_.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } |
+        Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+    if ($names | Where-Object { $_.StartsWith($text) }) { return $true }
+    Note "  no text '$text'; the app shows: $($names -join ' | ')"
+    return $false
+}
+
 # The app itself: it imports a profile and connects (its own command-line options), with the kill switch on as by default.
 # Then the tunnel is ended, and the screenshots show what a user sees.
 function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
@@ -340,6 +352,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check ((Get-TunnelServiceCount) -eq 0) "${name}: it gave up on the server"
         Start-Sleep -Seconds 2
         $null = Save-Screenshot 'app-no-answer.png' -InLog
+        Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
         Check (Test-Internet $internetIp) "${name}: a first connection that gets no answer does not block traffic"
         $app.Kill()
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
@@ -367,7 +380,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     $internetIp = Get-InternetIp
     try {
         Check (Test-Internet $internetIp) "${name}: the internet is reachable before the test"
-        $watchdog = Start-Watchdog 330
+        $watchdog = Start-Watchdog 400
         $peer = Start-Peer $peerExe $port $true
         $good = New-Activation $peer.Config $localIp $false $true $false
         $service = Connect-Service
@@ -445,12 +458,29 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         $silent = New-Activation $peer.Config $localIp $false $true $true
         $silent.serverPort = $port + 1
         Send-Service $service $silent
-        for ($i = 0; $i -lt 40 -and -not (Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'"); $i++) { Start-Sleep -Milliseconds 250 }
+        Check ((Wait-Service $service @('activated', 'activationFailed') 40).type -eq 'activated') "${name}: the service reports that the tunnel is up, before the server has answered"
         Send-Service $service @{ type = 'failActivation' }
         $answer = Wait-Service $service @('connected', 'activationFailed') 40
+        Check ($answer.noAnswer -eq $true) "${name}: the reason is that the server did not answer"
         Check ($answer.trafficBlocked -eq $true) "${name}: a server that does not answer is reported, with traffic blocked"
         Check ((Get-TunnelServiceCount) -eq 0) "${name}: its tunnel is removed"
         Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-Internet $internetIp 10) "${name}: disconnecting ends that block"
+
+        # The same request when the service never got the activation: the app must still get an answer.
+        Send-Service $service @{ type = 'failActivation' }
+        $answer = Wait-Service $service @('activationFailed') 10
+        Check ($answer.type -eq 'activationFailed' -and $answer.noAnswer -eq $false -and $answer.trafficBlocked -eq $false) "${name}: a request without a connection is answered"
+
+        # Without a keepalive in the profile and without traffic the tunnel must still ask the server.
+        $idle = New-Activation $peer.Config $localIp $false $true $false
+        $idle.Remove('persistentKeepalive')
+        Send-Service $service $idle
+        Check ((Wait-Service $service @('connected', 'activationFailed') 20).type -eq 'connected') "${name}: an idle profile without a keepalive connects"
+        $peerState = Invoke-TunnelPipe 'CoCoVPN' "get=1`n`n"
+        Check ($peerState -match 'public_key=' -and $peerState -notmatch 'persistent_keepalive_interval=[1-9]') "${name}: and has no keepalive afterwards"
+        Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-TunnelGone) "${name}: disconnecting removes that tunnel"
 
         # The tunnel starts, but ends before the server has answered: nothing listens on this port.
         $silent = New-Activation $peer.Config $localIp $false $true $true

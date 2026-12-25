@@ -285,7 +285,8 @@ void LocalSocketController::deactivate(bool reconnecting) {
 void LocalSocketController::failActivation() {
   if (m_daemonState != eReady ||
       m_socket->state() != QLocalSocket::ConnectedState) {
-    // The service may still have an activation waiting to be read.
+    // The service may still have an activation waiting to be read. This also
+    // ends any block; without a connection the service ends it by itself.
     if (m_socket->state() == QLocalSocket::ConnectedState) {
       write(QJsonObject{{"type", "deactivate"}});
     }
@@ -461,6 +462,11 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
 
   if (type == "disconnected") {
     disconnectInternal();
+    return;
+  }
+
+  if (type == "activated") {
+    emit activated();
     return;
   }
 

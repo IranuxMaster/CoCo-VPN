@@ -328,6 +328,7 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         m_afterReconnect = [this, serverId, container, vpnConfiguration] { connectToVpn(serverId, container, vpnConfiguration); };
         return;
     }
+    m_retriesReconnect = false;
 
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
@@ -596,7 +597,10 @@ void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull() || m_isReconnecting)
         return;
 
-    if (m_connectionState != Vpn::ConnectionState::Connected) {
+    // The user interface turns "Error" into "Disconnected" after showing the message.
+    const bool isRetry = m_retriesReconnect
+            && (m_connectionState == Vpn::ConnectionState::Error || m_connectionState == Vpn::ConnectionState::Disconnected);
+    if (m_connectionState != Vpn::ConnectionState::Connected && !isRetry) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
                               .arg(QMetaEnum::fromType<Vpn::ConnectionState>().valueToKey(m_connectionState));
         return;
@@ -606,6 +610,7 @@ void VpnConnection::reconnectToVpn() {
 
     m_isReconnecting = true;
     m_hasFailed = false;
+    m_retriesReconnect = m_vpnProtocol->canRetryReconnect();
     setConnectionState(Vpn::ConnectionState::Reconnecting);
     m_vpnProtocol->stopForReconnect();
     // Not a check of the state: the end of the stop can replace every other state.
@@ -631,6 +636,7 @@ void VpnConnection::disconnectFromVpn()
         m_afterReconnect = [this] { disconnectFromVpn(); };
         return;
     }
+    m_retriesReconnect = false;
 
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
@@ -708,8 +714,10 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
     if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
         return;
 
-    if (state == Vpn::Connected)
+    if (state == Vpn::Connected) {
+        m_retriesReconnect = false;
         setTrafficBlocked(false);
+    }
 
     m_connectionState = state;
     emit connectionStateChanged(state);

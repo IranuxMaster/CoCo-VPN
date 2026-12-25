@@ -37,7 +37,8 @@ class Daemon : public QObject {
   // CoCo: the client activates again right after this.
   virtual bool deactivateForReconnect() { return deactivate(); }
   // CoCo: ends an activation whose first handshake did not come in time, and
-  // reports it with activationLost(). Does nothing once there is a handshake.
+  // reports it with activationLost(), also when there is nothing to end. Does
+  // nothing once there is a handshake.
   virtual void failActivation() {}
   virtual QJsonObject getStatus();
 

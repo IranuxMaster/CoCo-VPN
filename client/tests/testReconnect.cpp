@@ -19,7 +19,7 @@ public:
         ++starts;
         setConnectionState(Vpn::ConnectionState::Connecting);
         runOnce(duringStart);
-        setConnectionState(Vpn::ConnectionState::Connected);
+        setConnectionState(answers ? Vpn::ConnectionState::Connected : Vpn::ConnectionState::Error);
         return ErrorCode::NoError;
     }
 
@@ -36,6 +36,10 @@ public:
         isStopping = false;
     }
 
+    bool canRetryReconnect() const override { return retries; }
+
+    bool answers = true;
+    bool retries = true;
     bool reportsDisconnecting = false;
     bool isStopping = false;
     int starts = 0;
@@ -110,6 +114,68 @@ private slots:
         m_connection->reconnectToVpn();
 
         QCOMPARE(m_protocol->starts, 1);
+    }
+
+    void aLostReconnectIsTriedAgain_data()
+    {
+        QTest::addColumn<bool>("messageShown");
+        QTest::newRow("at once") << false;
+        QTest::newRow("after the user interface showed the message") << true;
+    }
+
+    void aLostReconnectIsTriedAgain()
+    {
+        QFETCH(bool, messageShown);
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        if (messageShown) {
+            m_connection->setConnectionState(Vpn::ConnectionState::Disconnected);
+        }
+
+        m_connection->reconnectToVpn(); // the next network change, still without an answer
+        QCOMPARE(m_protocol->starts, 3);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+
+        m_protocol->answers = true;
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 4);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    void noRetryWhereTheProtocolHasNone()
+    {
+        m_protocol->retries = false;
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    // A connection that failed or ended outside a reconnect is the user's to start again.
+    void noRetryWithoutAReconnect()
+    {
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 2);
+        m_protocol->setConnectionState(Vpn::ConnectionState::Error);
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    void noRetryAfterADisconnect()
+    {
+        m_protocol->answers = false;
+        m_connection->reconnectToVpn();
+        m_connection->disconnectFromVpn();
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
     }
 
     void disconnectDuringTheStop()

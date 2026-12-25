@@ -23,6 +23,7 @@ public:
     void stop() override;
     void stopForReconnect() override;
     void keepTrafficBlocked() override;
+    bool canRetryReconnect() const override { return true; }
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();
@@ -30,8 +31,19 @@ public:
 private:
 
     QScopedPointer<ControllerImpl> m_impl;
-    // Runs from start() to the first answer of the server.
-    QTimer m_answerTimer;
+    // What a started connection waits for, one after the other. Each wait has a time limit.
+    enum class Wait {
+        None,
+        Service, // the service brings the tunnel up
+        Server,  // the server's first answer
+        End      // the service ends the attempt and reports it
+    };
+    void waitFor(Wait wait);
+    void stopWaiting();
+    void onWaitTimeout();
+
+    Wait m_wait = Wait::None;
+    QTimer m_waitTimer;
     bool m_wasConnected = false;
     bool m_keepTrafficBlocked = false;
 };

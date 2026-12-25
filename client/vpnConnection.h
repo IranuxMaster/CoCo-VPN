@@ -100,6 +100,8 @@ private:
    bool m_isReconnecting = false;
    std::function<void()> m_afterReconnect;
    bool m_hasFailed = false; // an error was reported since the reconnect began
+   // The connection was lost in a reconnect, and the user has not disconnected: the next network change tries again.
+   bool m_retriesReconnect = false;
 
    bool m_trafficBlocked = false;
    void setTrafficBlocked(bool blocked);

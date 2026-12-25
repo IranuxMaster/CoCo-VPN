@@ -17,6 +17,7 @@
 #include <QTextStream>
 #include <QtGlobal>
 #include <algorithm>
+#include <utility>
 
 #include "daemon/daemonerrors.h"
 #include "dnsutilswindows.h"
@@ -45,6 +46,13 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
           &WindowsDaemon::monitorBackendFailure);
   connect(this, &WindowsDaemon::activationFailure, this,
           &WindowsDaemon::handleActivationFailure);
+  connect(this, &WindowsDaemon::connected, this, [this](const QString& pubkey) {
+    for (const ConnectionState& c : std::as_const(m_connections)) {
+      if (c.m_config.m_serverPublicKey == pubkey) {
+        m_wgutils->endFirstHandshake(c.m_config);
+      }
+    }
+  });
 }
 
 WindowsDaemon::~WindowsDaemon() {
@@ -229,7 +237,13 @@ void WindowsDaemon::monitorBackendFailure() {
 }
 
 void WindowsDaemon::failActivation() {
-  if (m_activating || m_connections.isEmpty() || hasHandshake()) {
+  if (m_activating || hasHandshake()) {
+    return;
+  }
+  if (m_connections.isEmpty()) {
+    // The activation never arrived. The app still waits for an answer.
+    logger.warning() << "There is no activation to end";
+    emit activationLost(false);
     return;
   }
   logger.warning() << "The server did not answer in time";

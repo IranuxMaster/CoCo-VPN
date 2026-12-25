@@ -116,7 +116,12 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
     if (!Daemon::instance()->activate(config)) {
       logger.error() << "Failed to activate the interface";
       activationFailed();
+      return;
     }
+#ifdef Q_OS_WIN
+    // CoCo: from here on the app waits for the server, not for the service.
+    write(QJsonObject{{"type", "activated"}});
+#endif
     return;
   }
 
