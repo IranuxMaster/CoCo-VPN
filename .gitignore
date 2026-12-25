@@ -92,7 +92,9 @@ deploy/data/macos/pf/amn.400.allowPIA.conf
 # Built application files
 *.apk
 *.aar
-# CoCo: dnstt-client copied in by client/cmake/android.cmake
+# CoCo: native libraries and dnstt-client copied in by client/cmake/android.cmake
+client/android/openvpn/src/main/jniLibs/
+client/android/wireguard/src/main/jniLibs/
 client/android/xray/src/main/jniLibs/
 *.ap_
 *.aab
