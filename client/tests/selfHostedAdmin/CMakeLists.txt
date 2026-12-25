@@ -35,7 +35,18 @@ target_link_libraries(test_dnstt_tunnel PRIVATE
     test_common
 )
 
+# CoCo: every VPN container with real traffic
+add_executable(test_tunnel_traffic
+    testTunnelTraffic.cpp
+)
+
+target_link_libraries(test_tunnel_traffic PRIVATE
+    Qt6::Test
+    test_common
+)
+
 add_test(NAME AdminSelfHostedExportTest COMMAND test_admin_self_hosted_export)
 add_test(NAME SelfHostedServerSetupTest COMMAND test_self_hosted_server_setup)
 add_test(NAME MultipleExportsTest COMMAND test_multiple_exports)
 add_test(NAME DnsttTunnelTest COMMAND test_dnstt_tunnel)
+add_test(NAME TunnelTrafficTest COMMAND test_tunnel_traffic)
