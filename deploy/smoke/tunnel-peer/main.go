@@ -43,7 +43,7 @@ var awgParams = map[string]string{
 }
 
 func main() {
-	port := flag.Int("port", 51877, "UDP port to listen on")
+	port := flag.Int("port", 31877, "UDP port to listen on")
 	awg := flag.Bool("awg", false, "use AmneziaWG obfuscation")
 	out := flag.String("out", "", "file for the client's configuration (JSON)")
 	keysPath := flag.String("keys", "", "file that keeps the keys for a restart")
@@ -66,7 +66,7 @@ func main() {
 
 	tun, tnet, err := netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr(peerIP)}, nil, mtu)
 	check(err)
-	dev := device.NewDevice(tun, patientBind{conn.NewDefaultBind()}, device.NewLogger(device.LogLevelVerbose, "peer: "))
+	dev := device.NewDevice(tun, patientBind{conn.NewDefaultBind(), uint16(*port)}, device.NewLogger(device.LogLevelVerbose, "peer: "))
 	check(dev.IpcSet(config.String()))
 	check(dev.Up())
 
@@ -96,10 +96,16 @@ func main() {
 // patientBind goes on receiving after an error. When the client has gone away, Windows answers a late packet to its
 // closed port with an error on this socket. The device takes that for the end of the socket and stops receiving for
 // good, and then no later client gets an answer.
-type patientBind struct{ conn.Bind }
+//
+// It also opens only the port that was asked for. After an error the device would go on with any free port, where no
+// client finds it.
+type patientBind struct {
+	conn.Bind
+	port uint16
+}
 
-func (b patientBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
-	fns, actualPort, err := b.Bind.Open(port)
+func (b patientBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) {
+	fns, actualPort, err := b.Bind.Open(b.port)
 	for i, receive := range fns {
 		fns[i] = func(packets [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 			for {

@@ -21,6 +21,7 @@ Then only what the task needs:
 | C++ type relationships: who calls whom, clusters, what a change touches | Graphify graph on the `graphify` branch: `git fetch --depth=1 origin graphify && git show origin/graphify:graphify-out/GRAPH_REPORT.md`; queries in `tools/graphify/README.md` |
 | Where a kind of change goes, and which files move together | `docs/ai/CHANGE_MAP.md` |
 | Build, test, CI | `docs/ai/TESTING.md` |
+| Version number, making a release | `docs/ai/RELEASE.md` |
 | Connecting to webpack.ir services | `docs/integration/WEBPACK.md` |
 | What comes next | `docs/ROADMAP.md` |
 | Taking a fix from upstream (Amnezia): which paths follow it, how a port is tested, last review | `docs/UPSTREAM.md` |
@@ -76,8 +77,10 @@ they are large and rarely relevant.
   `android-build.yml`, `android-emulator.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
   change has reviewed that commit, and the documents are updated. Only then is it merged. Never skip or weaken a
   test, or re-run a failed job, to get there. Starting a workflow by hand on a commit whose run failed counts as a re-run.
-- **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml` and `android-build.yml`. They
-  publish nothing. `deploy.yml` and the `tag-*.yml` release jobs are not to be started.
+- **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml`, `android-build.yml`,
+  `android-emulator.yml` and `release.yml` as a rehearsal. They publish nothing. A tag, and `release.yml` with
+  `dry_run=false` (it makes a draft), only when a release was asked for; publishing is the owner's own step.
+  `deploy.yml` is not to be started.
 - **webpack.ir is another project.** CoCo calls its API (`docs/integration/WEBPACK.md`) and never changes it. This
   repository is public: write nothing here about other projects beyond the API calls CoCo makes.
 

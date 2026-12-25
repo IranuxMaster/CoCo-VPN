@@ -88,6 +88,13 @@ Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
+# The address of Amnezia's gateway must not be in the program. The settings key beside it in the source shows that the
+# search works. Text in a program is stored with one or with two bytes per character.
+$programText = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($appExe))
+function Test-ProgramText([string]$text) { $programText.Contains($text) -or $programText.Contains($text.ToCharArray() -join "`0") }
+Check (Test-ProgramText 'Conf/gatewayEndpoint') 'text can be found in the program'
+Check (-not (Test-ProgramText 'gw.amnezia.org')) "the program does not hold the address of Amnezia's gateway"
+$programText = $null
 Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object { Note "  exe: $($_.Name) $($_.Length) bytes" }
 
 # 2. Service
