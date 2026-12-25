@@ -253,8 +253,10 @@ file(GLOB UI_CONTROLLERS_CPP CONFIGURE_DEPENDS
 # CoCo: webpack.ir integration (docs/integration/WEBPACK.md)
 file(GLOB WEBPACK_H CONFIGURE_DEPENDS ${CLIENT_ROOT_DIR}/core/controllers/webpack/*.h)
 file(GLOB WEBPACK_CPP CONFIGURE_DEPENDS ${CLIENT_ROOT_DIR}/core/controllers/webpack/*.cpp)
-set(HEADERS ${HEADERS} ${WEBPACK_H} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.h)
-set(SOURCES ${SOURCES} ${WEBPACK_CPP} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.cpp)
+set(HEADERS ${HEADERS} ${WEBPACK_H} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.h
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshTrustStore.h)
+set(SOURCES ${SOURCES} ${WEBPACK_CPP} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.cpp
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshTrustStore.cpp)
 
 set(HEADERS ${HEADERS}
     ${COMMON_FILES_H}

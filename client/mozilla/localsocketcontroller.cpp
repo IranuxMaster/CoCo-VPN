@@ -266,7 +266,7 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
   write(json);
 }
 
-void LocalSocketController::deactivate() {
+void LocalSocketController::deactivate(bool reconnecting) {
   logger.debug() << "Deactivating";
 
   if (m_daemonState != eReady) {
@@ -277,6 +277,7 @@ void LocalSocketController::deactivate() {
 
   QJsonObject json;
   json.insert("type", "deactivate");
+  json.insert("reconnecting", reconnecting);
   write(json);
   emit disconnected();
 }

@@ -213,6 +213,11 @@ ErrorCode SshSession::uploadFileToHost(const ServerCredentials &credentials, con
     return ErrorCode::NoError;
 }
 
+ErrorCode SshSession::checkHostKey(const ServerCredentials &credentials)
+{
+    return m_sshClient.checkHostKey(credentials);
+}
+
 QString SshSession::checkSshConnection(const ServerCredentials &credentials, ErrorCode &errorCode)
 {
     QString stdOut;

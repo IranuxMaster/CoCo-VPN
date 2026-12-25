@@ -42,7 +42,7 @@ for example `ExportController` in QML is `ExportUiController` in C++.
 | `NetworkReachabilityController` | `NetworkReachabilityController` | `client/ui/controllers/networkReachabilityController.h` | 3 |
 | `NewsModel` | `NewsModel` | `client/ui/models/newsModel.h` | 4 |
 | `OpenVpnConfigModel` | `OpenVpnConfigModel` | `client/ui/models/protocols/openvpnConfigModel.h` | 1 |
-| `PageController` | `PageController` | `client/ui/controllers/qml/pageController.h` | 87 |
+| `PageController` | `PageController` | `client/ui/controllers/qml/pageController.h` | 88 |
 | `ProtocolsModel` | `ProtocolsModel` | `client/ui/models/protocolsModel.h` | 2 |
 | `ServersModel` | `ServersModel` | `client/ui/models/serversModel.h` | 11 |
 | `ServersUiController` | `ServersUiController` | `client/ui/controllers/serversUiController.h` | 53 |
@@ -50,6 +50,7 @@ for example `ExportController` in QML is `ExportUiController` in C++.
 | `SettingsController` | `SettingsUiController` | `client/ui/controllers/settingsUiController.h` | 19 |
 | `SftpConfigModel` | `SftpConfigModel` | `client/ui/models/services/sftpConfigModel.h` | 1 |
 | `Socks5ProxyConfigModel` | `Socks5ProxyConfigModel` | `client/ui/models/services/socks5ProxyConfigModel.h` | 1 |
+| `SshTrustController` | `SshTrustUiController` | `client/ui/controllers/selfhosted/sshTrustUiController.h` | 4 |
 | `SubscriptionUiController` | `SubscriptionUiController` | `client/ui/controllers/api/subscriptionUiController.h` | 17 |
 | `SystemController` | `SystemController` | `client/ui/controllers/systemController.h` | 15 |
 | `TProxyConfigModel` | `TProxyConfigModel` | `client/ui/models/services/tProxyConfigModel.h` | 3 |
@@ -156,7 +157,7 @@ their roles through `roleNames()`; read the header for those.
 ### `InstallUiController` (QML: `InstallController`)
 
 - Callable: addEmptyServer, checkSshConnection, clearCachedProfile, clearProcessedServerCredentials, defaultPort, defaultPortChangeable, defaultTransportProto, defaultTransportProtoChangeable, dnsttNameServerHost, fetchContainerSecret, getPortForInstall, install, ipAddressRegExp, isValidDnsttDomain, mountSftpDrive, normalizeDnsttDomain, openClientSettings, openServerSettings, rebootServer, refreshContainerDiagnostics, refreshContainerStatus, removeAllContainers, removeContainer, removeServer, scanServerForInstalledContainers, setContainerEnabled, setDnsttInstallSettings, setEncryptedPassphrase, setProcessedServerCredentials, updateClientConfig, updateProtocols, updateServerConfig, validateConfig
-- Signals: apiConfigRemoved, cachedProfileCleared, cancelInstallation, configValidated, containerDiagnosticsRefreshed, containerSecretFetched, containerStatusRefreshed, installContainerFinished, installServerFinished, installationErrorOccurred, passphraseRequestFinished, passphraseRequestStarted, rebootServerFinished, removeAllContainersFinished, removeContainerFinished, removeServerFinished, scanServerFinished, serverAlreadyExists, serverIsBusy, setContainerEnabledFinished, updateContainerFinished, wrongInstallationUser
+- Signals: apiConfigRemoved, cachedProfileCleared, cancelInstallation, configValidated, containerDiagnosticsRefreshed, containerSecretFetched, containerStatusRefreshed, installContainerFinished, installServerFinished, installationErrorOccurred, passphraseRequestFinished, passphraseRequestStarted, rebootServerFinished, removeAllContainersFinished, removeContainerFinished, removeServerFinished, scanServerFinished, serverAlreadyExists, serverIdentityQuestionAsked, serverIsBusy, setContainerEnabledFinished, updateContainerFinished, wrongInstallationUser
 
 ### `IpSplitTunnelingUiController` (QML: `IpSplitTunnelingController`)
 
@@ -231,6 +232,11 @@ their roles through `roleNames()`; read the header for those.
 ### `Socks5ProxyConfigModel` (QML: `Socks5ProxyConfigModel`)
 
 - Callable: getProtocolConfig, updateModel
+
+### `SshTrustUiController` (QML: `SshTrustController`)
+
+- Callable: accept, check, dismiss
+- Signals: accepted, busyChanged, dismissed, errorOccurred, identityShown, messageShown
 
 ### `SubscriptionUiController` (QML: `SubscriptionUiController`)
 
@@ -331,7 +337,7 @@ their roles through `roleNames()`; read the header for those.
 | `Pages2/PageSettingsLogging.qml` | PageController, SettingsController, SystemController |
 | `Pages2/PageSettingsNewsDetail.qml` | NewsModel, PageController |
 | `Pages2/PageSettingsNewsNotifications.qml` | NewsModel, PageController |
-| `Pages2/PageSettingsServerData.qml` | ConnectionController, InstallController, PageController, ServersUiController, SettingsController, SubscriptionUiController |
+| `Pages2/PageSettingsServerData.qml` | ConnectionController, InstallController, PageController, ServersUiController, SettingsController, SshTrustController, SubscriptionUiController |
 | `Pages2/PageSettingsServerInfo.qml` | PageController, ServersModel, ServersUiController |
 | `Pages2/PageSettingsServerProtocol.qml` | ConnectionController, ContainersModel, InstallController, PageController, ProtocolsModel, ServersUiController |
 | `Pages2/PageSettingsServerProtocols.qml` | ContainersModel, ServersUiController |
@@ -344,7 +350,7 @@ their roles through `roleNames()`; read the header for those.
 | `Pages2/PageSetupWizardApiServicesList.qml` | ApiServicesModel, PageController |
 | `Pages2/PageSetupWizardApiTrialEmail.qml` | PageController, SubscriptionUiController |
 | `Pages2/PageSetupWizardConfigSource.qml` | ImportController, LanguageUiController, PageController, SettingsController, SubscriptionUiController, SystemController |
-| `Pages2/PageSetupWizardCredentials.qml` | InstallController, LanguageUiController, PageController, ServersUiController |
+| `Pages2/PageSetupWizardCredentials.qml` | InstallController, LanguageUiController, PageController, ServersUiController, SshTrustController |
 | `Pages2/PageSetupWizardEasy.qml` | ContainersModel, InstallController, PageController, ServersUiController |
 | `Pages2/PageSetupWizardInstalling.qml` | ContainersModel, InstallController, PageController, ServersUiController |
 | `Pages2/PageSetupWizardProtocolSettings.qml` | ContainersModel, InstallController, PageController, ServersUiController, TProxyConfigModel |
@@ -375,6 +381,7 @@ their roles through `roleNames()`; read the header for those.
 | `Components/GamepadLoader.qml` | ConnectionController |
 | `Components/HomeContainersListView.qml` | ConnectionController, PageController, ServersUiController |
 | `Components/HomeSplitTunnelingDrawer.qml` | AppSplitTunnelingController, IpSplitTunnelingController, PageController, ServersUiController |
+| `Components/HostKeyDrawer.qml` | PageController, SshTrustController |
 | `Components/InstalledAppsDrawer.qml` | AppSplitTunnelingController, PageController |
 | `Components/QuestionDrawer.qml` | PageController |
 | `Components/RenameServerDrawer.qml` | ServersUiController |
@@ -451,7 +458,7 @@ their roles through `roleNames()`; read the header for those.
 
 | File | Uses |
 |---|---|
-| `main2.qml` | ConnectionController, FocusController, InstallController, PageController, ServersUiController, SettingsController, SubscriptionUiController, SystemController |
+| `main2.qml` | ConnectionController, FocusController, InstallController, PageController, ServersUiController, SettingsController, SshTrustController, SubscriptionUiController, SystemController |
 
 ## 4. Context object -> QML files
 
@@ -483,13 +490,14 @@ their roles through `roleNames()`; read the header for those.
 - **NetworkReachabilityController**: `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`
 - **NewsModel**: `Pages2/PageSettings.qml`, `Pages2/PageSettingsNewsDetail.qml`, `Pages2/PageSettingsNewsNotifications.qml`, `Pages2/PageStart.qml`
 - **OpenVpnConfigModel**: `Pages2/PageProtocolOpenVpnSettings.qml`
-- **PageController**: `Components/ConnectButton.qml`, `Components/ConnectionTypeSelectionDrawer.qml`, `Components/HomeContainersListView.qml`, `Components/HomeSplitTunnelingDrawer.qml`, `Components/InstalledAppsDrawer.qml`, `Components/QuestionDrawer.qml`, `Components/ServersListView.qml`, `Components/SettingsContainersListView.qml`, `Components/SmartScroll.qml`, `Components/SubscriptionExpiredDrawer.qml`, `Components/UpdateSupportDrawer.qml`, `Controls2/BackButtonType.qml`, `Controls2/CaptchaDialogType.qml`, `Controls2/DrawerType2.qml`, `Controls2/PopupType.qml`, `Controls2/TopCloseButtonType.qml`, `Pages2/PageDeinstalling.qml`, `Pages2/PageDevMenu.qml`, `Pages2/PageHome.qml`, `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`, `Pages2/PageProtocolOpenVpnSettings.qml`, `Pages2/PageProtocolRaw.qml`, `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`, `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXraySnapshots.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceSftpSettings.qml`, `Pages2/PageServiceSocksProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`, `Pages2/PageServiceTorWebsiteSettings.qml`, `Pages2/PageSettings.qml`, `Pages2/PageSettingsAbout.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiInstructions.qml`, `Pages2/PageSettingsApiNativeConfigs.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsApiSupport.qml`, `Pages2/PageSettingsAppSplitTunneling.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsConnection.qml`, `Pages2/PageSettingsDns.qml`, `Pages2/PageSettingsKillSwitch.qml`, `Pages2/PageSettingsKillSwitchExceptions.qml`, `Pages2/PageSettingsLogging.qml`, `Pages2/PageSettingsNewsDetail.qml`, `Pages2/PageSettingsNewsNotifications.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServerInfo.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsServersList.qml`, `Pages2/PageSettingsShareTemplates.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageSetupWizardApiFreeInfo.qml`, `Pages2/PageSetupWizardApiPremiumInfo.qml`, `Pages2/PageSetupWizardApiServicesList.qml`, `Pages2/PageSetupWizardApiTrialEmail.qml`, `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageSetupWizardCredentials.qml`, `Pages2/PageSetupWizardEasy.qml`, `Pages2/PageSetupWizardInstalling.qml`, `Pages2/PageSetupWizardProtocolSettings.qml`, `Pages2/PageSetupWizardProtocols.qml`, `Pages2/PageSetupWizardQrReader.qml`, `Pages2/PageSetupWizardStart.qml`, `Pages2/PageSetupWizardTextKey.qml`, `Pages2/PageSetupWizardViewConfig.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageShareFullAccess.qml`, `Pages2/PageStart.qml`, `Pages2/PageUpdate.qml`, `Pages2/PageWebpackServers.qml`, `Pages2/PageWebpackShop.qml`, `main2.qml`
+- **PageController**: `Components/ConnectButton.qml`, `Components/ConnectionTypeSelectionDrawer.qml`, `Components/HomeContainersListView.qml`, `Components/HomeSplitTunnelingDrawer.qml`, `Components/HostKeyDrawer.qml`, `Components/InstalledAppsDrawer.qml`, `Components/QuestionDrawer.qml`, `Components/ServersListView.qml`, `Components/SettingsContainersListView.qml`, `Components/SmartScroll.qml`, `Components/SubscriptionExpiredDrawer.qml`, `Components/UpdateSupportDrawer.qml`, `Controls2/BackButtonType.qml`, `Controls2/CaptchaDialogType.qml`, `Controls2/DrawerType2.qml`, `Controls2/PopupType.qml`, `Controls2/TopCloseButtonType.qml`, `Pages2/PageDeinstalling.qml`, `Pages2/PageDevMenu.qml`, `Pages2/PageHome.qml`, `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`, `Pages2/PageProtocolOpenVpnSettings.qml`, `Pages2/PageProtocolRaw.qml`, `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`, `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXraySnapshots.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceSftpSettings.qml`, `Pages2/PageServiceSocksProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`, `Pages2/PageServiceTorWebsiteSettings.qml`, `Pages2/PageSettings.qml`, `Pages2/PageSettingsAbout.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiInstructions.qml`, `Pages2/PageSettingsApiNativeConfigs.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsApiSupport.qml`, `Pages2/PageSettingsAppSplitTunneling.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsConnection.qml`, `Pages2/PageSettingsDns.qml`, `Pages2/PageSettingsKillSwitch.qml`, `Pages2/PageSettingsKillSwitchExceptions.qml`, `Pages2/PageSettingsLogging.qml`, `Pages2/PageSettingsNewsDetail.qml`, `Pages2/PageSettingsNewsNotifications.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServerInfo.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsServersList.qml`, `Pages2/PageSettingsShareTemplates.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageSetupWizardApiFreeInfo.qml`, `Pages2/PageSetupWizardApiPremiumInfo.qml`, `Pages2/PageSetupWizardApiServicesList.qml`, `Pages2/PageSetupWizardApiTrialEmail.qml`, `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageSetupWizardCredentials.qml`, `Pages2/PageSetupWizardEasy.qml`, `Pages2/PageSetupWizardInstalling.qml`, `Pages2/PageSetupWizardProtocolSettings.qml`, `Pages2/PageSetupWizardProtocols.qml`, `Pages2/PageSetupWizardQrReader.qml`, `Pages2/PageSetupWizardStart.qml`, `Pages2/PageSetupWizardTextKey.qml`, `Pages2/PageSetupWizardViewConfig.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageShareFullAccess.qml`, `Pages2/PageStart.qml`, `Pages2/PageUpdate.qml`, `Pages2/PageWebpackServers.qml`, `Pages2/PageWebpackShop.qml`, `main2.qml`
 - **ProtocolsModel**: `Pages2/PageProtocolRaw.qml`, `Pages2/PageSettingsServerProtocol.qml`
 - **ServersModel**: `Components/ServersListView.qml`, `Pages2/PageDeinstalling.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsServerInfo.qml`, `Pages2/PageSettingsServersList.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageShareFullAccess.qml`, `Pages2/PageStart.qml`
 - **ServersUiController**: `Components/AdLabel.qml`, `Components/HomeContainersListView.qml`, `Components/HomeSplitTunnelingDrawer.qml`, `Components/RenameServerDrawer.qml`, `Components/ServersListView.qml`, `Components/SettingsContainersListView.qml`, `Components/SubscriptionExpiredDrawer.qml`, `Pages2/PageDeinstalling.qml`, `Pages2/PageHome.qml`, `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`, `Pages2/PageProtocolOpenVpnSettings.qml`, `Pages2/PageProtocolRaw.qml`, `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`, `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceSftpSettings.qml`, `Pages2/PageServiceSocksProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`, `Pages2/PageSettings.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiNativeConfigs.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsDns.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServerInfo.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsServerProtocols.qml`, `Pages2/PageSettingsServerServices.qml`, `Pages2/PageSettingsServersList.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageSetupWizardCredentials.qml`, `Pages2/PageSetupWizardEasy.qml`, `Pages2/PageSetupWizardInstalling.qml`, `Pages2/PageSetupWizardProtocolSettings.qml`, `Pages2/PageSetupWizardProtocols.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareFullAccess.qml`, `Pages2/PageStart.qml`, `Pages2/PageWebpackServers.qml`, `main2.qml`
 - **SettingsController**: `Components/ConnectButton.qml`, `Controls2/CaptchaDialogType.qml`, `Pages2/PageDevMenu.qml`, `Pages2/PageHome.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageSettings.qml`, `Pages2/PageSettingsAbout.qml`, `Pages2/PageSettingsApiSupport.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsConnection.qml`, `Pages2/PageSettingsDns.qml`, `Pages2/PageSettingsKillSwitch.qml`, `Pages2/PageSettingsLogging.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageSetupWizardStart.qml`, `Pages2/PageStart.qml`, `main2.qml`
 - **SftpConfigModel**: `Pages2/PageServiceSftpSettings.qml`
 - **Socks5ProxyConfigModel**: `Pages2/PageServiceSocksProxySettings.qml`
+- **SshTrustController**: `Components/HostKeyDrawer.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSetupWizardCredentials.qml`, `main2.qml`
 - **SubscriptionUiController**: `Components/ServersListView.qml`, `Components/SubscriptionExpiredDrawer.qml`, `Pages2/PageHome.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiNativeConfigs.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServersList.qml`, `Pages2/PageSetupWizardApiFreeInfo.qml`, `Pages2/PageSetupWizardApiPremiumInfo.qml`, `Pages2/PageSetupWizardApiTrialEmail.qml`, `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageStart.qml`, `main2.qml`
 - **SystemController**: `Config/GlobalConfig.qml`, `Pages2/PageProtocolXraySnapshots.qml`, `Pages2/PageSettingsApiNativeConfigs.qml`, `Pages2/PageSettingsApiSubscriptionKey.qml`, `Pages2/PageSettingsAppSplitTunneling.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsKillSwitchExceptions.qml`, `Pages2/PageSettingsLogging.qml`, `Pages2/PageSettingsShareTemplates.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageShareFullAccess.qml`, `main2.qml`
 - **TProxyConfigModel**: `Components/SettingsContainersListView.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageSetupWizardProtocolSettings.qml`
@@ -533,7 +541,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/utils/constants` | 4 | 0 |
 | `client/core/utils/containers` | 2 | 0 |
 | `client/core/utils/dnstt` | 2 | 0 |
-| `client/core/utils/selfhosted` | 8 | 1 |
+| `client/core/utils/selfhosted` | 10 | 2 |
 | `client/core/utils/serialization` | 10 | 0 |
 | `client/daemon` | 12 | 6 |
 | `client/ios/networkextension` | 1 | 0 |
@@ -568,23 +576,24 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 24 | 0 |
+| `client/tests` | 25 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 1 | 0 |
 | `client/tests/selfHostedAdmin` | 4 | 0 |
+| `client/tests/ssh` | 1 | 0 |
 | `client/tests/utils` | 3 | 1 |
 | `client/tests/webpack` | 4 | 2 |
 | `client/ui/controllers` | 22 | 11 |
 | `client/ui/controllers/api` | 6 | 3 |
 | `client/ui/controllers/qml` | 6 | 3 |
-| `client/ui/controllers/selfhosted` | 4 | 2 |
+| `client/ui/controllers/selfhosted` | 6 | 3 |
 | `client/ui/controllers/webpack` | 2 | 1 |
 | `client/ui/models` | 22 | 12 |
 | `client/ui/models/api` | 12 | 6 |
 | `client/ui/models/protocols` | 12 | 6 |
 | `client/ui/models/services` | 12 | 6 |
 | `client/ui/qml` | 1 | 0 |
-| `client/ui/qml/Components` | 23 | 0 |
+| `client/ui/qml/Components` | 24 | 0 |
 | `client/ui/qml/Config` | 1 | 0 |
 | `client/ui/qml/Controls2` | 41 | 0 |
 | `client/ui/qml/Filters` | 1 | 0 |

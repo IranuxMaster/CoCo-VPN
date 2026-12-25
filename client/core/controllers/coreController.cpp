@@ -146,6 +146,10 @@ void CoreController::initRepositories()
     m_serversRepository = new SecureServersRepository(m_settings, this);
     m_appSettingsRepository = new SecureAppSettingsRepository(m_settings, this);
 
+    // CoCo: every SSH connection asks this store which host keys the user has confirmed.
+    m_sshTrustStore = new SshTrustStore(m_settings, this);
+    SshTrustStore::setInstance(m_sshTrustStore);
+
     if (m_vpnConnection) {
         m_vpnConnection->setRepositories(m_serversRepository, m_appSettingsRepository);
     }
@@ -190,6 +194,9 @@ void CoreController::initControllers()
                                                      m_tProxyConfigModel,
                                                      m_connectionController, this);
     setQmlContextProperty("InstallController", m_installUiController);
+
+    m_sshTrustUiController = new SshTrustUiController(m_sshTrustStore, m_serversController, this);
+    setQmlContextProperty("SshTrustController", m_sshTrustUiController);
 
     m_importController = new ImportUiController(m_importCoreController, this);
     setQmlContextProperty("ImportController", m_importController);

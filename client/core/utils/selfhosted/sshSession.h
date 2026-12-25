@@ -39,6 +39,9 @@ public:
                                  const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdOut = nullptr,
                                  const std::function<ErrorCode(const QString &, libssh::Client &)> &cbReadStdErr = nullptr);
 
+    // CoCo: checks the server's host key only; no password or key is sent.
+    ErrorCode checkHostKey(const ServerCredentials &credentials);
+
     QString checkSshConnection(const ServerCredentials &credentials, ErrorCode &errorCode);
 
     ErrorCode getDecryptedPrivateKey(const ServerCredentials &credentials, QString &decryptedPrivateKey,

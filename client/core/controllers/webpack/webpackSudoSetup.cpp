@@ -113,6 +113,7 @@ namespace webpack
         ssh_options_set(session, SSH_OPTIONS_USER, user.constData());
         ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &timeout);
         ssh_options_set(session, SSH_OPTIONS_LOG_VERBOSITY, &verbosity);
+        sshHostKey::isolateSession(session);
 
         auto finish = [&](SudoSetupResult::Outcome outcome) {
             if (ssh_is_connected(session)) {

@@ -13,6 +13,31 @@ import "../Controls2/TextTypes"
 PageType {
     id: root
 
+    // Continue stopped to ask about the server's identity; the answer starts it again.
+    property bool isWaitingForIdentity: false
+
+    Connections {
+        target: InstallController
+
+        function onServerIdentityQuestionAsked() {
+            root.isWaitingForIdentity = true
+        }
+    }
+
+    Connections {
+        target: SshTrustController
+
+        function onAccepted() {
+            if (root.isWaitingForIdentity) {
+                root.openConnection()
+            }
+        }
+
+        function onDismissed() {
+            root.isWaitingForIdentity = false
+        }
+    }
+
     BackButtonType {
         id: backButton
 
@@ -112,25 +137,7 @@ PageType {
                 text: qsTr("Continue")
 
                 clickedFunc: function() {
-                    if (!root.isCredentialsFilled()) {
-                        return
-                    }
-
-                    var _hostname = listView.itemAtIndex(vars.hostnameIndex).children[0].textField.text
-                    var _username = listView.itemAtIndex(vars.usernameIndex).children[0].textField.text
-                    var _secretData = listView.itemAtIndex(vars.secretDataIndex).children[0].textField.text
-
-                    InstallController.setProcessedServerCredentials(_hostname, _username, _secretData)
-                    ServersUiController.setProcessedServerId("")
-
-                    PageController.showBusyIndicator(true)
-                    var isConnectionOpened = InstallController.checkSshConnection()
-                    PageController.showBusyIndicator(false)
-                    if (!isConnectionOpened) {
-                        return
-                    }
-
-                    PageController.goToPage(PageEnum.PageSetupWizardEasy)
+                    root.openConnection()
                 }
             }
 
@@ -192,6 +199,30 @@ PageType {
                 Keys.onReturnPressed: this.clicked()
             }
         }
+    }
+
+    function openConnection() {
+        root.isWaitingForIdentity = false
+
+        if (!root.isCredentialsFilled()) {
+            return
+        }
+
+        var _hostname = listView.itemAtIndex(vars.hostnameIndex).children[0].textField.text
+        var _username = listView.itemAtIndex(vars.usernameIndex).children[0].textField.text
+        var _secretData = listView.itemAtIndex(vars.secretDataIndex).children[0].textField.text
+
+        InstallController.setProcessedServerCredentials(_hostname, _username, _secretData)
+        ServersUiController.setProcessedServerId("")
+
+        PageController.showBusyIndicator(true)
+        var isConnectionOpened = InstallController.checkSshConnection()
+        PageController.showBusyIndicator(false)
+        if (!isConnectionOpened) {
+            return
+        }
+
+        PageController.goToPage(PageEnum.PageSetupWizardEasy)
     }
 
     function isCredentialsFilled() {

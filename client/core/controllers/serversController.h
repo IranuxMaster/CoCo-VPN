@@ -54,6 +54,8 @@ public:
     std::optional<ApiV2ServerConfig> apiV2Config(const QString &serverId) const;
     std::optional<SelfHostedAdminServerConfig> selfHostedAdminConfig(const QString &serverId) const;
     ServerCredentials getServerCredentials(const QString &serverId) const;
+    // CoCo: whether a server managed over SSH has this address, written as sshHostKey::hostPortKey does.
+    bool hasServerAt(const QString &hostPort) const;
     QMap<DockerContainer, ContainerConfig> getServerContainersMap(const QString &serverId) const;
     DockerContainer getDefaultContainer(const QString &serverId) const;
     ContainerConfig getContainerConfig(const QString &serverId, DockerContainer container) const;
