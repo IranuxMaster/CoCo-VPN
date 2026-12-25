@@ -51,6 +51,8 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
         for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $configPath); $i++) { Start-Sleep -Milliseconds 500 }
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
     } catch {
+        # Its last lines say why it did not start, for example a port that Windows keeps. They hold no key.
+        Get-Content -LiteralPath (Join-Path $OutputDirectory "peer-$port.err.log") -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Note "  peer: $_" }
         if (-not $process.HasExited) { $process.Kill() }
         throw
     } finally {
@@ -364,6 +366,23 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
         Check (Test-Internet $internetIp) "${name}: a first connection that gets no answer does not block traffic"
         $app.Kill()
+        $app.WaitForExit()
+
+        # A second server, whose XRay settings cannot be used (the REALITY key is not a key): the page says so.
+        $link = 'vless://00000000-0000-4000-8000-000000000001@203.0.113.10:443?type=tcp&security=reality&sni=example.com&fp=chrome&pbk=not-a-key&sid=01#damaged'
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        @('--import', $link, '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        $isReasonShown = $false
+        for ($i = 0; $i -lt 10 -and -not $isReasonShown; $i++) {
+            Start-Sleep -Seconds 2
+            $isReasonShown = Test-AppText $app 'راه‌اندازی نشد'
+        }
+        $null = Save-Screenshot 'app-start-error.png' -InLog
+        Check $isReasonShown "${name}: it says in Persian why a connection could not start"
+        Check (Test-Internet $internetIp) "${name}: a connection that could not start does not block traffic"
+        $app.Kill()
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
@@ -555,15 +574,16 @@ function Test-AllTunnels {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882' -Action Allow
+    # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882' -Action Allow
     try {
-        Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
-        Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
+        Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
+        Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
-        Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
+        Test-Tunnel 'AmneziaWG' $peerExe $localIp 31879 $true $false
         # Last, because they take the runner offline for a moment.
-        Test-App 'app' $peerExe $localIp 51882
-        Test-KillSwitch 'kill switch' $peerExe $localIp 51880
+        Test-App 'app' $peerExe $localIp 31882
+        Test-KillSwitch 'kill switch' $peerExe $localIp 31880
     } finally {
         $rule | Remove-NetFirewallRule
     }

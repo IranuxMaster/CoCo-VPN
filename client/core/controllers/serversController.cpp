@@ -1,4 +1,5 @@
 #include "serversController.h"
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/protocolEnum.h"
 #include "core/utils/selfhosted/sshHostKey.h"
@@ -203,6 +204,10 @@ QVector<ServerDescription> ServersController::buildServerDescriptions(bool isAmn
 
 QMap<DockerContainer, ContainerConfig> ServersController::getServerContainersMap(const QString &serverId) const
 {
+    if (amneziaApiPolicy::isBlockedSubscription(m_serversRepository->serverKind(serverId))) {
+        return {}; // CoCo: nothing in it can be used, so the pages show no protocols
+    }
+
     switch (m_serversRepository->serverKind(serverId)) {
     case serverConfigUtils::ConfigType::SelfHostedAdmin: {
         const auto cfg = m_serversRepository->selfHostedAdminConfig(serverId);
