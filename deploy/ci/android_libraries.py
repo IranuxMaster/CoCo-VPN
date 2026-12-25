@@ -14,14 +14,15 @@ import struct
 import sys
 import zipfile
 
-# What the Kotlin code loads by name, and what those libraries need
-EXPECTED = {"libwg-go.so", "libck-ovpn-plugin.so", "libovpn3.so", "libovpnutil.so", "librsapss.so", "libgojni.so"}
+# What the Kotlin code loads by name, what those libraries need, and the DNS tunnel's program
+EXPECTED = {"libwg-go.so", "libck-ovpn-plugin.so", "libovpn3.so", "libovpnutil.so", "librsapss.so", "libgojni.so",
+            "libdnstt.so"}
 # Loaded in the screen process by AmneziaActivity.loadLibs
 SCREEN_PROCESS = {"librsapss.so"}
 
 
 def sections(data):
-    """Yields (name, type, offset, size, linked section's offset) for each section of a 64-bit little-endian ELF file."""
+    """Yields (name, type, offset, size, linked section's offset) for each section of a 64-bit ELF file."""
     if data[:6] != b"\x7fELF\x02\x01":
         raise ValueError("not a 64-bit ELF file")
     table, = struct.unpack_from("<Q", data, 40)
@@ -41,13 +42,19 @@ def needed(data):
         if kind == 6:  # SHT_DYNAMIC
             for tag, value in struct.iter_unpack("<QQ", data[offset:offset + size]):
                 if tag == 1:  # DT_NEEDED
-                    found.add(text(data, strings + value))
+                    found.add(text(data, strings + value).rsplit("/", 1)[-1])
     return found
+
+
+def in_libs_xml(resources, abi, name):
+    """True when Qt's libs.xml lists the library, as androiddeployqt writes it: without "lib" and ".so"."""
+    entry = f"{abi};{name[3:-3]}\0"
+    return entry.encode() in resources or entry.encode("utf-16-le") in resources
 
 
 def check(apk):
     problems, go_names = [], set()
-    listed = apk.read("resources.arsc")  # holds Qt's libs.xml
+    resources = apk.read("resources.arsc")  # holds Qt's libs.xml
     by_abi = {}
     for path in apk.namelist():
         match = re.fullmatch(r"lib/([^/]+)/([^/]+\.so)", path)
@@ -69,7 +76,12 @@ def check(apk):
         if not {"libwg-go.so", "libck-ovpn-plugin.so"} & set(paths) <= go:
             problems.append(f"{abi}: a known Go library was not recognised")
         # Qt's libraries, its plugins and the app itself carry the ABI in their names
-        reached = {name: name for name in needs if name.endswith(f"_{abi}.so") or name in SCREEN_PROCESS}
+        listed = {name for name in needs if in_libs_xml(resources, abi, name)}
+        own = {name for name in needs if name.endswith(f"_{abi}.so")}
+        qt = f"libQt6Core_{abi}.so"
+        if qt not in listed or not any(qt in needs[name] for name in own):
+            problems.append(f"{abi}: what Qt loads could not be read")
+        reached = {name: name for name in own | listed | SCREEN_PROCESS}
         waiting = list(reached)
         while waiting:
             name = waiting.pop()
@@ -80,9 +92,6 @@ def check(apk):
         for name in sorted(go):
             if name in reached:
                 problems.append(f"{abi}: the screen process loads {name}: {reached[name]}")
-            entry = f"{abi};{name[3:-3]}"  # as androiddeployqt writes it, without "lib" and ".so"
-            if entry.encode() in listed or entry.encode("utf-16-le") in listed:
-                problems.append(f"{abi}: Qt's libs.xml lists {name}")
         go_names |= go
     return problems, go_names
 

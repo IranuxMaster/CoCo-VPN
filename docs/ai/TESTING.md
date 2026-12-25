@@ -6,7 +6,7 @@
 |---|---|---|
 | Windows installer | `deploy\build.bat --installer ifw` | What CI runs. Needs MSVC 2022 x64 (`ilammy/msvc-dev-cmd`), Qt 6.10.1 `win64_msvc2022_64` with `qtremoteobjects qt5compat qtshadertools` and `tools_ifw`, Conan 2.28 (`pip install "conan==2.28.0"`), `QT_INSTALL_DIR` set. Output `deploy/build/CoCoVPN_*_windows_x64.exe`. |
 | Linux / macOS | `deploy/build.sh` | `-b <dir>` build folder (default `deploy/build`), `-t <target>`, `-f` clean, `--installer <name>` |
-| Android APK | `deploy/build.sh -t android --sign --abi arm64-v8a` | What `android-build.yml` runs on `ubuntu-latest`: Qt 6.10.1 `linux_gcc_64` + `android_arm64_v8a`, NDK 27.0.11718014, Java 17, Conan 2.28, `QT_ANDROID_KEYSTORE_*` set. Output `deploy/build/client/android-build/*.apk`, uploaded as `CoCoVPN_<version>_android_arm64-v8a_<release|test>-signed.apk`. |
+| Android APK | `deploy/build.sh -t android --sign --abi arm64-v8a` (start with a clean `deploy/build` when a native library moved: old copies stay in `android-build/libs`) | What `android-build.yml` runs on `ubuntu-latest`: Qt 6.10.1 `linux_gcc_64` + `android_arm64_v8a`, NDK 27.0.11718014, Java 17, Conan 2.28, `QT_ANDROID_KEYSTORE_*` set. Output `deploy/build/client/android-build/*.apk`, uploaded as `CoCoVPN_<version>_android_arm64-v8a_<release|test>-signed.apk`. |
 | iOS / macOS NE | upstream scripts (`deploy.yml` jobs) | Not exercised by CoCo yet. |
 
 The first build compiles the Conan recipes in `recipes/` (OpenSSL, libssh, OpenVPN, awg, xray
