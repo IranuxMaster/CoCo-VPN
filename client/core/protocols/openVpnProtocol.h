@@ -57,6 +57,7 @@ private:
 
     // CoCo: the first connection ends when no server answers.
     void onNoAnswer();
+    void endStartWithError(ErrorCode error);
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
 

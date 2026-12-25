@@ -267,8 +267,13 @@ ErrorCode OpenVpnProtocol::start()
     });
     m_openVpnProcess->setArguments(arguments);
 
-    connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred,
-            [&](QProcess::ProcessError error) { qDebug() << "PrivilegedProcess errorOccurred" << error; });
+    connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred, this, [this](QProcess::ProcessError error) {
+        qDebug() << "PrivilegedProcess errorOccurred" << error;
+        if (error == QProcess::FailedToStart) {
+            // No "finished" follows, so nothing else would end the wait. Later, because the stop releases the sender.
+            QTimer::singleShot(0, this, [this] { endStartWithError(ErrorCode::OpenVpnExecutableMissing); });
+        }
+    });
 
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::stateChanged,
             [&](QProcess::ProcessState newState) { qDebug() << "PrivilegedProcess stateChanged" << newState; });
@@ -372,22 +377,28 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
 
 void OpenVpnProtocol::onNoAnswer()
 {
+    if (!m_wasConnected) {
+        endStartWithError(ErrorCode::TunnelNoAnswer);
+    }
+}
+
+void OpenVpnProtocol::endStartWithError(ErrorCode error)
+{
     // The stop below releases the process, so it must not run inside one of this protocol's own waits.
     if (QThread::currentThread()->loopLevel() > 1) {
-        QTimer::singleShot(20, this, &OpenVpnProtocol::onNoAnswer);
+        QTimer::singleShot(20, this, [this, error] { endStartWithError(error); });
         return;
     }
-    if (m_wasConnected
-        || (m_connectionState != Vpn::ConnectionState::Connecting && m_connectionState != Vpn::ConnectionState::Reconnecting)) {
+    if (m_connectionState != Vpn::ConnectionState::Connecting && m_connectionState != Vpn::ConnectionState::Reconnecting) {
         return;
     }
-    qWarning() << "OpenVpnProtocol: no server has answered";
+    qWarning() << "OpenVpnProtocol: the connection did not start" << error;
     if (m_openVpnProcess) {
         // Its end is no news after the error.
         disconnect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::finished, this, nullptr);
     }
     stop();
-    setLastError(ErrorCode::TunnelNoAnswer);
+    setLastError(error);
 }
 
 void OpenVpnProtocol::updateVpnGateway(const QString &line)

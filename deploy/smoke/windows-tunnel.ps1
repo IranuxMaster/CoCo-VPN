@@ -1,8 +1,8 @@
 # The VPN part of windows-smoke.ps1, which loads this file and provides Note and Check.
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
-# through it. Five rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, and the
-# kill switch when a connection ends or fails. Not covered: the app's other buttons, a remote server, the kill switch with
+# through it. Six rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, the
+# kill switch when a connection ends or fails, and the app with the real OpenVPN program. Not covered: the app's other buttons, a remote server, the kill switch with
 # all traffic in the tunnel, split tunnelling and a default route through the tunnel.
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
@@ -545,6 +545,116 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     }
 }
 
+# A certificate that signs itself, as text for an OpenVPN config, and its fingerprint.
+function New-OpenVpnIdentity([string]$name) {
+    $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+    $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=$name", $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+    $hash = $certificate.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    return [pscustomobject]@{
+        Text = "<cert>`n$($certificate.ExportCertificatePem())`n</cert>`n<key>`n$($key.ExportPkcs8PrivateKeyPem())`n</key>"
+        Fingerprint = ($hash -split '(..)' | Where-Object { $_ }) -join ':'
+    }
+}
+
+function Get-OpenVpnCount { @(Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue).Count }
+
+function Wait-AppText([System.Diagnostics.Process]$app, [string]$text, [int]$seconds) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $seconds) {
+        if (Test-AppText $app $text) { return $true }
+        Start-Sleep -Seconds 2
+    }
+    return $false
+}
+
+# The app with the real OpenVPN program: a server that does not answer, one that does, and a program that cannot start.
+# The app is in Persian since Test-App, and its first server is the one imported there.
+function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
+    Note "Tunnel round: $name"
+    $internetIp = Get-InternetIp
+    $directory = Join-Path $env:TEMP 'openvpn-server'
+    $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
+    $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
+    try {
+        $watchdog = Start-Watchdog 420
+        $serverIdentity = New-OpenVpnIdentity 'server'
+        $clientIdentity = New-OpenVpnIdentity 'client'
+        $profileText = @('client', 'dev tun', 'proto udp', "remote $localIp $port", 'nobind', 'ifconfig 10.77.0.2 10.77.0.1',
+            "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
+
+        # Holds the port and says nothing.
+        $silent = [System.Net.Sockets.UdpClient]::new($port)
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        @('--import', $profileText, '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        for ($i = 0; $i -lt 120 -and (Get-OpenVpnCount) -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        Check ((Get-OpenVpnCount) -eq 1) "${name}: the app started OpenVPN"
+        Start-Sleep -Seconds 45
+        Check ((Get-OpenVpnCount) -eq 1) "${name}: it still waits for the server after 45 s"
+        while ($watch.Elapsed.TotalSeconds -lt 90 -and (Get-OpenVpnCount) -gt 0) { Start-Sleep -Milliseconds 500 }
+        Note "  OpenVPN ended after $([Math]::Round($watch.Elapsed.TotalSeconds)) s"
+        Check ((Get-OpenVpnCount) -eq 0) "${name}: it gave up on the server"
+        Start-Sleep -Seconds 3
+        $null = Save-Screenshot 'openvpn-no-answer.png' -InLog
+        Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
+        Check (Wait-Internet $internetIp 15) "${name}: the internet works after that"
+        $app.Kill(); $app.WaitForExit()
+        Check ($silent.Available -gt 0) "${name}: OpenVPN had asked the server"
+        $silent.Dispose(); $silent = $null
+
+        # The same program under another name, because the app ends every other openvpn.exe. It has no network adapter.
+        Copy-Item -LiteralPath $program.DirectoryName -Destination $directory -Recurse -Force
+        $serverExe = Join-Path $directory 'openvpn-server.exe'
+        Move-Item -LiteralPath (Join-Path $directory 'openvpn.exe') -Destination $serverExe -Force
+        $serverConfig = Join-Path $directory 'server.conf'
+        @('dev null', 'proto udp', "lport $port", 'tls-server', 'dh none', "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n" |
+            Set-Content -LiteralPath $serverConfig -Encoding ascii
+        $serverLog = Join-Path $directory 'server.log'
+        $server = Start-Process -FilePath $serverExe -ArgumentList '--config', "`"$serverConfig`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverLog
+
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        @('--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
+        Check (@(Get-NetIPAddress -IPAddress '10.77.0.2' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
+        $null = Save-Screenshot 'openvpn-connected.png' -InLog
+        Start-Sleep -Seconds 70
+        Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
+        Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
+        Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
+        $app.Kill(); $app.WaitForExit()
+
+        # A program that is not there.
+        $moved = Join-Path $program.DirectoryName 'openvpn.moved'
+        for ($i = 0; $i -lt 20 -and (Get-OpenVpnCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+        Move-Item -LiteralPath $program.FullName -Destination $moved
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'فایل اجرایی' 40) "${name}: a program that cannot start ends the attempt with a reason"
+        $null = Save-Screenshot 'openvpn-missing.png' -InLog
+        Check (Wait-Internet $internetIp 15) "${name}: the internet works after that too"
+        Check (-not $watchdog.HasExited) "${name}: the app, not the watchdog, ended each attempt"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill() }
+        if ($silent) { $silent.Dispose() }
+        if ($server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit() }
+        Get-Content -LiteralPath (Join-Path $directory 'server.log') -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Note "  server: $_" }
+        Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force
+        if ($moved -and (Test-Path -LiteralPath $moved)) { Move-Item -LiteralPath $moved -Destination $program.FullName }
+        Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+        if (-not (Wait-Internet $internetIp 15)) {
+            Note '  the internet did not come back: ending the service'
+            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+        }
+        if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+    }
+}
+
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -555,7 +665,7 @@ function Test-AllTunnels {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882' -Action Allow
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882', '51886' -Action Allow
     try {
         Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
@@ -564,6 +674,8 @@ function Test-AllTunnels {
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 51882
         Test-KillSwitch 'kill switch' $peerExe $localIp 51880
+        # After the app round, which imports the first server and sets the language.
+        Test-OpenVpn 'OpenVPN' $localIp 51886
     } finally {
         $rule | Remove-NetFirewallRule
     }
