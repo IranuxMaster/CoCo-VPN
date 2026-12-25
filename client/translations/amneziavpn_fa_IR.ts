@@ -6399,6 +6399,11 @@ Features:
         <translation>آدرس خالی برای اتصال ⁦VPN⁩ در دسترس نیست.</translation>
     </message>
     <message>
+        <location filename="../core/utils/errorStrings.cpp" line="84"/>
+        <source>This version of CoCo VPN does not support OpenVPN on this device. Ask for a profile with another protocol, such as AmneziaWG or XRay.</source>
+        <translation>این نسخهٔ CoCo VPN روی این دستگاه از OpenVPN پشتیبانی نمی‌کند. پروفایلی با پروتکل دیگر، مثل AmneziaWG یا XRay، بخواهید.</translation>
+    </message>
+    <message>
         <location filename="../core/utils/errorStrings.cpp" line="71"/>
         <source>Backup files cannot be imported here. Use &apos;Restore from backup&apos; instead.</source>
         <translation>فایل‌های پشتیبان را نمی‌توان از اینجا وارد کرد. به‌جای آن از &apos;بازیابی از نسخه پشتیبان&apos; استفاده کنید.</translation>
