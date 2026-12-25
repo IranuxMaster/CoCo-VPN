@@ -2,6 +2,7 @@
 #define TESTCORECONTROLLER_H
 
 #include "core/controllers/coreController.h"
+#include "logger.h"
 
 class TestCoreController final : public CoreController
 {
@@ -40,6 +41,10 @@ public:
         , m_servicesCatalogUiController(servicesCatalogUiControllerProtected())
         , m_apiNewsUiController(apiNewsUiControllerProtected())
     {
+        // Lets deploy/ci/run_tests.py check what the app writes to its own log file
+        if (qEnvironmentVariableIsSet("COCO_TEST_APP_LOG") && !Logger::init(false)) {
+            qFatal("The app's log file could not be opened");
+        }
     }
 
     SecureServersRepository *m_serversRepository;
