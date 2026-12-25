@@ -1,36 +1,33 @@
-set AmneziaPath=%~dp0
-echo %AmneziaPath%
-
+rem CoCo VPN only: other VPN apps must stay as they are. The installer looks for this line (controlscript.js).
 rem Define directories for logs
-set "ORG_DIR=%AppData%\AmneziaVPN.ORG"
-set "USER_APP_DIR=%ORG_DIR%\AmneziaVPN"
-set "USER_LOG_DIR=%USER_APP_DIR%\log"
-set "SYS_APP_DIR=%ProgramData%\AmneziaVPN"
-set "SYS_LOG_DIR=%SYS_APP_DIR%\log"
-set "SYS_LOG_FILE=%SYS_LOG_DIR%\AmneziaVPN-service.log"
+set "USER_ORG_DIR=%AppData%\CoCoVPN"
+set "USER_APP_DIR=%USER_ORG_DIR%\CoCoVPN"
+set "SYS_APP_DIR=%ProgramData%\CoCoVPN"
 
-timeout /t 1
-sc stop CoCoVPN-service
-sc delete CoCoVPN-service
-sc stop AmneziaVPN-service
-sc delete AmneziaVPN-service
-sc stop AmneziaWGTunnel$AmneziaVPN
-sc delete AmneziaWGTunnel$AmneziaVPN
-taskkill /IM "AmneziaVPN-service.exe" /F
-taskkill /IM "CoCoVPN-service.exe" /F
-taskkill /IM "AmneziaVPN.exe" /F
 taskkill /IM "CoCoVPN.exe" /F
+sc stop CoCoVPN-service
+rem The service releases the split tunnel driver when it stops by itself
+for /L %%i in (1,1,15) do (
+    sc query CoCoVPN-service | find "STOPPED" >nul && goto stopped
+    ping -n 2 127.0.0.1 >nul
+)
+:stopped
+sc delete CoCoVPN-service
+sc stop AmneziaWGTunnel$CoCoVPN
+sc delete AmneziaWGTunnel$CoCoVPN
+taskkill /IM "CoCoVPN-service.exe" /F
+sc stop CoCoVPNSplitTunnel
+sc delete CoCoVPNSplitTunnel
 
-rem Delete the service log file under ProgramData
-if exist "%SYS_LOG_FILE%" del /F /Q "%SYS_LOG_FILE%"
-if exist "%SYS_LOG_DIR%" rmdir /S /Q "%SYS_LOG_DIR%"
+rem Delete the service log under ProgramData
+if exist "%SYS_APP_DIR%\log" rmdir /S /Q "%SYS_APP_DIR%\log"
 rem Try to remove application dir if empty
 rd "%SYS_APP_DIR%" 2>nul
 
 rem Delete client logs under current user's AppData\Roaming (Organization\Application)
-if exist "%USER_LOG_DIR%" rmdir /S /Q "%USER_LOG_DIR%"
+if exist "%USER_APP_DIR%\log" rmdir /S /Q "%USER_APP_DIR%\log"
 rem Try to remove app and org directories if empty
 rd "%USER_APP_DIR%" 2>nul
-rd "%ORG_DIR%" 2>nul
+rd "%USER_ORG_DIR%" 2>nul
 
 exit /b 0

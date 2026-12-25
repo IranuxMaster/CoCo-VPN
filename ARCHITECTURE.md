@@ -143,7 +143,9 @@ the Amnezia gateway features.
 
 The app's internal names are still Amnezia's (`PROJECT AmneziaVPN`, `AmneziaApplication`,
 `amnezia::` namespace, `AmneziaVPN-service`, translation file names). The brand is set in
-`client/cmake/branding/common.cmake`, installer scripts, `metadata/` and `.rc.in` files. Do not rename
+`client/cmake/branding/common.cmake`, installer scripts, `metadata/` and `.rc.in` files. On Windows every name that the
+system sees is CoCo's own, so that the app works beside an installed AmneziaVPN: `docs/ai/CHANGE_MAP.md`, "Windows
+identity". Do not rename
 internal identifiers: it would make every upstream merge conflict.
 
 ## 6. Relationship to upstream
