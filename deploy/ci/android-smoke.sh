@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the CoCo VPN test APK on the running emulator, opens its second page and reads the Persian text there.
+# Starts the CoCo VPN test APK on the running emulator, opens its second page and reads the Persian text there,
+# then opens an OpenVPN file, which the Android app must refuse.
 # Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots.
 set -euo pipefail
 
@@ -17,7 +18,30 @@ collect() {
     adb shell dumpsys window windows > "$EVIDENCE/windows.txt" 2>&1 || true
     adb exec-out screencap -p > "$EVIDENCE/last-screen.png" 2>/dev/null || true
 }
-trap collect EXIT
+
+# On a failure the job log also shows what Android did with the app: starts, ends and crashes of its processes.
+explain() {
+    echo "::group::Android's record of the app"
+    adb logcat -d -b events 2> /dev/null | grep -E 'am_|wm_' | grep "$PACKAGE" | tail -n 40 || true
+    adb logcat -d -b crash 2> /dev/null | tail -n 80 || true
+    adb logcat -d -s ActivityManager:I ActivityTaskManager:I AndroidRuntime:E DEBUG:F libc:F 2> /dev/null | grep "$PACKAGE" | tail -n 40 || true
+    echo "::endgroup::"
+    echo "::group::Why Android says the app ended, and the app's own log"
+    adb shell dumpsys activity exit-info "$PACKAGE" 2> /dev/null | head -n 60 || true
+    local pid
+    for pid in $(adb logcat -d -b events -s am_proc_start 2> /dev/null | grep -F ",$PACKAGE," | sed -E 's/.*\[[0-9]+,([0-9]+),.*/\1/' | tail -n 3); do
+        echo "--- process $pid"
+        adb logcat -d --pid="$pid" 2> /dev/null | tail -n 150 || true
+    done
+    echo "::endgroup::"
+}
+
+finish() {
+    local code=$?
+    collect
+    [ "$code" = 0 ] || explain
+}
+trap finish EXIT
 
 # The job log is the only evidence some readers can open, so it carries a small copy of the picture.
 preview() {
@@ -38,6 +62,54 @@ wait_for_boot() {
 
 # The process id of the app itself, not of its VPN service processes.
 app_pid() { adb shell pidof "$PACKAGE" | tr -d '\r' || true; }
+
+# The app is still the same process, in front, and has not crashed.
+check_app() {
+    [ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted"
+    adb shell dumpsys window > "$EVIDENCE/window-state.txt"
+    grep mCurrentFocus "$EVIDENCE/window-state.txt" | tee "$EVIDENCE/focus.txt"
+    grep -q "$PACKAGE" "$EVIDENCE/focus.txt" || fail "Another window is in front of the app"
+    adb logcat -d -b crash > "$EVIDENCE/crash.txt"
+    if grep -q "$PACKAGE" "$EVIDENCE/crash.txt"; then
+        cat "$EVIDENCE/crash.txt"
+        fail "The app crashed"
+    fi
+}
+
+# tap_button NAME: taps the lowest wide light button of the page.
+tap_button() {
+    local place=
+    for _ in $(seq 10); do
+        sleep 2
+        adb exec-out screencap > "$EVIDENCE/screen.raw"
+        if place=$(python3 -I "$HERE/android_screen.py" button "$EVIDENCE/screen.raw"); then break; fi
+    done
+    rm -f "$EVIDENCE/screen.raw"
+    if [ -z "$place" ]; then
+        preview "the page without the $1 button"
+        fail "The page has no $1 button"
+    fi
+    echo "Tap the $1 button at $place"
+    # shellcheck disable=SC2086
+    adb shell input tap $place
+}
+
+# wait_for_text NAME WORD...: waits until every word can be read on the screen.
+wait_for_text() {
+    local name=$1 missing=
+    shift
+    for _ in $(seq 10); do
+        sleep 3
+        adb exec-out screencap -p > "$EVIDENCE/$name.png"
+        tesseract "$EVIDENCE/$name.png" - -l fas+eng > "$EVIDENCE/$name.txt" 2> /dev/null
+        missing=
+        for word in "$@"; do grep -q "$word" "$EVIDENCE/$name.txt" || missing="$missing $word"; done
+        [ -n "$missing" ] || break
+    done
+    grep -v '^[[:space:]]*$' "$EVIDENCE/$name.txt" || true
+    preview "$name"
+    [ -z "$missing" ] || fail "Not readable on $name:$missing"
+}
 
 echo "Persian system language"
 wait_for_boot
@@ -76,35 +148,42 @@ preview "the first page"
 
 echo "Second page"
 # The first page has only a logo and one button, too little for text recognition.
-adb exec-out screencap > "$EVIDENCE/screen.raw"
-BUTTON=$(python3 -I "$HERE/android_screen.py" button "$EVIDENCE/screen.raw") || fail "The first page has no start button"
-rm -f "$EVIDENCE/screen.raw"
-echo "Tap the start button at $BUTTON"
-# shellcheck disable=SC2086
-adb shell input tap $BUTTON
-readable=
-for _ in $(seq 10); do
-    sleep 3
-    adb exec-out screencap -p > "$EVIDENCE/second-page.png"
-    tesseract "$EVIDENCE/second-page.png" - -l fas > "$EVIDENCE/second-page.txt" 2> /dev/null
-    # "connection" and "key", from PageSetupWizardConfigSource.qml
-    if grep -q 'اتصال' "$EVIDENCE/second-page.txt" && grep -q 'کلید' "$EVIDENCE/second-page.txt"; then readable=yes; break; fi
-done
-grep -v '^[[:space:]]*$' "$EVIDENCE/second-page.txt" || true
-preview "the second page"
-[ -n "$readable" ] || fail "The second page did not open in Persian"
+tap_button start
+# "connection" and "key", from PageSetupWizardConfigSource.qml
+wait_for_text second-page 'اتصال' 'کلید'
 
 echo "Stays up"
 sleep 20
-[ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted after its second page"
-adb shell dumpsys window > "$EVIDENCE/window-state.txt"
-grep mCurrentFocus "$EVIDENCE/window-state.txt" | tee "$EVIDENCE/focus.txt"
-grep -q "$PACKAGE" "$EVIDENCE/focus.txt" || fail "Another window is in front of the app"
-adb logcat -d -b crash > "$EVIDENCE/crash.txt"
-if grep -q "$PACKAGE" "$EVIDENCE/crash.txt"; then
-    cat "$EVIDENCE/crash.txt"
-    fail "The app crashed"
-fi
+check_app
+
+echo "Refuses an OpenVPN file"
+cat > "$EVIDENCE/openvpn-only.ovpn" <<'OVPN'
+client
+dev tun
+proto udp
+remote 192.0.2.10 1194
+OVPN
+adb push "$EVIDENCE/openvpn-only.ovpn" /sdcard/Download/openvpn-only.ovpn
+# Android does not always notice a pushed file by itself.
+adb shell content call --uri content://media/ --method scan_file --arg /storage/emulated/0/Download/openvpn-only.ovpn > /dev/null
+FILE_ID=
+for _ in $(seq 10); do
+    FILE_ID=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_display_name='openvpn-only.ovpn'\"" \
+        | tr -d '\r' | sed -n 's/^Row: 0 _id=\([0-9]*\).*/\1/p')
+    [ -z "$FILE_ID" ] || break
+    sleep 2
+done
+[ -n "$FILE_ID" ] || fail "Android did not list the OpenVPN file"
+# As the shell user: Android does not let root pass on the right to read a file.
+adb shell "su shell am start -W --grant-read-uri-permission -a android.intent.action.VIEW \
+    -d content://media/external/file/$FILE_ID -t application/octet-stream -n $PACKAGE/org.amnezia.vpn.ImportConfigActivity"
+# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
+wait_for_text import-page 'منابع'
+tap_button connect
+# "protocol" and "device", from the message of error 909. Text recognition does not read every word there. If the file
+# were imported, the home page would open: it can show the first two words as well, but it never says "device".
+wait_for_text openvpn-refused 'OpenVPN' 'پروتکل' 'دستگاه'
+check_app
 
 # Not a check: shows whether later tests can find buttons by name instead of by position.
 if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
@@ -113,4 +192,4 @@ if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
     grep -oE '(text|content-desc|class)="[^"]+"' "$EVIDENCE/ui.xml" | sort | uniq -c | head -40 || true
 fi
 
-echo "The app started, opened its second page in Persian and stayed up"
+echo "The app started, opened its second page in Persian, stayed up and refused an OpenVPN file"
