@@ -166,7 +166,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
           return
       }
 
-      neLog(.info, title: "App said: ", message: message)
+      neLog(.info, title: "App said: ", message: "\(message.utf8.count) bytes")
 
       guard let message = try? JSONSerialization.jsonObject(with: messageData, options: []) as? [String: Any] else {
           if protoType == .wireguard {
@@ -215,8 +215,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             let providerKeys = providerConfiguration?.keys.sorted().joined(separator: ",") ?? ""
             var protocolDetails = "bundleId=\(protocolConfiguration.providerBundleIdentifier ?? "") keys=[\(providerKeys)]"
             if let ovpnData = providerConfiguration?[Constants.ovpnConfigKey] as? Data {
-                let preview = String(decoding: ovpnData.prefix(512), as: UTF8.self)
-                protocolDetails += " ovpnBytes=\(ovpnData.count) ovpnPreview=\(preview)"
+                protocolDetails += " ovpnBytes=\(ovpnData.count)"
             }
             neLog(.info, title: "Protocol", message: protocolDetails)
 
