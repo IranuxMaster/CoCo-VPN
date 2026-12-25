@@ -23,9 +23,12 @@ from pathlib import Path
 DISPLAY = ":97"
 PORT = 2223
 WIDTH, HEIGHT = 600, 800  # the size the app has on Windows
-# How the screen is prepared for OCR: enlarged, and with more contrast for gray texts on black
+# How the screen is prepared for OCR: enlarged, with more contrast for gray texts on black
 GRAY_TEXT = ["-level", "5%,45%", "-negate"]
-READINGS = {"plain": (3, []), "gray": (3, GRAY_TEXT), "small": (2, GRAY_TEXT)}
+# and with every surface, such as a light button, turned into the same white
+FLAT = ["(", "+clone", "-statistic", "Median", "25x25", ")", "-compose", "difference", "-composite",
+        "-evaluate", "multiply", "3", "-negate"]
+READINGS = {"plain": (3, []), "gray": (3, GRAY_TEXT), "small": (2, GRAY_TEXT), "flat": (3, FLAT)}
 
 
 def run(*command, **options) -> str:
@@ -92,7 +95,7 @@ class Screen:
         run("import", "-window", self.window, str(path))
 
     def words(self) -> list:
-        """[(text, x, y, line)] in window coordinates. Read three times: each way finds texts that the others miss."""
+        """[(text, x, y, line)] in window coordinates. Read in several ways: each finds texts that the others miss."""
         shot = self.folder / "now.png"
         self.grab(shot)
         with ThreadPoolExecutor() as pool:
@@ -101,7 +104,7 @@ class Screen:
     def read(self, shot: Path, name: str) -> list:
         scale, contrast = READINGS[name]
         big = self.folder / f"now-{name}.png"
-        run("convert", str(shot), "-colorspace", "Gray", "-resize", f"{scale * 100}%", *contrast, str(big))
+        run("convert", str(shot), "-colorspace", "Gray", *contrast, "-resize", f"{scale * 100}%", str(big))
         table = run("tesseract", str(big), "-", "--psm", "11", "tsv", env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         found = []
         for row in csv.DictReader(table.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
