@@ -10,8 +10,7 @@
 namespace webpack
 {
     // How a call to webpack.ir /api/v1 ended. The gateway wraps every answer in
-    // ApiResult<T> { success, data, error { code, message, validationErrors? }, correlationId }
-    // (webpack docs/ai/API_REFERENCE.md section 1).
+    // ApiResult<T> { success, data, error { code, message, validationErrors? }, correlationId }.
     enum class ApiOutcome {
         Ok,           // 2xx with success: true
         Rejected,     // a domain refusal with an error code (400, 402, 403, 404, 409)

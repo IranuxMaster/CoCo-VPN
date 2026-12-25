@@ -7,4 +7,4 @@ CoCo VPN is not a VPN service and does not require you to use or pay for our ser
 Useful links
 
 • https://iranux.site/cocovpn - CoCo VPN project website
-• https://github.com/Iranux-Master/CoCo-VPN - source code and support
+• https://github.com/IranuxMaster/CoCo-VPN - source code and support

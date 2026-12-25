@@ -68,7 +68,7 @@ namespace webpack
     // How much to top up so the balance covers the price: toman rounded up to 1,000, dollars and
     // euros up to the cent. 0 when the balance is enough.
     double shortfall(double price, double balance, const QString &currencyCode);
-    // Gateways that take this wallet currency, best first (API_REFERENCE section 3.3).
+    // Gateways that take this wallet currency, best first.
     QStringList gatewaysFor(const QString &currencyCode);
     // A JSON-safe decimal string for money ("150000", "4.99").
     QString moneyString(double amount, const QString &currencyCode);

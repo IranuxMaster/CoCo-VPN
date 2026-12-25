@@ -225,7 +225,7 @@ PageType {
         readonly property string description: qsTr("CoCo VPN source code")
         readonly property string imageSource: "qrc:/images/controls/github.svg"
         readonly property var handler: function() {
-            Qt.openUrlExternally("https://github.com/Iranux-Master/CoCo-VPN")
+            Qt.openUrlExternally("https://github.com/IranuxMaster/CoCo-VPN")
         }
     }
 
