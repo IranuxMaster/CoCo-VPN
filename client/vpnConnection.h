@@ -8,6 +8,7 @@
 #include <QRemoteObjectNode>
 #include <QTimer>
 
+#include <atomic>
 #include <functional>
 
 #include "core/protocols/vpnProtocol.h"
@@ -90,6 +91,8 @@ private:
 
 #ifdef Q_OS_ANDROID
    AndroidVpnProtocol* androidVpnProtocol = nullptr;
+   // Written on this object's thread, read by the UI
+   std::atomic<ErrorCode> m_androidError { ErrorCode::AndroidError };
 
    AndroidVpnProtocol* createDefaultAndroidVpnProtocol();
    void createAndroidConnections();

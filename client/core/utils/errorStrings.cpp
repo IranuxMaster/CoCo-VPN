@@ -91,6 +91,7 @@ QString errorString(ErrorCode code) {
 
     // Android errors
     case (ErrorCode::AndroidError): errorMessage = QObject::tr("VPN connection error"); break;
+    case (ErrorCode::AndroidLibraryError): errorMessage = QObject::tr("A part of the app could not be loaded, so it cannot connect. Save a backup in the app settings first, then download CoCo VPN again and install it."); break;
 
     // Api errors
     case (ErrorCode::ApiConfigDownloadError): errorMessage = QObject::tr("Error when retrieving configuration from API"); break;

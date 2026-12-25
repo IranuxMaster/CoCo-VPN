@@ -66,6 +66,10 @@ const val ACTION_CONNECT = "org.amnezia.vpn.action.connect"
 
 const val MSG_VPN_CONFIG = "VPN_CONFIG"
 const val MSG_ERROR = "ERROR"
+const val MSG_ERROR_CODE = "ERROR_CODE"
+// keep synchronized with amnezia::ErrorCode in errorCodes.h
+const val ERROR_CODE_VPN = 1000
+const val ERROR_CODE_LIBRARY = 1001
 const val MSG_SAVE_LOGS = "SAVE_LOGS"
 const val MSG_CLIENT_NAME = "CLIENT_NAME"
 
@@ -110,6 +114,9 @@ open class AmneziaVpnService : VpnService() {
     private var screenOffReceiver: BroadcastReceiver? = null
     private val clientMessengers = ConcurrentHashMap<Messenger, IpcMessenger>()
 
+    // The activity starts the service first and connects to it after, so a quick failure can come before it listens.
+    private var undeliveredError: Message? = null
+
     private val isActivityConnected
         get() = clientMessengers.any { it.value.name == ACTIVITY_MESSENGER_NAME }
 
@@ -128,7 +135,9 @@ open class AmneziaVpnService : VpnService() {
 
             is BadConfigException -> onError("VPN config format error: ${e.message}")
 
-            is LoadLibraryException -> onError("${e.message}. Caused: ${e.cause?.message}")
+            // LinkageError: the XRay library is loaded by its own Java classes, not by LibraryLoader
+            is LoadLibraryException,
+            is LinkageError -> onError("${e.message}. Caused: ${e.cause?.message}", ERROR_CODE_LIBRARY)
 
             is UnknownHostException -> onError("Unknown host")
 
@@ -147,6 +156,10 @@ open class AmneziaVpnService : VpnService() {
                         val messenger = IpcMessenger(msg.replyTo, clientName)
                         clientMessengers[msg.replyTo] = messenger
                         Log.d(TAG, "Messenger client '$clientName' was registered")
+                        if (clientName == ACTIVITY_MESSENGER_NAME) {
+                            undeliveredError?.let { error -> messenger.send { error } }
+                            undeliveredError = null
+                        }
                         // if (clientName == ACTIVITY_MESSENGER_NAME && isConnected) launchSendingStatistics()
                     }
 
@@ -514,6 +527,7 @@ open class AmneziaVpnService : VpnService() {
             return
         }
 
+        undeliveredError = null
         protocolState.value = CONNECTING
 
         if (!checkPermission()) {
@@ -574,15 +588,19 @@ open class AmneziaVpnService : VpnService() {
     /**
      * Utils methods
      */
-    private fun onError(error: String) {
+    // The text is for the log only; the user sees the message of the code.
+    private fun onError(error: String, code: Int = ERROR_CODE_VPN) {
         val msg = error.maskAccessData()
         Log.e(TAG, msg)
         mainScope.launch {
-            clientMessengers.send {
+            val packError = {
                 ServiceEvent.ERROR.packToMessage {
                     putString(MSG_ERROR, msg)
+                    putInt(MSG_ERROR_CODE, code)
                 }
             }
+            if (!isActivityConnected) undeliveredError = packError()
+            clientMessengers.send(packError)
         }
     }
 

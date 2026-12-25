@@ -43,10 +43,10 @@ AndroidController::AndroidController() : QObject()
 
     connect(
         this, &AndroidController::serviceError, this,
-        [this]() {
-            qDebug() << "Android event: service error";
-            // todo: add error message
-            emit connectionStateChanged(Vpn::ConnectionState::Error);
+        [this](int errorCode) {
+            qDebug() << "Android event: service error" << errorCode;
+            const bool isLibraryError = errorCode == static_cast<int>(ErrorCode::AndroidLibraryError);
+            emit connectionFailed(isLibraryError ? ErrorCode::AndroidLibraryError : ErrorCode::AndroidError);
         },
         Qt::QueuedConnection);
 
@@ -91,7 +91,7 @@ bool AndroidController::initialize()
     const JNINativeMethod methods[] = {
         {"onStatus", "(I)V", reinterpret_cast<void *>(onStatus)},
         {"onServiceDisconnected", "()V", reinterpret_cast<void *>(onServiceDisconnected)},
-        {"onServiceError", "()V", reinterpret_cast<void *>(onServiceError)},
+        {"onServiceError", "(I)V", reinterpret_cast<void *>(onServiceError)},
         {"onVpnPermissionRejected", "()V", reinterpret_cast<void *>(onVpnPermissionRejected)},
         {"onNotificationStateChanged", "()V", reinterpret_cast<void *>(onNotificationStateChanged)},
         {"onVpnStateChanged", "(I)V", reinterpret_cast<void *>(onVpnStateChanged)},
@@ -515,12 +515,12 @@ void AndroidController::onServiceDisconnected(JNIEnv *env, jobject thiz)
 }
 
 // static
-void AndroidController::onServiceError(JNIEnv *env, jobject thiz)
+void AndroidController::onServiceError(JNIEnv *env, jobject thiz, jint errorCode)
 {
     Q_UNUSED(env);
     Q_UNUSED(thiz);
 
-    emit AndroidController::instance()->serviceError();
+    emit AndroidController::instance()->serviceError(errorCode);
 }
 
 // static
