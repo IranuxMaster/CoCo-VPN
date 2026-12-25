@@ -180,8 +180,6 @@ private slots:
         QVERIFY2(exportResult.errorCode == ErrorCode::NoError, "Export should succeed");
         QVERIFY2(!exportResult.config.isEmpty(), "Exported config should not be empty");
 
-        qDebug() << "EXPORTED KEY:" << exportResult.config;
-
         QJsonObject exportedConfig = decodeVpnKey(exportResult.config);
         
         auto importResult2 = m_coreController->m_importCoreController->extractConfigFromData(exportResult.config);
@@ -190,12 +188,6 @@ private slots:
         QJsonObject sortedImported = sortContainers(importedConfig);
         QJsonObject sortedExported = sortContainers(importResult2.config);
         
-        QString importedJson = QJsonDocument(sortedImported).toJson(QJsonDocument::Compact);
-        QString exportedJson = QJsonDocument(sortedExported).toJson(QJsonDocument::Compact);
-        
-        qDebug() << "IMPORTED JSON:" << importedJson;
-        qDebug() << "EXPORTED JSON:" << exportedJson;
-
         QString divergedPath;
         QVERIFY2(isJsonSubset(sortedImported, sortedExported, divergedPath),
                  qPrintable("Exported config lost or changed imported data at: " + divergedPath));

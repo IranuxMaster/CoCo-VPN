@@ -417,6 +417,11 @@ if(NOT ANDROID)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
     add_test(NAME SshHostKeyTrustTest COMMAND test_ssh_host_key_trust)
 
+    # CoCo: makes the backup file that BackupExportImportTest restores
+    add_executable(test_backup_fixture testBackupFixture.cpp)
+    target_link_libraries(test_backup_fixture PRIVATE Qt6::Test test_common)
+    add_test(NAME BackupFixtureTest COMMAND test_backup_fixture)
+
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
     add_test(NAME DefaultServerChangeTest          COMMAND test_default_server_change)
@@ -437,5 +442,5 @@ if(NOT ANDROID)
     add_test(NAME OpenSSLLibraryTest               COMMAND test_openssl_library)
 endif()
 
-# Android tests are executed on-device via androidtestrunner in CI (see .github/workflows/tests.yml).
+# Android tests are executed on-device via androidtestrunner (client/tests/run_android_tests.sh); no CI job does that yet.
 # CTest cannot run Android binaries on the host machine, so no add_test() entries are registered here.
