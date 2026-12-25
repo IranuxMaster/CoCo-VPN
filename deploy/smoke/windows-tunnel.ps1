@@ -1,0 +1,290 @@
+# The VPN part of windows-smoke.ps1, which loads this file and provides Note and Check.
+# It asks the installed background service for a tunnel, with the same message the app sends
+# (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
+# through it. Four rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, and the kill switch when a reconnect fails.
+# Not covered: the app's own buttons, a remote server, the kill switch with all traffic in the tunnel, split tunnelling
+# and a default route through the tunnel.
+
+$tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
+$tunnelServiceFilter = "Name LIKE 'AmneziaWGTunnel%'"
+
+# Sends one request to the tunnel's own control pipe and returns the reply ('' when the pipe cannot be used).
+function Invoke-TunnelPipe([string]$tunnelName, [string]$request) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', ($tunnelPipePrefix + $tunnelName), 'InOut'
+    try {
+        $pipe.Connect(3000)
+        $bytes = [Text.Encoding]::ASCII.GetBytes($request)
+        $pipe.Write($bytes, 0, $bytes.Length)
+        $pipe.Flush()
+        $reader = New-Object System.IO.StreamReader $pipe
+        $lines = @()
+        while ($line = $reader.ReadLine()) { $lines += $line }
+        return ($lines -join "`n")
+    } catch {
+        Note "  control pipe of '$tunnelName': $($_.Exception.Message)"
+        return ''
+    } finally {
+        $pipe.Dispose()
+    }
+}
+
+# Fetches the peer's page through the tunnel; returns the body, or '' after $seconds.
+function Get-TunnelPage([string]$ip, [int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        try { return [string](Invoke-WebRequest -Uri "http://$ip/" -TimeoutSec 5 -NoProxy).Content } catch { $last = $_.Exception.Message; Start-Sleep -Seconds 1 }
+    }
+    Note "  no page through the tunnel: $last"
+    return ''
+}
+
+function ConvertTo-Hex([string]$base64) { [Convert]::ToHexString([Convert]::FromBase64String($base64)).ToLowerInvariant() }
+
+function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
+    $configPath = Join-Path $env:TEMP "tunnel-peer-$port.json"
+    Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
+    $peerArguments = @('-port', $port, '-out', "`"$configPath`"")
+    if ($awg) { $peerArguments += '-awg' }
+    $process = Start-Process -FilePath $peerExe -ArgumentList $peerArguments -PassThru -NoNewWindow `
+        -RedirectStandardOutput (Join-Path $OutputDirectory "peer-$port.out.log") -RedirectStandardError (Join-Path $OutputDirectory "peer-$port.err.log")
+    try {
+        for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $configPath); $i++) { Start-Sleep -Milliseconds 500 }
+        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    } catch {
+        if (-not $process.HasExited) { $process.Kill() }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
+    }
+    return [pscustomobject]@{ Process = $process; Config = $config }
+}
+
+# The app's 'activate' message (LocalSocketController::activate).
+function New-Activation($config, [string]$localIp, [bool]$refused, [bool]$killSwitch, [bool]$blockOnFailure) {
+    $request = [ordered]@{
+        type                   = 'activate'
+        privateKey             = $config.clientPrivateKey
+        deviceIpv4Address      = $config.clientIp
+        deviceIpv6Address      = 'fd58:baa6:dead::1'
+        serverPublicKey        = $config.peerPublicKey
+        # The tunnel accepts only a 32-byte key, so this one makes it refuse the peer.
+        serverPskKey           = if ($refused) { [Convert]::ToBase64String([byte[]](1..16)) } else { $config.presharedKey }
+        serverIpv4AddrIn       = $localIp
+        deviceMTU              = '1280'
+        serverPort             = $config.port
+        serverIpv4Gateway      = $localIp
+        persistentKeepalive    = '25'
+        primaryDnsServer       = '1.1.1.1'
+        secondaryDnsServer     = '1.0.0.1'
+        allowedIPAddressRanges = @(@{ address = $config.peerIp; range = 32; isIpv6 = $false })
+        excludedAddresses      = @($localIp)
+        vpnDisabledApps        = @()
+        allowedDnsServers      = @()
+        killSwitchOption       = if ($killSwitch) { 'true' } else { 'false' }
+        blockOnFailure         = $blockOnFailure
+    }
+    foreach ($parameter in $config.awg.PSObject.Properties) { $request[$parameter.Name] = $parameter.Value }
+    return $request
+}
+
+function Connect-Service {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', 'amneziavpn', 'InOut', 'Asynchronous'
+    $pipe.Connect(10000)
+    return [pscustomobject]@{ Pipe = $pipe; Reader = (New-Object System.IO.StreamReader $pipe); Pending = $null }
+}
+
+function Send-Service($service, $message) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($message | ConvertTo-Json -Compress -Depth 5) + "`n")
+    $service.Pipe.Write($bytes, 0, $bytes.Length)
+    $service.Pipe.Flush()
+}
+
+# Waits for one of the $wanted messages and returns it; an object with type 'nothing' after $seconds.
+function Wait-Service($service, [string[]]$wanted, [int]$seconds = 45) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($null -eq $service.Pending) { $service.Pending = $service.Reader.ReadLineAsync() }
+        if (-not $service.Pending.Wait(1000)) { continue }
+        $line = $service.Pending.Result
+        $service.Pending = $null
+        if ($null -eq $line) { break }
+        $message = $line | ConvertFrom-Json
+        Note "  the service answered: $($message.type)$(if ($message.type -eq 'activationFailed') { ", trafficBlocked $($message.trafficBlocked)" })"
+        if ($message.type -in $wanted) { return $message }
+    }
+    Note "  no answer of type $($wanted -join ' / ') in $seconds s"
+    return [pscustomobject]@{ type = 'nothing' }
+}
+
+function Get-TunnelServiceCount { @(Get-CimInstance Win32_Service -Filter $tunnelServiceFilter).Count }
+
+function Wait-TunnelGone {
+    for ($i = 0; $i -lt 20 -and (Get-TunnelServiceCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
+    return (Get-TunnelServiceCount) -eq 0
+}
+
+function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$refused) {
+    Note "Tunnel round: $name"
+    $peer = $null
+    $service = $null
+    try {
+        $peer = Start-Peer $peerExe $port $awg
+        $config = $peer.Config
+        $service = Connect-Service
+        Send-Service $service (New-Activation $config $localIp $refused $false $false)
+        # 'connected' comes after a handshake.
+        $answer = Wait-Service $service @('connected', 'disconnected', 'backendFailure', 'activationFailed')
+
+        if ($refused) {
+            Check ($answer.type -eq 'activationFailed') "${name}: the service reports that the connection failed"
+            Check ($answer.trafficBlocked -eq $false) "${name}: a first connection that fails does not block traffic"
+            Check ((Get-TunnelServiceCount) -eq 0) "${name}: no tunnel service is left behind"
+            return
+        }
+
+        # The control pipe is named after the tunnel, and so is the network adapter: the peer must have arrived there.
+        $adapter = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -match 'WireGuard|Wintun|Amnezia|Userspace' -and $_.Status -eq 'Up' } | Select-Object -First 1
+        $tunnelName = if ($adapter) { $adapter.Name } else { '' }
+        Note "  tunnel adapter: '$tunnelName' ($($adapter.InterfaceDescription))"
+        if (-not $adapter) { Get-NetAdapter -IncludeHidden | Where-Object Status -eq 'Up' | ForEach-Object { Note "  adapter up: '$($_.Name)' ($($_.InterfaceDescription))" } }
+        [IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'AmneziaWG' } | ForEach-Object { Note "  pipe: $_" }
+        $hasPeer = $false
+        if ($tunnelName) {
+            $hasPeer = (Invoke-TunnelPipe $tunnelName "get=1`n`n") -match "public_key=$(ConvertTo-Hex $config.peerPublicKey)"
+        }
+        Check $hasPeer "${name}: the app's service gave the server to the tunnel '$tunnelName'"
+        Check ($answer.type -eq 'connected') "${name}: the service reports a connection"
+        $page = if ($answer.type -eq 'connected') { Get-TunnelPage $config.peerIp 20 } else { '' }
+        Check ($page -eq $config.token) "${name}: a page was fetched through the tunnel"
+
+        if (-not $hasPeer -and $tunnelName) {
+            # Tells a fault in the app from a fault in this test: does the tunnel work when given the server directly?
+            $reply = Invoke-TunnelPipe $tunnelName ("set=1`npublic_key=$(ConvertTo-Hex $config.peerPublicKey)`npreshared_key=$(ConvertTo-Hex $config.presharedKey)`n" +
+                "endpoint=${localIp}:$($config.port)`nreplace_allowed_ips=true`nallowed_ip=$($config.peerIp)/32`n`n")
+            Note "  DIAGNOSIS server given to the tunnel by this script: reply '$reply', page fetched: $((Get-TunnelPage $config.peerIp 20) -eq $config.token)"
+        }
+
+        Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($service) { $service.Pipe.Dispose() }
+        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+    }
+}
+
+# Whether this process can open a connection to the internet, outside the tunnel.
+function Test-Internet([string]$ip) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try { return ($client.ConnectAsync($ip, 443).Wait(5000) -and $client.Connected) }
+    catch { Note "  outside the tunnel: $($_.Exception.GetBaseException().Message)"; return $false }
+    finally { $client.Dispose() }
+}
+
+function Wait-Internet([string]$ip, [int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do { if (Test-Internet $ip) { return $true }; Start-Sleep -Seconds 1 } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# With the kill switch on, a reconnect that fails must keep traffic blocked until the user disconnects or a connection
+# succeeds. The runner itself is offline while traffic is blocked, so a watchdog ends the service, and the block with it.
+function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
+    Note "Tunnel round: $name"
+    $peer = $null
+    $service = $null
+    $watchdog = $null
+    # Looked up now, because name lookups are blocked later.
+    $internetIp = ([System.Net.Dns]::GetHostAddresses('github.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+    try {
+        Check (Test-Internet $internetIp) "${name}: the internet is reachable before the test"
+        $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-Command', "`"Start-Sleep 210; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
+        $peer = Start-Peer $peerExe $port $true
+        $good = New-Activation $peer.Config $localIp $false $true $false
+        $service = Connect-Service
+
+        Send-Service $service $good
+        Check ((Wait-Service $service @('connected', 'activationFailed') 30).type -eq 'connected') "${name}: connected with the kill switch on"
+        Check (Test-Internet $internetIp) "${name}: an address outside the tunnel's range is reachable while connected"
+
+        # What the app sends to reconnect: stop, then start.
+        Send-Service $service @{ type = 'deactivate' }
+        Send-Service $service (New-Activation $peer.Config $localIp $true $true $true)
+        $answer = Wait-Service $service @('activationFailed') 30
+        Check ($answer.trafficBlocked -eq $true) "${name}: a failed reconnect is reported, with traffic blocked"
+        Check ((Get-TunnelServiceCount) -eq 0) "${name}: no tunnel service is left behind"
+        Check (-not (Test-Internet $internetIp)) "${name}: the internet is blocked after a failed reconnect"
+
+        # The app opens a new pipe when the user presses Connect again.
+        $service.Pipe.Dispose()
+        $service = Connect-Service
+        Send-Service $service (New-Activation $peer.Config $localIp $true $true $false)
+        $answer = Wait-Service $service @('activationFailed') 30
+        Check ($answer.trafficBlocked -eq $true) "${name}: a failed retry is reported, with traffic blocked"
+        Check (-not (Test-Internet $internetIp)) "${name}: the internet is still blocked after a failed retry"
+
+        Send-Service $service $good
+        Check ((Wait-Service $service @('connected', 'activationFailed') 30).type -eq 'connected') "${name}: a retry connects from the blocked state"
+        Check ((Get-TunnelPage $peer.Config.peerIp 10) -eq $peer.Config.token) "${name}: a page was fetched through the tunnel after the retry"
+        Check (Test-Internet $internetIp) "${name}: the successful retry ended the block"
+
+        Send-Service $service @{ type = 'deactivate' }
+        Send-Service $service (New-Activation $peer.Config $localIp $true $true $true)
+        $null = Wait-Service $service @('activationFailed') 30
+        Check (-not (Test-Internet $internetIp)) "${name}: blocked again after a failed reconnect"
+        Send-Service $service @{ type = 'deactivate' }
+        Check (Wait-Internet $internetIp 10) "${name}: disconnecting ends the block"
+
+        # The tunnel starts, but ends before the server has answered: nothing listens on this port.
+        $silent = New-Activation $peer.Config $localIp $false $true $true
+        $silent.serverPort = $port + 1
+        Send-Service $service $silent
+        for ($i = 0; $i -lt 40 -and -not (Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'"); $i++) { Start-Sleep -Milliseconds 250 }
+        Start-Sleep -Seconds 2
+        $running = @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'")
+        Check ($running.Count -eq 1) "${name}: a tunnel to a silent server is running"
+        $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        $answer = Wait-Service $service @('connected', 'activationFailed') 40
+        Check ($answer.trafficBlocked -eq $true) "${name}: a tunnel that ends before it connects is reported, with traffic blocked"
+        Check (-not (Test-Internet $internetIp)) "${name}: blocked before the app goes away"
+        $service.Pipe.Dispose()
+        Check (Wait-Internet $internetIp 15) "${name}: the block ends when the app has gone away"
+        Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($service) {
+            if ($service.Pipe.IsConnected) { try { Send-Service $service @{ type = 'deactivate' } } catch { Note "  $($_.Exception.Message)" } }
+            $service.Pipe.Dispose()
+        }
+        if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
+        if (-not (Wait-Internet $internetIp 15)) {
+            Note '  the internet did not come back: ending the service'
+            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+        }
+        if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+    }
+}
+
+function Test-AllTunnels {
+    $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
+    Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
+    try { & go build -mod=readonly -o $peerExe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Check $false 'the test peer was built'; return }
+
+    $localIp = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress | Select-Object -First 1
+    Note "  peer address: $localIp"
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51880' -Action Allow
+    try {
+        Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
+        Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
+        # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
+        Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
+        # Last, because it takes the runner offline for a moment.
+        Test-KillSwitch 'kill switch' $peerExe $localIp 51880
+    } finally {
+        $rule | Remove-NetFirewallRule
+    }
+}

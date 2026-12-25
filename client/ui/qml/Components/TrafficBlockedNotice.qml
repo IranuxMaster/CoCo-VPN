@@ -1,0 +1,36 @@
+import QtQuick
+import QtQuick.Layouts
+
+import Style 1.0
+
+import "../Controls2"
+
+ColumnLayout {
+    id: root
+
+    visible: ConnectionController.isTrafficBlocked
+    spacing: 8
+
+    WarningType {
+        Layout.fillWidth: true
+
+        textString: qsTr("The VPN connection failed and KillSwitch is blocking the internet. Connect again, or disconnect to use the internet without the VPN.")
+        iconPath: "qrc:/images/controls/alert-circle.svg"
+    }
+
+    BasicButtonType {
+        id: disconnectButton
+        objectName: "trafficBlockedDisconnectButton"
+
+        Layout.fillWidth: true
+
+        text: qsTr("Disconnect and unblock the internet")
+
+        Keys.onEnterPressed: this.clicked()
+        Keys.onReturnPressed: this.clicked()
+
+        onClicked: {
+            ConnectionController.closeConnection()
+        }
+    }
+}

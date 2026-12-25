@@ -159,6 +159,7 @@
         <file>Components/AwgTextField.qml</file>
         <file>Pages2/PageSettingsApiSubscriptionKey.qml</file>
         <file>Components/SmartScroll.qml</file>
+        <file>Components/TrafficBlockedNotice.qml</file>
     </qresource>
 </RCC>
 

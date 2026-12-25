@@ -252,6 +252,8 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
 
   json.insert(amnezia::configKey::killSwitchOption, rawConfig.value(amnezia::configKey::killSwitchOption));
 
+  json.insert("blockOnFailure", rawConfig.value("blockOnFailure"));
+
   const QStringList awgProtocolKeys = amnezia::configKey::awgProtocolKeys();
 
   for (const QString &key : awgProtocolKeys) {
@@ -442,6 +444,12 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
 
   if (type == "disconnected") {
     disconnectInternal();
+    return;
+  }
+
+  if (type == "activationFailed") {
+    logger.error() << "The service could not activate the tunnel";
+    emit activationFailed(obj.value("trafficBlocked").toBool());
     return;
   }
 

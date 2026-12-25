@@ -42,6 +42,9 @@ class InterfaceConfig {
   QStringList m_vpnDisabledApps;
   QStringList m_allowedDnsServers;
   bool m_killSwitchEnabled;
+  // CoCo: a tunnel was up before this activation, so with the kill switch on
+  // traffic stays blocked if the activation fails.
+  bool m_blockOnFailure = false;
 #if defined(MZ_ANDROID) || defined(MZ_IOS)
   QString m_installationId;
 #endif

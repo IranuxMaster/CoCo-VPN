@@ -316,6 +316,7 @@ QJsonObject Deserialize(const QString &vmessStr, QString *alias, QString *errMes
     streaming.security = tls;
     if (tls == "tls")
     {
+        sni = vmessConf["sni"].toString().trimmed();
         if (sni.isEmpty() && !host.isEmpty())
             sni = host;
         streaming.tlsSettings.serverName = sni;
