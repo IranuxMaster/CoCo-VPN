@@ -69,7 +69,7 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
     connect(m_impl.get(), &ControllerImpl::activated, this, [this]() {
         if (m_wait == Wait::Service || m_wait == Wait::Server) {
             waitFor(Wait::Server);
-        } else if (m_wait == Wait::None) {
+        } else if (m_wait == Wait::None && m_connectionState == Vpn::ConnectionState::Error) {
             // The user has already seen an error, so this tunnel must not stay.
             m_impl->failActivation();
         }
