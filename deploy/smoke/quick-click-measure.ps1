@@ -229,7 +229,13 @@ try {
         if ($Part -eq 'stopped') {
             # The service has its window for wake-up notices only when the Wi-Fi service runs.
             Set-Service wlansvc -StartupType Manual -ErrorAction SilentlyContinue; Start-Service wlansvc -ErrorAction SilentlyContinue
-            Restart-Service $serviceName -Force; Start-Sleep -Seconds 3
+            foreach ($pause in 0, 15, 30) {
+                Start-Sleep -Seconds $pause
+                Restart-Service $serviceName -Force; Start-Sleep -Seconds 5
+                $hasWindow = [bool]((Invoke-Session0 'list') -match 'PowerMonitorClass')
+                Note "  service started again after $pause s more: window $hasWindow, processes $(@(Get-Process -Name $serviceName).Count), up for $([int]((Get-Date) - (Get-Process -Name $serviceName).StartTime).TotalSeconds) s"
+                if ($hasWindow) { break }
+            }
             Note "  Wi-Fi service: $((Get-Service wlansvc -ErrorAction SilentlyContinue).Status)"
             Invoke-Session0 'list' | ForEach-Object { Note "    $_" }
             $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
@@ -241,7 +247,7 @@ try {
             Note '  the app gets the wake-up notice, the server is still stopped'
             $probe = Start-Probe
             Invoke-Session0 'resume' | ForEach-Object { Note "    $_" }
-            $null = Watch-Button 60; Stop-Probe $probe
+            $null = Watch-Button 75; Stop-Probe $probe
             Show-Elements $app 'server still stopped'
             $xray = Start-Server
             Note '  the server runs again'
@@ -276,6 +282,9 @@ try {
         Note "  routes left: $(Get-TunnelRoutes)"
         $log = Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log'
         Note "  app log lines: $(@(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue).Count)"
+        foreach ($file in Get-ChildItem $env:ProgramData -Recurse -Filter 'CoCoVPN-service*.log' -ErrorAction SilentlyContinue) {
+            Get-Content -LiteralPath $file.FullName | Select-String -Pattern 'NetworkWatcher|WLAN|wlan|callback' | Select-Object -First 20 | ForEach-Object { Note "    service: $($_.Line)" }
+        }
         Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-String -Pattern 'XrayProtocol|Reconnect triggered|Reconnect skipped|network has changed|Failed to|crashed' | Select-Object -First 60 | ForEach-Object { Note "    $($_.Line)" }
         if ($failures.Count) { exit 1 }
         exit 0

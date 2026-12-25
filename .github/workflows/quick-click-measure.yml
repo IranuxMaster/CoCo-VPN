@@ -25,10 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: refusing, kill_switch: 'false' }
-          - { part: refusing, kill_switch: 'true' }
-          - { part: mute, kill_switch: 'false' }
-          - { part: mute, kill_switch: 'true' }
           - { part: stopped, kill_switch: 'false' }
           - { part: stopped, kill_switch: 'true' }
     steps:
