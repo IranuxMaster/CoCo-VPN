@@ -13,11 +13,11 @@ release. Publishing is the owner's own step, by hand, on GitHub.
 
 ## Making a draft
 
-1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian, without its
-   `<!-- unfinished -->` line), the version in a `CHANGELOG.md` heading, and the ports table in `docs/UPSTREAM.md`.
-2. On the merged commit start `from-source.yml` and `android-emulator.yml` by hand. Both must pass on exactly that commit;
-   runs of a pull request do not count.
-3. Tag that commit, then rehearse and start:
+1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian and English,
+   without its `<!-- unfinished -->` line), the version in a `CHANGELOG.md` heading, and the ports table in `docs/UPSTREAM.md`.
+2. While that commit is the head of `main`, start `from-source.yml` and `android-emulator.yml` there by hand. Both must pass
+   on exactly that commit; runs of a pull request do not count.
+3. Only when both are green, tag that commit, then rehearse and start:
 
    ```bash
    gh workflow run release.yml --ref v0.1.0.0                      # rehearsal: everything, but no release
