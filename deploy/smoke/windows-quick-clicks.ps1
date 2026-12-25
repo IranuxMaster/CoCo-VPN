@@ -1,0 +1,290 @@
+# Presses the button of the installed Windows app in quick succession, against a real XRay server on this machine, and
+# checks that every round ends in one clear state with nothing left behind. windows-guard.ps1 starts it, in a job of its
+# own, because the machine is offline while the app is connected.
+# Not covered: OpenVPN, IKEv2, a press during a reconnect, a real sleep, a remote server, real mouse clicks (the button is pressed as a screen reader does).
+param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
+    [ValidateSet('true', 'false')] [string]$KillSwitch = 'true', [string]$InstallRoot = 'C:\CoCo VPN smoke')
+$ErrorActionPreference = 'Stop'
+
+# For how long the app ignores a second press (client/ui/utils/pressGuard.h).
+$ignoredPressMsec = 500
+
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+$report = Join-Path $OutputDirectory 'report.txt'
+$failures = New-Object System.Collections.Generic.List[string]
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+# The log is public: no address, id or key.
+function Hide([string]$text) {
+    $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>'
+    $text = $text -replace '(?i)\b(?:[0-9a-f]{1,4}:){2,}[0-9a-f:]*', '<ip6>' -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
+    return $text
+}
+function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
+function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
+. (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$AE = [System.Windows.Automation.AutomationElement]
+$invokePattern = [System.Windows.Automation.InvokePattern]::Pattern
+
+$settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+$pageUrl = 'http://198.51.100.1/'   # a documentation address: only the test's XRay server answers for it
+$states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
+
+function Get-Page([int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        try { if ([string](Invoke-WebRequest -Uri $pageUrl -TimeoutSec 3 -NoProxy).Content -eq $token) { return $true } } catch { $script:pageError = $_.Exception.Message }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# A page only the internet has: while the tunnel is up, the test's own server answers every address.
+function Test-Online([int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        try { if ([string](Invoke-WebRequest -Uri 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -eq 'Microsoft Connect Test') { return $true } } catch { }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# What a connection leaves on the machine. The routes of XRay name no gateway, so the adapter tells whose they are.
+function Get-TunnelRouteCount { @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -match '^tun2|CoCo' -or $_.DestinationPrefix -eq '128.0.0.0/1' }).Count }
+function Get-Leftovers {
+    $left = @(Get-Process -Name 'tun2socks', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object { "process $($_.Name)" })
+    $services = @(Get-Process -Name $serviceName -ErrorAction SilentlyContinue).Count
+    if ($services -ne 1) { $left += "$services service processes" }
+    if ((Get-TunnelServiceCount) -gt 0) { $left += 'WireGuard tunnel service' }
+    $left += @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2|CoCo' -and $_.Status -eq 'Up' } | ForEach-Object { "adapter $($_.Name)" })
+    $routes = Get-TunnelRouteCount
+    if ($routes) { $left += "$routes routes" }
+    return $left
+}
+function Get-Dns { (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | ForEach-Object { "$($_.InterfaceAlias)=$($_.ServerAddresses -join '+')" } | Sort-Object) -join ';' }
+
+function Get-Window([System.Diagnostics.Process]$app) {
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ($AE::ProcessIdProperty), $app.Id
+    return @($AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp))
+}
+function Find-Button([System.Diagnostics.Process]$app, [string[]]$names, [int]$seconds = 30) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        foreach ($window in (Get-Window $app)) {
+            $hit = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.Name -in $names -and -not $_.Current.IsOffscreen -and $_.GetSupportedPatterns() -contains $invokePattern } | Select-Object -First 1
+            if ($hit) { return $hit }
+        }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $null
+}
+function Show-Elements([System.Diagnostics.Process]$app, [string]$title) {
+    Note "  elements: $title"
+    foreach ($window in (Get-Window $app)) {
+        $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } | ForEach-Object {
+            Note "    $($_.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') '$($_.Current.Name)' offscreen $($_.Current.IsOffscreen) [$(($_.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName -replace 'PatternIdentifiers\.Pattern', '' }) -join ' ')]"
+        }
+    }
+}
+function Press($button) { $w = [System.Diagnostics.Stopwatch]::StartNew(); $button.GetCurrentPattern($invokePattern).Invoke(); return [int]$w.Elapsed.TotalMilliseconds }
+
+# Follows the button's text until it has shown 'Connect' or 'Connected' for $quiet ms.
+function Watch-State($button, [int]$seconds = 60, [int]$quiet = 3000) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew(); $seen = @(); $last = ''; $since = 0; $slowest = 0
+    while ($watch.Elapsed.TotalSeconds -lt $seconds) {
+        $before = $watch.ElapsedMilliseconds
+        $now = $button.Current.Name
+        $slowest = [Math]::Max($slowest, $watch.ElapsedMilliseconds - $before)
+        if ($now -ne $last) { $seen += "$now@$($watch.ElapsedMilliseconds)"; $last = $now; $since = $watch.ElapsedMilliseconds }
+        if ($now -in 'Connect', 'Connected' -and $watch.ElapsedMilliseconds - $since -ge $quiet) { break }
+        Start-Sleep -Milliseconds 15
+    }
+    Note "    states: $($seen -join ' > '); slowest answer $slowest ms"
+    return $last
+}
+function Start-App([string[]]$arguments) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+    $start.WorkingDirectory = $InstallRoot
+    $arguments | ForEach-Object { $start.ArgumentList.Add($_) }
+    return [System.Diagnostics.Process]::Start($start)
+}
+function Stop-App { Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2 }
+
+# The end of a round: $wanted is 'Connect', 'Connected', or 'any' where the moment of the last press decides.
+function Check-End([string]$round, [string]$wanted) {
+    $end = Watch-State $button
+    Check ($end -in 'Connect', 'Connected' -and $wanted -in 'any', $end) "${round}: ends as '$end' (expected: $wanted)"
+    if ($end -eq 'Connected') { Check (Get-Page 10) "${round}: a page was fetched through the connection"; return }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        $left = @(Get-Leftovers); $sameDns = (Get-Dns) -eq $dnsBefore
+        if ($left.Count -or -not $sameDns) { Start-Sleep -Milliseconds 500 }
+    } while (($left.Count -or -not $sameDns) -and $watch.Elapsed.TotalSeconds -lt 15)
+    Check ($left.Count -eq 0) "${round}: nothing is left behind$(if ($left.Count) { ": $($left -join ', ')" })"
+    Check $sameDns "${round}: the DNS servers are as before"
+    Check (Test-Online 15) "${round}: names and the internet work"
+}
+function Connect-First([string]$round) {
+    if ($button.Current.Name -eq 'Connect') { $null = Press $button; $null = Watch-State $button }
+    $ok = $button.Current.Name -eq 'Connected' -and (Get-Page 10)
+    if (-not $ok) { Check $false "${round}: connected before the round" }
+    return $ok
+}
+function Disconnect-First { if ($button.Current.Name -ne 'Connect') { $null = Press $button; $null = Watch-State $button } }
+function Wait-Text([string]$text, [int]$seconds) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $seconds) { if ($button.Current.Name -eq $text) { return $true }; Start-Sleep -Milliseconds 10 }
+    return $false
+}
+# Two presses. Gives the time between them; the sleep and the calls take longer than asked on a busy machine.
+function Press-Twice([int]$gap) {
+    $null = Press $button
+    $between = [System.Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Milliseconds $gap
+    $took = $between.ElapsedMilliseconds
+    $null = Press $button
+    return $took
+}
+# Near the limit both answers are right: this script cannot see the moment when the app got the press.
+function Get-Expected([long]$took, [string]$first, [string]$second) {
+    if ($took -lt $ignoredPressMsec - 200) { return $first }
+    if ($took -gt $ignoredPressMsec + 100) { return $second }
+    return 'any'
+}
+# Opens the list of servers under $current and picks $other.
+function Select-Server([string]$round, [string]$current, [string]$other) {
+    $drawer = Find-Button $app @($current) 5
+    if ($drawer) { $null = Press $drawer; Start-Sleep -Seconds 2 }
+    $row = Find-Button $app @($other) 5
+    Check ($null -ne $row) "${round}: the list of servers is open"
+    if ($row) { $null = Press $row; Start-Sleep -Milliseconds 500 } else { Show-Elements $app 'instead of the list of servers' }
+}
+
+$process = Start-Process -FilePath $InstallerPath -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') -PassThru `
+    -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err"
+Check ($process.WaitForExit(600000)) 'the app was installed'
+$serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $InstallRoot 'CoCoVPN.exe'
+if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
+Stop-App
+$dnsBefore = Get-Dns
+$route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+$localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+$token = [guid]::NewGuid().ToString('n'); $id = [guid]::NewGuid().ToString()
+$zip = Join-Path $env:RUNNER_TEMP 'xray.zip'
+Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip' -OutFile $zip
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'd004c39288ce9ada487c6f398c7c545f7d749e44bdfdd59dbc9f865afba4e1ad') { throw 'the XRay download has another hash' }
+$xrayDir = Join-Path $env:RUNNER_TEMP 'xray-server'
+Expand-Archive $zip $xrayDir -Force
+Push-Location "$PSScriptRoot\xray-target"; & go build -o "$env:RUNNER_TEMP\xray-target.exe" . ; Pop-Location
+Push-Location "$PSScriptRoot\tunnel-peer"; & go build -mod=readonly -o "$env:RUNNER_TEMP\tunnel-peer.exe" . ; Pop-Location
+@{ log = @{ loglevel = 'none'; access = 'none'; error = 'none' }
+   inbounds = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
+   outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$xrayDir\server.json"
+$rule = New-NetFirewallRule -DisplayName 'CoCo VPN test server' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
+$rule2 = New-NetFirewallRule -DisplayName 'CoCo VPN test peer' -Direction Inbound -Protocol UDP -LocalPort 31883 -Action Allow
+$target = Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -NoNewWindow
+$xray = Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err"
+$awg = (Start-Peer "$env:RUNNER_TEMP\tunnel-peer.exe" 31883 $true)
+Start-Sleep -Seconds 2
+Note "  servers run: xray $(-not $xray.HasExited), target $(-not $target.HasExited)"
+
+$link = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#QuickXray"
+$c = $awg.Config
+# Nothing listens on this port, so the app stays at 'Connecting...'.
+$conf = (@('[Interface]', "PrivateKey = $($c.clientPrivateKey)", "Address = $($c.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280') +
+    @($c.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }) +
+    @('[Peer]', "PublicKey = $($c.peerPublicKey)", "PresharedKey = $($c.presharedKey)", "AllowedIPs = $($c.peerIp)/32", "Endpoint = ${localIp}:31899", 'PersistentKeepalive = 25')) -join "`n"
+
+try {
+    # The first start creates the settings, the second one reads them. Without the date the app switches its log off again.
+    $app = Start-App @('--import', $conf); $null = Find-Button $app $states 60; Start-Sleep -Seconds 3; Stop-App
+    New-ItemProperty $settings -Name killSwitchEnabled -Value $KillSwitch -PropertyType String -Force | Out-Null
+    New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
+    New-ItemProperty $settings -Name logEnableDate -Value (Get-Date -Format s) -PropertyType String -Force | Out-Null
+    Check (@(Get-Leftovers).Count -eq 0) 'nothing of a connection is there before the first one'
+    $app = Start-App @('--import', $link, '--connect', '1')
+    $button = Find-Button $app $states 60
+    Check ((Watch-State $button) -eq 'Connected' -and (Get-Page 10)) "the app connected through XRay, kill switch $KillSwitch"
+    # The check for leftovers must see what it looks for.
+    $now = @(Get-Leftovers)
+    Check ($now -match 'process tun2socks' -and $now -match 'adapter' -and $now -match 'routes') "the check for leftovers sees a running connection: $($now -join ', ')"
+
+    foreach ($gap in 0, 50, 200, 800) {
+        if (-not (Connect-First "disconnect pressed twice, $gap ms")) { continue }
+        $took = Press-Twice $gap
+        Check-End "disconnect pressed twice, $gap ms ($took)" (Get-Expected $took 'Connect' 'Connected')
+    }
+    foreach ($gap in 0, 50, 200, 800, 1500) {
+        Disconnect-First; Start-Sleep -Milliseconds 700
+        $took = Press-Twice $gap
+        Check-End "connect, then pressed again after $gap ms ($took)" (Get-Expected $took 'Connected' 'Connect')
+    }
+    Disconnect-First; Start-Sleep -Milliseconds 700
+    1..8 | ForEach-Object { $null = Press $button; Start-Sleep -Milliseconds 150 }
+    Check-End 'eight presses, 150 ms apart' 'any'
+
+    $round = 'disconnect during a download'
+    if (Connect-First $round) {
+        $download = Start-ThreadJob -ArgumentList $pageUrl -ScriptBlock {
+            param($url)
+            $client = New-Object System.Net.Http.HttpClient; $total = 0
+            try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $total += $n } } catch { }
+            $total
+        }
+        Start-Sleep -Seconds 3
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $null = Press-Twice 0
+        Check-End $round 'Connect'
+        Check ($watch.Elapsed.TotalSeconds -lt 35) "${round}: finished after $([int]$watch.Elapsed.TotalSeconds) s"
+        Check (($download | Wait-Job -Timeout 20 | Receive-Job) -gt 1MB) "${round}: data was flowing"
+    }
+
+    $round = 'another server while connected'
+    if (Connect-First $round) {
+        Select-Server $round "XRay | $localIp" 'Server 1'
+        Check (Test-AppText $app 'Unable change server while there is an active connection') "${round}: the app refuses and says why"
+        Check ($button.Current.Name -eq 'Connected' -and (Get-Page 10)) "${round}: the connection still works"
+    }
+    Disconnect-First
+    Stop-App; Start-Sleep -Seconds 3
+
+    # AmneziaWG, and nothing answers: the app is surely still connecting when the button is pressed.
+    $round = 'cancelling a server that does not answer'
+    $app = Start-App @('--connect', '0'); $button = Find-Button $app $states 60
+    Check (Wait-Text 'Connecting...' 20) "${round}: the app is connecting"
+    Start-Sleep -Seconds 3
+    $null = Press-Twice 0
+    Check-End $round 'Connect'
+
+    $round = 'another server while connecting'
+    $null = Press $button
+    Check (Wait-Text 'Connecting...' 10) "${round}: the app is connecting"
+    Select-Server $round "AmneziaWG | $localIp" 'QuickXray'
+    Disconnect-First
+    Check-End $round 'Connect'
+
+    $app.Refresh()
+    Check (-not $app.HasExited -and $app.Responding) 'the app is running and answers'
+    $log = Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log'
+    $count = { param($text) @(Select-String -LiteralPath $log -SimpleMatch $text -ErrorAction SilentlyContinue).Count }
+    Check ((& $count 'XrayProtocol::start()') -gt 0) 'the app wrote its log'
+    # How often a request really met a running one. A report, not a condition: it depends on the speed of the machine.
+    foreach ($known in 'a request waits for the running operation', 'a repeated disconnect joins the running one', 'Reconnect triggered. Reconnecting') { Note "  $(& $count $known) x $known" }
+    # 'Failed to stop xray' and 'Failed to start routing ipv6' are not here: every disconnect writes them.
+    foreach ($bad in 'Tun2socks process', 'Failed to start xray', 'Failed to restore resolvers', 'Failed to delete tun', 'Failed to disable killswitch') {
+        $times = & $count $bad
+        Check ($times -eq 0) "not in the app's log: $bad ($times)"
+    }
+    $crashes = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-30) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCoVPN|tun2socks' })
+    Check ($crashes.Count -eq 0) 'Windows recorded no crash'
+} catch {
+    Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+} finally {
+    Stop-App
+    $xray, $target, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
+    $rule, $rule2 | Remove-NetFirewallRule
+}
+if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
+Note 'RESULT: PASSED'

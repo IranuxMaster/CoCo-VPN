@@ -113,3 +113,30 @@ jobs:
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: warn
           retention-days: 7
+
+  # Presses the app's button in quick succession against a real XRay server (deploy/smoke/windows-quick-clicks.ps1). Jobs of
+  # their own, because the machine is offline while the app is connected.
+  Quick-Clicks:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        kill_switch: ['true', 'false']
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Quick clicks (kill switch ${{ matrix.kill_switch }})
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\quick-clicks" -KillSwitch ${{ matrix.kill_switch }}
