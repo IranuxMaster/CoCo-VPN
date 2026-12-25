@@ -314,14 +314,13 @@ private slots:
         };
 
         check.start(limitMs);
-        const auto first = connectionsIn(1000);
-        QTest::qWait(3000);
+        QTest::qWait(5000); // by then the pauses are as long as they get: 15 times 20 to 30 ms
         const auto later = connectionsIn(1500);
-        QVERIFY(later >= 2); // 15 times 30 ms at most
-        QCOMPARE(later * 2 < first, isGrowing);
+        QVERIFY(later >= 2);
+        QCOMPARE(later <= 7, isGrowing);
 
-        check.start(limitMs); // as after a change of the network
-        QVERIFY(connectionsIn(1000) * 2 > first);
+        check.start(limitMs); // as after a change of the network: short pauses again
+        QVERIFY(connectionsIn(1000) >= 6);
     }
 
     void canBeDeletedFromItsOwnSignal()
