@@ -109,8 +109,16 @@ try {
         $bin = (& wsl.exe -d tunnelpeer -u root wslpath -a ("$env:RUNNER_TEMP\peer" -replace '\\', '/')).Trim()
         & wsl.exe -d tunnelpeer -u root sh -c "cp $bin/* /tmp/ && chmod 755 /tmp/peer /tmp/dnstt-server"
         $wsl = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', '/tmp/peer', '-token', $token -PassThru -WindowStyle Hidden -RedirectStandardOutput "$OutputDirectory\peer.out" -RedirectStandardError "$OutputDirectory\peer.err"
-        Start-Sleep -Seconds 4
-        $key = ((Get-Content "$OutputDirectory\peer.out") -match '^pubkey ' | Select-Object -First 1) -replace '^pubkey ', ''
+        $key = ''
+        for ($i = 0; $i -lt 30 -and -not $key; $i++) {
+            Start-Sleep -Seconds 1
+            $key = "$(@(Get-Content "$OutputDirectory\peer.out") | Where-Object { $_ -match '^pubkey ' } | Select-Object -First 1)" -replace '^pubkey ', ''
+        }
+        if (-not $key) {
+            & wsl.exe -d tunnelpeer -u root sh -c "ls -l $bin /tmp; uname -a" 2>&1 | ForEach-Object { Note "  $_" }
+            Get-Content "$OutputDirectory\peer.out", "$OutputDirectory\peer.err" | ForEach-Object { Note "  server: $_" }
+            throw "the test server did not start (ended: $($wsl.HasExited))"
+        }
         $address = ((& wsl.exe -d tunnelpeer -u root ip -4 -o addr show eth0) -join ' ' | Select-String 'inet (\d+(\.\d+){3})').Matches[0].Groups[1].Value
         # The app sends its resolver through the network's gateway. This one is on a network inside this computer.
         $adapter = (Find-NetRoute -RemoteIPAddress $address | Select-Object -First 1).InterfaceIndex
@@ -129,7 +137,9 @@ try {
     }
     $isReachable = if ($Part -eq 'openvpn') { { Test-Port $address 443 } } else { { Test-Resolver $address } }
 
-    Check (& $isReachable) 'before: the address answers this script'
+    $isReady = & $isReachable
+    Check $isReady 'before: the address answers this script'
+    if (-not $isReady) { Get-Content "$OutputDirectory\peer.*" -ErrorAction SilentlyContinue | ForEach-Object { Note "  server: $_" }; throw 'nothing to compare with' }
     $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
         "`"Start-Sleep 330; Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
     Set-Strict $true
@@ -147,9 +157,14 @@ try {
         Check (Wait-Process $program $false 10) "after the failed connection: $program has ended"
         Check (-not (Test-Resolver $address 4)) 'after the failed connection: the resolver does not answer this script'
         Check (-not (Test-Internet $internetIp)) 'after the failed connection: no internet'
-        $null = Invoke-AppButton $app 'Close'
-        Start-Sleep -Seconds 2
-        Check (Invoke-AppButton $app 'Connect') 'connect again'
+        # A moment with the internet, so that GitHub does not lose this machine.
+        $app.Kill(); $app.WaitForExit()
+        Set-Strict $false
+        Check (Wait-Internet $internetIp 15) 'the internet is back in between'
+        Start-Sleep -Seconds 15
+        Set-Strict $true
+        Check (-not (Test-Resolver $address)) 'strict kill switch on again: the resolver does not answer this script'
+        $app = Start-App @('--connect', '0')
         Check (Wait-Process $program $true 30) "the app started $program again"
         Start-Sleep -Seconds 2
     }
@@ -169,7 +184,8 @@ try {
     }
 
     # --- the user ends it
-    $button = if ($Part -eq 'working') { 'Connected' } else { 'Connecting...' }
+    # OpenVPN itself starts again after a while without an answer, and the button then says so.
+    $button = if ($Part -eq 'working') { 'Connected' } elseif ($Part -eq 'openvpn' -and (Wait-Text $app 'Reconnecting...' 15)) { 'Reconnecting...' } else { 'Connecting...' }
     Check (Invoke-AppButton $app $button) 'disconnect'
     Check (Wait-Process $program $false 20) "after disconnecting: $program has ended"
     Start-Sleep -Seconds 2
