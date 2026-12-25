@@ -29,6 +29,9 @@ if("$ENV{COCO_CONAN_NO_PREBUILTS}")
         COMMAND ${CONAN_COMMAND} remote remove amnezia
         OUTPUT_QUIET ERROR_QUIET
     )
+    # OpenVPN 2.7.0 turns warnings into errors, and MSVC 19.52 has new warnings about it. cl.exe reads _CL_ after its
+    # own arguments. Not done in the recipe: that would also replace the prebuilt OpenVPN in ordinary builds.
+    set(ENV{_CL_} "$ENV{_CL_} /WX-")
 else()
     execute_process(
         COMMAND ${CONAN_COMMAND} remote add amnezia "https://artifactory.amnezia.org/artifactory/api/conan/client-prebuilts" --force
