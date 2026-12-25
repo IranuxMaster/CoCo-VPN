@@ -42,11 +42,10 @@ private val PUBLIC_KEY = Regex("^[0-9a-f]{64}$")
  * dnstt-client runs as a child process and listens on 127.0.0.1:port; XRay (Xray.instance, same service process)
  * gets the account's VLESS config with its server pointed at that port. dnstt-client is a separate process, so
  * VpnService.protect cannot reach its sockets: CoCo's own app is left out of the VPN instead (the system does that
- * per app, which covers the child process), and the resolver is also passed to XRay as the excluded host.
+ * per app, which covers the child process).
  *
  * The rules match client/core/utils/dnstt/dnsttUtils.cpp: resolver specs "udp:ip[:port]", "dot:ip[:port]" and
- * "doh:https://ip/path", the system resolvers first, then DoH 1.1.1.1 and 8.8.8.8. Android uses IPv4 resolvers only,
- * because XRay excludes the host as a /32 route.
+ * "doh:https://ip/path", the system resolvers first, then DoH 1.1.1.1 and 8.8.8.8. Android uses IPv4 resolvers only.
  */
 class Dnstt : Protocol() {
 

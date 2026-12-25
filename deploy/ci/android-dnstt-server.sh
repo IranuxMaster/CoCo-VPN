@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts a throwaway DNS tunnel server in Docker for the emulator test, from the files the app itself puts on a server
 # (client/server_scripts/dnstt). Keys are made here and end with the machine; none is printed.
-# Writes to $FIXTURE: dnstt.vpn, the file a user would import; dnstt-id, the account's id in it; and dnstt-answer, the
-# text that only $TARGET_ADDRESS inside the server's container gives (port 8000).
+# Writes to $FIXTURE: dnstt.vpn, the file a user would import; dnstt-id, the account's id in it; dnstt-resolver, the
+# address of its resolver; and dnstt-answer, the text that only $TARGET_ADDRESS inside the server's container gives
+# (port 8000). On the resolver's address, UDP port 5300 answers every question with the address it came from.
 # The app asks the tunnel's server directly, as its own resolver: a resolver in between is what DnsttTunnelTest covers.
 set -euo pipefail
 
@@ -68,7 +69,9 @@ client = {
     "defaultContainer": "amnezia-dnstt",
     "description": "DNS tunnel",
     "hostName": value["RESOLVER"],
+    "dns1": value["RESOLVER"],
 }))
+(folder / "dnstt-resolver").write_text(value["RESOLVER"] + "\n")
 (folder / "dnstt-id").write_text(account + "\n")
 PYTHON
 in_server sh -c 'cat > /opt/amnezia/xray/server.json' < "$FIXTURE/dnstt-server.json"
@@ -87,4 +90,12 @@ openssl rand -hex 16 > "$FIXTURE/dnstt-answer"
 in_server sh -c 'cat > /tmp/answer' < "$FIXTURE/dnstt-answer"
 in_server ip address add "$TARGET_ADDRESS/32" dev lo
 sudo docker exec -d "$CONTAINER_NAME" nc -lk -s "$TARGET_ADDRESS" -p 8000 -e cat /tmp/answer
+
+# It runs until the machine ends.
+nohup python3 -I -c 'import socket, sys
+server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+server.bind((sys.argv[1], 5300))
+while True:
+    client = server.recvfrom(512)[1]
+    server.sendto((client[0] + "\n").encode(), client)' "$RESOLVER" > /dev/null 2>&1 &
 echo "Ready"

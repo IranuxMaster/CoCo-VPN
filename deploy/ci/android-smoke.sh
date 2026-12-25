@@ -186,16 +186,26 @@ wait_for_ring() {
     fail "The connect button on $1 is not $2"
 }
 
-# Turns on the app's own "Enable logs" switch, in its settings file: with it the app logs the most. The app is closed.
-# The date goes with it, because the app turns the switch off again 14 days after that date.
-save_logs() {
-    local file
+# change_settings LINE...: sets these lines in the [Conf] part of the app's settings file. The app must be closed.
+change_settings() {
+    local file line
     file=$(adb shell "grep -rl '^\\[Conf\\]' /data/data/$PACKAGE/files" | tr -d '\r')
     [ "$(wc -w <<< "$file")" = 1 ] || fail "Expected one settings file of the app, found: $file"
+    adb shell cat "$file" > "$FIXTURE/settings"
+    printf '%s\n' "$@" > "$FIXTURE/new-settings"
+    for line in "$@"; do sed -i "/^${line%%=*}=/d" "$FIXTURE/settings"; done
+    sed -i "/^\[Conf\]\$/r $FIXTURE/new-settings" "$FIXTURE/settings"
+    adb push "$FIXTURE/settings" /data/local/tmp/settings > /dev/null
     # Written into the same file, so that it still belongs to the app.
-    adb shell "sed 's/^\\[Conf\\]\$/&\\nsaveLogs=true\\nlogEnableDate=$(date +%FT%T)/' '$file' > /data/local/tmp/settings && cat /data/local/tmp/settings > '$file'"
-    adb shell "grep -qx saveLogs=true '$file'" || fail "The log switch was not saved"
+    adb shell "cat /data/local/tmp/settings > '$file'; rm /data/local/tmp/settings"
+    for line in "$@"; do
+        adb shell cat "$file" | grep -qxF -- "$line" || fail "Not saved in the app's settings: ${line%%=*}"
+    done
 }
+
+# Turns on the app's own "Enable logs" switch: with it the app logs the most.
+# The date goes with it, because the app turns the switch off again 14 days after that date.
+save_logs() { change_settings saveLogs=true "logEnableDate=$(date +%FT%T)"; }
 
 # through_tunnel ADDRESS ANSWER: true when the emulator gets the text of the file ANSWER from an address that exists
 # only inside the VPN server.
@@ -204,10 +214,10 @@ through_tunnel() {
     cmp -s "$EVIDENCE/answer.txt" "$2"
 }
 
-# connect_with NAME FILE ADDRESS ANSWER: opens a connection file in the app, connects, and checks with through_tunnel
-# that data goes through the tunnel then, and neither before nor after.
+# connect_with NAME FILE ADDRESS ANSWER [CHECK]: opens a connection file in the app, connects, and checks with
+# through_tunnel that data goes through the tunnel then, and neither before nor after.
 connect_with() {
-    local name=$1 connected=
+    local name=$1
     if through_tunnel "$3" "$4"; then fail "The server's inner address answers without a VPN, so it proves nothing"; fi
     open_file "$2"
     # "trusted sources", from the warning of PageSetupWizardViewConfig.qml
@@ -215,27 +225,35 @@ connect_with() {
     PID=$(app_pid)
     [ -n "$PID" ] || fail "The app stopped while opening the file"
     tap_button connect
+    use_connection "$name" "$3" "$4" "${5:-}"
+}
+
+# use_connection NAME ADDRESS ANSWER [CHECK]: the part of connect_with after opening the file, for the connection the
+# home page shows. CHECK is called with NAME while it is connected.
+use_connection() {
+    local name=$1 server=${1%%-*} connected=
     wait_for_ring "$name-home-page" off
     # shellcheck disable=SC2086
     adb shell input tap $RING
     for _ in $(seq 15); do
-        if through_tunnel "$3" "$4"; then connected=yes; break; fi
+        if through_tunnel "$2" "$3"; then connected=yes; break; fi
         sleep 2
     done
     adb shell dumpsys connectivity > "$EVIDENCE/$name-connectivity.txt" || true
     if [ -z "$connected" ]; then
         preview "the app without a connection"
-        case $name in
+        case $server in
             awg) sudo docker exec coco-ci-awg awg show awg0 | grep -E 'handshake|transfer' || echo "The server saw no handshake" ;;
-            *) sudo docker top "coco-ci-$name" || true ;;
+            *) sudo docker top "coco-ci-$server" || true ;;
         esac
         adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|[Dd]nstt|AmneziaActivity' | tail -60 | hide_keys || true
         fail "No traffic through the tunnel"
     fi
     echo "Traffic goes through the tunnel"
     wait_for_ring "$name-connected-page" on
+    [ -z "${4:-}" ] || "$4" "$name"
     check_app
-    if [ "$name" != awg ]; then
+    if [ "$server" != awg ]; then
         # XRay runs in both. For each connection the app makes a name and a password for its own local proxy.
         adb shell cat "/data/data/$PACKAGE/cache/config.json" \
             | python3 -I -c 'import json, sys
@@ -249,11 +267,47 @@ for inbound in json.load(sys.stdin)["inbounds"]:
     adb shell input tap $RING
     for _ in $(seq 10); do
         sleep 2
-        if ! through_tunnel "$3" "$4"; then connected=; break; fi
+        if ! through_tunnel "$2" "$3"; then connected=; break; fi
     done
     [ -z "$connected" ] || fail "The tunnel still works after disconnecting"
     wait_for_ring "$name-disconnected-page" off
     check_app
+}
+
+# asked_from: the address from which a question of the shell reaches the machine of the DNS tunnel's server.
+asked_from() {
+    timeout 20 adb shell "su shell sh -c 'echo question | nc -u -w 5 -W 5 $RESOLVER 5300'" < /dev/null 2> /dev/null | tr -d '\r' || true
+}
+
+# in_vpn UID ADDRESS: true when Android sends what this user id asks ADDRESS into the VPN.
+in_vpn() {
+    local route
+    route=$(adb shell ip route get "$2" uid "$1" | tr -d '\r' | head -n 1)
+    echo "From user id $1: $route" >&2
+    [ -n "$route" ] || fail "Android shows no route to $2 for user id $1"
+    grep -q ' dev tun' <<< "$route"
+}
+
+app_uid() { adb shell stat -c %u "/data/data/$PACKAGE" | tr -d '\r'; }
+
+# The VPN's DNS server and routes while the DNS tunnel is on
+check_routes() {
+    local seen vpn
+    vpn=$(grep -F 'InterfaceName: tun' "$EVIDENCE/$1-connectivity.txt" | grep -E "DnsAddresses: \[[^]]*/${RESOLVER//./\\.}[ ,]" || true)
+    [ -n "$vpn" ] || fail "The VPN has another DNS server than expected"
+    if grep -q throw <<< "$vpn"; then fail "The VPN has a route too many"; fi
+    in_vpn 2000 "$RESOLVER" || fail "The shell has another route than expected"
+    if in_vpn "$(app_uid)" "$RESOLVER"; then fail "The app itself has another route than expected"; fi
+    seen=$(asked_from)
+    echo "Asked from: ${seen:-no answer}"
+    [ "$seen" != "$RESOLVER" ] || fail "The shell's question came from another address than expected"
+}
+
+# The same when only the shell is on the app's list
+check_routes_for_one_app() {
+    check_routes "$1"
+    # A user id that Android gives to apps and that no app here has
+    if in_vpn 19999 "$RESOLVER"; then fail "An app that is not on the list is in the VPN"; fi
 }
 
 # Everything the app and Android logged since the start of the test.
@@ -357,7 +411,20 @@ echo "Connects with an XRay file"
 connect_with xray "$FIXTURE/xray.json" 192.31.196.1 "$FIXTURE/xray-answer"
 
 echo "Connects through the DNS tunnel"
-connect_with dnstt "$FIXTURE/dnstt.vpn" 192.31.196.1 "$FIXTURE/dnstt-answer"
+RESOLVER=$(cat "$FIXTURE/dnstt-resolver")
+[ "$(asked_from)" = "$RESOLVER" ] || fail "No answer from the server's machine before connecting"
+connect_with dnstt "$FIXTURE/dnstt.vpn" 192.31.196.1 "$FIXTURE/dnstt-answer" check_routes
+[ "$(asked_from)" = "$RESOLVER" ] || fail "No answer from the server's machine after disconnecting"
+
+echo "Connects through the DNS tunnel for one app only"
+adb shell am force-stop "$PACKAGE"
+# As SecureAppSettingsRepository::setVpnApps writes it: the shell, whose user id through_tunnel uses, is the only app
+change_settings appsSplitTunnelingEnabled=true appsRouteMode=1 \
+    'ForwardApps="@Variant(\0\0\0\x90\0\0\0\x44[{\"appName\":\"Shell\",\"appPath\":\"\",\"packageName\":\"com.android.shell\"}])"'
+adb shell am start -W -n "$ACTIVITY" > /dev/null
+PID=$(app_pid)
+[ -n "$PID" ] || fail "The app stopped right after its start"
+use_connection dnstt-one-app 192.31.196.1 "$FIXTURE/dnstt-answer" check_routes_for_one_app
 
 echo "Reads what the app and Android logged"
 read_logs
@@ -365,8 +432,8 @@ read_logs
 for line in 'AndroidVpnProtocol::start()' 'Start VPN connection' 'Run XRay' 'Start dnstt-client'; do
     grep -qF "$line" "$FIXTURE/logs" || fail "Missing in the logs: $line"
 done
-# Three of AmneziaWG, two of XRay, one of the DNS tunnel, and two the app made for each of the last two
-[ "$(secrets | wc -l)" = 10 ] || fail "The connections have another number of secrets than expected"
+# Three of AmneziaWG, two of XRay, one of the DNS tunnel, and two the app made for each of the last three connections
+[ "$(secrets | wc -l)" = 12 ] || fail "The connections have another number of secrets than expected"
 if secrets | logs_hold; then fail "The logs do not pass the check"; fi
 echo "Read $(wc -l < "$FIXTURE/logs") lines"
 # The search has to find a secret when there is one: two made-up values, one in Android's log and one in the app's.
