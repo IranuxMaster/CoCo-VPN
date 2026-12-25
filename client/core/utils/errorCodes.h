@@ -41,6 +41,7 @@ namespace amnezia
         ServerContainerRuntimeNotSupported = 218,
         ContainerRuntimeServiceNotRunning = 219,
         DnsttPublicKeyReadFailed = 220, // CoCo DNS tunnel
+        ServerFixedPortBusyError = 221, // CoCo: busy port of a method whose port cannot be changed, such as the DNS tunnel or TProxy
 
         // Ssh connection errors
         SshRequestDeniedError = 300,
@@ -79,6 +80,7 @@ namespace amnezia
         TunnelNoAnswerTrafficBlocked = 707,
         AmneziaVpnConnected = 708, // CoCo: only one of the two apps can be connected at a time
         DisconnectedForAmneziaVpn = 709, // CoCo: AmneziaVPN connected while CoCo was connected
+        TunnelLostNoAnswer = 710,
         ConnectionConfigInvalid = 711, // CoCo: the saved config of the server cannot be used to connect
         TunnelNetworkSetupFailed = 712, // CoCo: the address, DNS, routes or firewall of the tunnel could not be set
         ServerAddressNotFound = 713, // CoCo: the server name has no usable address

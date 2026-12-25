@@ -468,6 +468,11 @@ Already installed containers were found on the server. All installed containers 
         <translation>اینترنت شما بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد. برای اتصال دوباره یا قطع اتصال اینجا کلیک کنید.</translation>
     </message>
     <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server.</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.</translation>
+    </message>
+    <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
         <location filename="../ui/utils/notificationHandler.cpp" line="64"/>
         <source>CoCo VPN</source>
@@ -6162,8 +6167,13 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="19"/>
-        <source>Server port already used. Check for another software</source>
-        <translation>پورت سرور از قبل استفاده شده است. برنامه دیگری را بررسی کنید</translation>
+        <source>This port is already in use on your server. Choose another port for this connection method and install it again.</source>
+        <translation>این پورت روی سرور شما در حال استفاده است. برای این روش اتصال پورت دیگری انتخاب کنید و دوباره نصب کنید.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="20"/>
+        <source>Another program on your server is using a port that this connection method needs, and that port cannot be changed. Stop that program or install another connection method.</source>
+        <translation>برنامهٔ دیگری روی سرور شما از پورتی استفاده می‌کند که این روش اتصال لازم دارد و آن پورت قابل تغییر نیست. آن برنامه را متوقف کنید یا روش اتصال دیگری نصب کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="20"/>
@@ -6172,8 +6182,8 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="21"/>
-        <source>Server error: Docker failed</source>
-        <translation>خطای سرور: ⁦Docker⁩ با خطا مواجه شد</translation>
+        <source>Docker could not set up this method on your server. Try again. If it happens again, restart the server and try once more.</source>
+        <translation>⁦Docker⁩ نتوانست این روش را روی سرور شما اجرا کند. دوباره امتحان کنید. اگر باز هم همین پیام را دیدید، سرور را دوباره راه‌اندازی کنید و یک بار دیگر امتحان کنید.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="22"/>
@@ -6469,6 +6479,11 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The server did not answer. It may be blocked on this network. Try another connection method or another server</source>
         <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
+        <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>

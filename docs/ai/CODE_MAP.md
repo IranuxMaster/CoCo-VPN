@@ -576,7 +576,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 26 | 0 |
+| `client/tests` | 27 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 4 | 0 |

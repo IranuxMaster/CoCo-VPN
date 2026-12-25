@@ -16,9 +16,10 @@ QString errorString(ErrorCode code) {
 
     // Server errors
     case(ErrorCode::ServerCheckFailed): errorMessage = QObject::tr("Server check failed"); break;
-    case(ErrorCode::ServerPortAlreadyAllocatedError): errorMessage = QObject::tr("Server port already used. Check for another software"); break;
+    case(ErrorCode::ServerPortAlreadyAllocatedError): errorMessage = QObject::tr("This port is already in use on your server. Choose another port for this connection method and install it again."); break;
+    case(ErrorCode::ServerFixedPortBusyError): errorMessage = QObject::tr("Another program on your server is using a port that this connection method needs, and that port cannot be changed. Stop that program or install another connection method."); break;
     case(ErrorCode::ServerContainerMissingError): errorMessage = QObject::tr("Server error: Docker container missing"); break;
-    case(ErrorCode::ServerDockerFailedError): errorMessage = QObject::tr("Server error: Docker failed"); break;
+    case(ErrorCode::ServerDockerFailedError): errorMessage = QObject::tr("Docker could not set up this method on your server. Try again. If it happens again, restart the server and try once more."); break;
     case(ErrorCode::ServerCancelInstallation): errorMessage = QObject::tr("Installation canceled by user"); break;
     case(ErrorCode::ServerUserNotInSudo): errorMessage = QObject::tr("The user is not a member of the sudo group"); break;
     case(ErrorCode::ServerPacketManagerError): errorMessage = QObject::tr("Server error: Package manager error"); break;
@@ -86,6 +87,7 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::TunnelNoAnswerTrafficBlocked): errorMessage = QObject::tr("The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server"); break;
     case (ErrorCode::AmneziaVpnConnected): errorMessage = QObject::tr("AmneziaVPN is connected, and only one of the two apps can be connected at a time. Disconnect AmneziaVPN, then connect again"); break;
     case (ErrorCode::DisconnectedForAmneziaVpn): errorMessage = QObject::tr("AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected"); break;
+    case (ErrorCode::TunnelLostNoAnswer): errorMessage = QObject::tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server"); break;
 
     case (ErrorCode::ImportInvalidConfigError): errorMessage = QObject::tr("The config does not contain any containers and credentials for connecting to the server"); break;
     case (ErrorCode::ImportBackupFileUseRestoreInstead): errorMessage = QObject::tr("Backup files cannot be imported here. Use 'Restore from backup' instead."); break;
