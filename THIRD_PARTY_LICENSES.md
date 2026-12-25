@@ -231,7 +231,7 @@ Every Go module that is compiled into a program or library we ship on Windows or
 installer and the APK. CI compares the list with the built files (`deploy/licenses/go_licenses.py`).
 
 <!-- go-modules: begin -->
-<!-- list f9c607cc25de704a -->
+<!-- list 2c82be635671c2ca -->
 | Component | Licence | In |
 |---|---|---|
 | Go standard library and runtime | BSD-3-Clause | `amnezia_xray.dll`, `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so`, `libgojni.so`, `libwg-go.so`, `tun2socks.exe`, `tunnel.dll` |
@@ -248,8 +248,9 @@ installer and the APK. CI compares the list with the built files (`deploy/licens
 | github.com/amnezia-vpn/amnezia-xray-core@v1.260728.0 | MPL-2.0 | `amnezia_xray.dll`, `libgojni.so` |
 | github.com/amnezia-vpn/amneziawg-go/v3@v3.0.1 | MIT | `amnezia_xray.dll`, `libgojni.so` |
 | github.com/amnezia-vpn/amneziawg-go/v3@v3.1.20260814 | MIT | `libwg-go.so`, `tunnel.dll` |
-| github.com/andybalholm/brotli@v1.0.6 | MIT | `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so`, `libgojni.so` |
+| github.com/andybalholm/brotli@v1.0.6 | MIT | `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so` |
 | github.com/andybalholm/brotli@v1.1.0 | MIT | `amnezia_xray.dll` |
+| github.com/andybalholm/brotli@v1.1.1 | MIT | `libgojni.so` |
 | github.com/apernet/quic-go@v0.59.1-0.20260425001925-6c6cc9bcb716 | MIT | `amnezia_xray.dll`, `libgojni.so` |
 | github.com/cbeuw/connutil@v0.0.0-20200411215123-966bfaa51ee3 | Apache-2.0 | `libck-ovpn-plugin.so` |
 | github.com/cloudflare/circl@v1.3.7 | BSD-3-Clause | `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so` |
@@ -270,7 +271,8 @@ installer and the APK. CI compares the list with the built files (`deploy/licens
 | github.com/gorilla/websocket@v1.5.1 | BSD-3-Clause | `libck-ovpn-plugin.so` |
 | github.com/gorilla/websocket@v1.5.3 | BSD-2-Clause | `amnezia_xray.dll`, `libgojni.so`, `tun2socks.exe` |
 | github.com/juju/ratelimit@v1.0.2 | LGPL-3.0 with a linking exception | `amnezia_xray.dll`, `libck-ovpn-plugin.so`, `libgojni.so` |
-| github.com/klauspost/compress@v1.17.4 | Apache-2.0, BSD-3-Clause, MIT | `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so`, `libgojni.so` |
+| github.com/klauspost/compress@v1.17.11 | Apache-2.0, BSD-3-Clause, MIT | `libgojni.so` |
+| github.com/klauspost/compress@v1.17.4 | Apache-2.0, BSD-3-Clause, MIT | `dnstt-client.exe`, `libck-ovpn-plugin.so`, `libdnstt.so` |
 | github.com/klauspost/compress@v1.17.8 | Apache-2.0, BSD-3-Clause, MIT | `amnezia_xray.dll` |
 | github.com/klauspost/cpuid/v2@v2.2.6 | MIT | `dnstt-client.exe`, `libdnstt.so` |
 | github.com/klauspost/cpuid/v2@v2.4.0 | MIT | `amnezia_xray.dll`, `libgojni.so` |

@@ -40,6 +40,8 @@ PROGRAMS = {
     "libck-ovpn-plugin.so": ("android", "Cloak",
                              f"{GITHUB}/amnezia-vpn/Cloak/884ac4fa0d4a8e014e18ca1dc4a40b18bc9e4291/LICENSE"),
 }
+# Built from the recipe's own folder, whose path changes with every build; its licence is the one named above
+BUILT_FROM_FOLDER = {"github.com/amnezia-vpn/amnezia-libxray"}
 GO_LICENSE = f"{GITHUB}/golang/go/go1.26.0/LICENSE"
 
 LICENSE_FILE = re.compile(r"(un)?licen[cs]e|copying|notice|patents|copyright", re.IGNORECASE)
@@ -99,7 +101,7 @@ def modules_in(data):
             found.append((parts[1], parts[2], "-"))
         elif parts[0] == "=>" and found:  # replaces the module of the line before
             found[-1] = (*found[-1][:2], f"{parts[1]}@{parts[2]}")
-    return sorted(found)
+    return sorted(module for module in found if module[0] not in BUILT_FROM_FOLDER)
 
 
 def built_files(path):

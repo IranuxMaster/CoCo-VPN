@@ -2,7 +2,7 @@ Licences of the Go code in CoCo VPN
 
 The programs and libraries below are parts of CoCo VPN that contain Go code. Each licence text comes after
 the components it belongs to. Made by deploy/licenses/go_licenses.py from the sources
-of the exact versions in use; list f9c607cc25de704a.
+of the exact versions in use; list 2c82be635671c2ca.
 
 ====================================================================================================
 Go standard library and runtime (LICENSE)
@@ -1592,6 +1592,7 @@ SOFTWARE.
 ====================================================================================================
 github.com/andybalholm/brotli@v1.0.6 (LICENSE)
 github.com/andybalholm/brotli@v1.1.0 (LICENSE)
+github.com/andybalholm/brotli@v1.1.1 (LICENSE)
 ====================================================================================================
 
 Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -2444,6 +2445,7 @@ permanent authorization for you to choose that version for the
 Library.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (LICENSE)
 github.com/klauspost/compress@v1.17.4 (LICENSE)
 github.com/klauspost/compress@v1.17.8 (LICENSE)
 ====================================================================================================
@@ -2754,6 +2756,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (gzhttp/LICENSE)
 github.com/klauspost/compress@v1.17.4 (gzhttp/LICENSE)
 github.com/klauspost/compress@v1.17.8 (gzhttp/LICENSE)
 ====================================================================================================
@@ -2961,6 +2964,7 @@ github.com/klauspost/compress@v1.17.8 (gzhttp/LICENSE)
    limitations under the License.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (internal/lz4ref/LICENSE)
 github.com/klauspost/compress@v1.17.4 (internal/lz4ref/LICENSE)
 github.com/klauspost/compress@v1.17.8 (internal/lz4ref/LICENSE)
 ====================================================================================================
@@ -2994,6 +2998,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (internal/snapref/LICENSE)
+github.com/klauspost/compress@v1.17.11 (snappy/LICENSE)
 github.com/klauspost/compress@v1.17.4 (internal/snapref/LICENSE)
 github.com/klauspost/compress@v1.17.4 (snappy/LICENSE)
 github.com/klauspost/compress@v1.17.8 (internal/snapref/LICENSE)
@@ -3029,6 +3035,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (s2/LICENSE)
 github.com/klauspost/compress@v1.17.4 (s2/LICENSE)
 github.com/klauspost/compress@v1.17.8 (s2/LICENSE)
 ====================================================================================================
@@ -3063,6 +3070,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (s2/cmd/internal/filepathx/LICENSE)
 github.com/klauspost/compress@v1.17.4 (s2/cmd/internal/filepathx/LICENSE)
 github.com/klauspost/compress@v1.17.8 (s2/cmd/internal/filepathx/LICENSE)
 ====================================================================================================
@@ -3076,6 +3084,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (s2/cmd/internal/readahead/LICENSE)
 github.com/klauspost/compress@v1.17.4 (s2/cmd/internal/readahead/LICENSE)
 github.com/klauspost/compress@v1.17.8 (s2/cmd/internal/readahead/LICENSE)
 github.com/klauspost/cpuid/v2@v2.2.6 (LICENSE)
@@ -3105,6 +3114,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (snappy/xerial/LICENSE)
 github.com/klauspost/compress@v1.17.4 (snappy/xerial/LICENSE)
 github.com/klauspost/compress@v1.17.8 (snappy/xerial/LICENSE)
 ====================================================================================================
@@ -3133,6 +3143,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
+github.com/klauspost/compress@v1.17.11 (zstd/internal/xxhash/LICENSE.txt)
 github.com/klauspost/compress@v1.17.4 (zstd/internal/xxhash/LICENSE.txt)
 github.com/klauspost/compress@v1.17.8 (zstd/internal/xxhash/LICENSE.txt)
 ====================================================================================================

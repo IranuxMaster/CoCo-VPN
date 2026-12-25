@@ -117,7 +117,7 @@ libdnstt.so	golang.org/x/text	v0.14.0	-
 libgojni.so	github.com/ajg/form	v1.6.1	-
 libgojni.so	github.com/amnezia-vpn/amnezia-tun2socks/v2	v2.5.6	-
 libgojni.so	github.com/amnezia-vpn/amneziawg-go/v3	v3.0.1	-
-libgojni.so	github.com/andybalholm/brotli	v1.0.6	-
+libgojni.so	github.com/andybalholm/brotli	v1.1.1	-
 libgojni.so	github.com/apernet/quic-go	v0.59.1-0.20260425001925-6c6cc9bcb716	-
 libgojni.so	github.com/cloudflare/circl	v1.6.4	-
 libgojni.so	github.com/docker/go-units	v0.5.0	-
@@ -132,7 +132,7 @@ libgojni.so	github.com/google/uuid	v1.6.0	-
 libgojni.so	github.com/gorilla/schema	v1.4.1	-
 libgojni.so	github.com/gorilla/websocket	v1.5.3	-
 libgojni.so	github.com/juju/ratelimit	v1.0.2	-
-libgojni.so	github.com/klauspost/compress	v1.17.4	-
+libgojni.so	github.com/klauspost/compress	v1.17.11	-
 libgojni.so	github.com/klauspost/cpuid/v2	v2.4.0	-
 libgojni.so	github.com/miekg/dns	v1.1.72	-
 libgojni.so	github.com/pelletier/go-toml	v1.9.5	-
