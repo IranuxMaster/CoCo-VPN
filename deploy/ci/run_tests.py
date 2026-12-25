@@ -80,6 +80,10 @@ def run_test(name: str, command: list, cases: int, env: dict, work_dir: Path, va
     printed = print_checked(process.stdout, values)
     print("::endgroup::", flush=True)
     log_size, logged = check_app_logs(log_dir, values)
+    if made_kinds:
+        found = ", ".join(f"{values.count(kind) - known[kind]} {kind}" for kind in made_kinds)
+        print(f"Looked for this run's secrets, among them from this test: {found}. "
+              f"Read {len(process.stdout)} characters of output and {log_size} of the app's log.", flush=True)
 
     problems = []
     if code != 0:
