@@ -141,5 +141,36 @@ InboundCredentials EnsureInboundAuth(QJsonObject &xrayConfig)
     return creds;
 }
 
+InboundCredentials AddLocalInbound(QJsonObject &xrayConfig, const QString &tag)
+{
+    QJsonArray inbounds = xrayConfig.value("inbounds").toArray();
+    const auto isTaken = [&inbounds](int port) {
+        for (const QJsonValue &inbound : inbounds) {
+            if (inbound.toObject().value("port").toInt() == port)
+                return true;
+        }
+        return false;
+    };
+
+    InboundCredentials creds;
+    do {
+        creds.port = acquireFreeLocalPort();
+    } while (isTaken(creds.port)); // a port in the config is still free until XRay starts
+    creds.username = generateRandomHex(8);
+    creds.password = generateRandomHex(16);
+
+    inbounds.append(QJsonObject {
+            { "tag", tag },
+            { "listen", listen },
+            { "port", creds.port },
+            { "protocol", protocol },
+            { "settings",
+              QJsonObject { { "auth", "password" },
+                            { "accounts",
+                              QJsonArray { QJsonObject { { "user", creds.username }, { "pass", creds.password } } } } } } });
+    xrayConfig["inbounds"] = inbounds;
+    return creds;
+}
+
 } // namespace amnezia::serialization::inbounds
 

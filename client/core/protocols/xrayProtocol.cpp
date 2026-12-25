@@ -82,8 +82,14 @@ ErrorCode XrayProtocol::start()
     // Inject SOCKS5 auth into the inbound before starting xray.
     // Re-uses existing credentials if the config already has them (e.g. imported config).
     amnezia::serialization::inbounds::InboundCredentials creds;
+    QJsonObject xrayConfig;
     try {
         creds = amnezia::serialization::inbounds::EnsureInboundAuth(m_xrayConfig);
+        m_checkProxy = { static_cast<quint16>(creds.port), creds.username, creds.password };
+        xrayConfig = m_xrayConfig;
+        if (!m_isServerCheckSkipped) {
+            addCheckInbound(xrayConfig);
+        }
     } catch (const std::exception &e) {
         qCritical() << "EnsureInboundAuth failed:" << e.what();
         return ErrorCode::TunnelNetworkSetupFailed; // no free local port
@@ -95,7 +101,7 @@ ErrorCode XrayProtocol::start()
     // A reconnect may be on another network.
     m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
 
-    QString xrayConfigStr = QJsonDocument(m_xrayConfig).toJson(QJsonDocument::Compact);
+    QString xrayConfigStr = QJsonDocument(xrayConfig).toJson(QJsonDocument::Compact);
     if (xrayConfigStr.isEmpty()) {
         qCritical() << "Xray config is empty";
         return ErrorCode::XrayExecutableCrashed;
@@ -140,6 +146,28 @@ ErrorCode XrayProtocol::start()
                 return error;
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });
+}
+
+// A local port of its own for the check, whose connections always go to the server. Nobody else knows its password.
+void XrayProtocol::addCheckInbound(QJsonObject &xrayConfig)
+{
+    QString ownTag;
+    for (const QJsonValue &inbound : xrayConfig.value(QLatin1String("inbounds")).toArray()) {
+        if (inbound.toObject().value(QLatin1String("port")).toInt() == m_checkProxy.port) {
+            ownTag = inbound.toObject().value(QLatin1String("tag")).toString();
+        }
+    }
+
+    const QString tag = QStringLiteral("answer-check");
+    QJsonObject changed = xrayConfig;
+    if (!ServerAnswerCheck::routeToServer(changed, tag, ownTag)) {
+        // Then the check goes the way the user's own traffic will go.
+        qWarning() << "XrayProtocol: the profile does not say which outbound is the server, its own rules decide";
+        return;
+    }
+    const auto creds = amnezia::serialization::inbounds::AddLocalInbound(changed, tag);
+    m_checkProxy = { static_cast<quint16>(creds.port), creds.username, creds.password };
+    xrayConfig = changed;
 }
 
 // With the strict kill switch everything is blocked until the tunnel is set up, but the server is asked before that.
@@ -256,13 +284,12 @@ void XrayProtocol::checkServer(int limitMs)
     const QStringList dnsServers { m_rawConfig.value(amnezia::configKey::dns1).toString(),
                                    m_rawConfig.value(amnezia::configKey::dns2).toString() };
     const QList<ServerAnswerCheck::Target> targets = ServerAnswerCheck::targetsFor(m_xrayConfig, dnsServers);
-    const ServerAnswerCheck::LocalProxy proxy { static_cast<quint16>(m_socksPort), m_socksUser, m_socksPassword };
 
     // May run from a signal of the previous check.
     if (m_serverCheck) {
         m_serverCheck.take()->deleteLater();
     }
-    m_serverCheck.reset(new ServerAnswerCheck(proxy, targets));
+    m_serverCheck.reset(new ServerAnswerCheck(m_checkProxy, targets));
 
     connect(m_serverCheck.data(), &ServerAnswerCheck::answered, this, [this]() {
         qDebug() << "XrayProtocol: the server has answered";

@@ -9,13 +9,13 @@ WebpackKeysTest 9
 WebpackShopTest 27
 DnsttUtilsTest 24
 DnsttProtocolTest 12
-ServerAnswerCheckTest 17
-XraySerializationTest 9
+ServerAnswerCheckTest 37
+XraySerializationTest 10
 LogMaskTest 15
 OldLogTest 3
 AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
-XrayProtocolTest 13
+XrayProtocolTest 15
 ReconnectTest 41
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31

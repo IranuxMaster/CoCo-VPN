@@ -291,6 +291,39 @@ private slots:
         QCOMPARE(noAnswer.count(), 0);
     }
 
+    void thePausesGrowWithoutALimit_data()
+    {
+        QTest::addColumn<int>("limitMs");
+        QTest::addColumn<bool>("isGrowing");
+        QTest::newRow("no limit") << ServerAnswerCheck::noLimit << true;
+        QTest::newRow("limit") << 60000 << false;
+    }
+
+    void thePausesGrowWithoutALimit()
+    {
+        QFETCH(int, limitMs);
+        QFETCH(bool, isGrowing);
+        FakeXray xray;
+        xray.onGreeting = [](QTcpSocket *socket, const QString &) { socket->close(); };
+        ServerAnswerCheck check(xray.proxy(), { m_targets.at(1) });
+        check.setTiming({ { 1, 5 }, { 20, 30 }, { 250, 350 } });
+        const auto connectionsIn = [&xray](int ms) {
+            const auto before = xray.hosts.size();
+            QTest::qWait(ms);
+            return xray.hosts.size() - before;
+        };
+
+        check.start(limitMs);
+        const auto first = connectionsIn(1000);
+        QTest::qWait(3000);
+        const auto later = connectionsIn(1500);
+        QVERIFY(later >= 2); // 15 times 30 ms at most
+        QCOMPARE(later * 2 < first, isGrowing);
+
+        check.start(limitMs); // as after a change of the network
+        QVERIFY(connectionsIn(1000) * 2 > first);
+    }
+
     void canBeDeletedFromItsOwnSignal()
     {
         FakeXray xray;
@@ -330,6 +363,82 @@ private slots:
                                   { "192.0.2.1", 443, Greeting::Tls },
                                   { "192.0.2.2", 443, Greeting::Tls } }));
         QVERIFY(ServerAnswerCheck::targetsFor({}, { "not an address" }).isEmpty());
+    }
+
+    void routeToServer_data()
+    {
+        QTest::addColumn<QByteArray>("outbounds");
+        QTest::addColumn<QByteArray>("routing");
+        QTest::addColumn<QString>("expected"); // the outbound or balancer of the new rule, empty: not clear
+
+        const QByteArray one = R"([{"protocol":"vless","tag":"proxy"}])";
+        const QByteArray two = R"([{"protocol":"vless","tag":"a1"},{"protocol":"trojan","tag":"a2"},{"protocol":"freedom","tag":"direct"}])";
+        const QByteArray directFirst = R"([{"protocol":"freedom","tag":"direct"},{"protocol":"vless","tag":"a1"},{"protocol":"vless","tag":"a2"}])";
+
+        QTest::newRow("no routing") << one << QByteArray() << "proxy";
+        QTest::newRow("no tag") << QByteArray(R"([{"protocol":"vless"}])") << QByteArray() << "check-out";
+        QTest::newRow("own rules") << QByteArray(R"([{"protocol":"freedom","tag":"direct"},{"protocol":"VLESS","tag":"proxy"},{"protocol":"blackhole","tag":"block"}])")
+                                   << QByteArray(R"({"domainStrategy":"IPIfNonMatch","rules":[{"ip":["192.0.2.0/24"],"outboundTag":"direct"}]})") << "proxy";
+        QTest::newRow("one server through another")
+                << QByteArray(R"([{"protocol":"socks","tag":"first"},{"protocol":"vless","tag":"proxy","streamSettings":{"sockopt":{"dialerProxy":"first"}}}])")
+                << QByteArray() << "proxy";
+        QTest::newRow("the same, older form")
+                << QByteArray(R"([{"protocol":"socks","tag":"first"},{"protocol":"vless","tag":"proxy","proxySettings":{"tag":"first"}}])")
+                << QByteArray() << "proxy";
+        QTest::newRow("two servers, no rules") << two << QByteArray() << "a1";
+        QTest::newRow("two servers, rules for some addresses")
+                << two << QByteArray(R"({"rules":[{"domain":["site.example"],"outboundTag":"a2"},{"port":"53","outboundTag":"direct"}]})") << "a1";
+        QTest::newRow("two servers, a rule for everything")
+                << two << QByteArray(R"({"rules":[{"port":"53","outboundTag":"direct"},{"type":"field","inboundTag":["own"],"network":"tcp,udp","outboundTag":"a2"},{"port":"0-65535","outboundTag":"a1"}]})") << "a2";
+        QTest::newRow("a rule for another inbound")
+                << two << QByteArray(R"({"rules":[{"inboundTag":["api"],"outboundTag":"a2"}]})") << "a1";
+        QTest::newRow("balancer") << two
+                                  << QByteArray(R"({"balancers":[{"tag":"b","selector":["a"]}],"rules":[{"network":"tcp,udp","balancerTag":"b"}]})") << "b";
+        QTest::newRow("balancer for some addresses only")
+                << two << QByteArray(R"({"balancers":[{"tag":"b","selector":["a"]}],"rules":[{"port":"443","balancerTag":"b"}]})") << "a1";
+
+        QTest::newRow("balancer that may go around")
+                << two << QByteArray(R"({"balancers":[{"tag":"b","selector":["a","direct"]}],"rules":[{"network":"tcp,udp","balancerTag":"b"}]})") << "";
+        QTest::newRow("balancer with a way around")
+                << two << QByteArray(R"({"balancers":[{"tag":"b","selector":["a"],"fallbackTag":"direct"}],"rules":[{"network":"tcp,udp","balancerTag":"b"}]})") << "";
+        QTest::newRow("balancer without a choice")
+                << two << QByteArray(R"({"balancers":[{"tag":"b","selector":["x"]}],"rules":[{"network":"tcp,udp","balancerTag":"b"}]})") << "";
+        QTest::newRow("two servers, everything goes around") << directFirst << QByteArray() << "";
+        QTest::newRow("a rule for everything goes around") << two << QByteArray(R"({"rules":[{"network":"tcp","outboundTag":"direct"}]})") << "";
+        QTest::newRow("no server") << QByteArray(R"([{"protocol":"freedom","tag":"direct"}])") << QByteArray() << "";
+        QTest::newRow("nothing") << QByteArray("[]") << QByteArray() << "";
+    }
+
+    void routeToServer()
+    {
+        QFETCH(QByteArray, outbounds);
+        QFETCH(QByteArray, routing);
+        QFETCH(QString, expected);
+        QJsonObject before { { "outbounds", QJsonDocument::fromJson(outbounds).array() }, { "log", QJsonObject() } };
+        if (!routing.isEmpty()) {
+            const QJsonObject object = QJsonDocument::fromJson(routing).object();
+            QVERIFY(!object.isEmpty());
+            before["routing"] = object;
+        }
+
+        QJsonObject config = before;
+        QCOMPARE(ServerAnswerCheck::routeToServer(config, "check", "own"), !expected.isEmpty());
+        if (expected.isEmpty()) {
+            QCOMPARE(config, before);
+            return;
+        }
+
+        QJsonObject changed = config.value("routing").toObject();
+        QJsonArray rules = changed.value("rules").toArray();
+        const QJsonObject rule = rules.first().toObject();
+        QCOMPARE(rule.value("inboundTag").toArray(), QJsonArray { "check" });
+        QCOMPARE(rule.value("outboundTag").toString() + rule.value("balancerTag").toString(), expected);
+        // The profile's own rules stay, in their order.
+        rules.removeFirst();
+        QCOMPARE(rules, before.value("routing").toObject().value("rules").toArray());
+        QCOMPARE(changed.value("balancers"), before.value("routing").toObject().value("balancers"));
+        QCOMPARE(changed.value("domainStrategy"), before.value("routing").toObject().value("domainStrategy"));
+        QCOMPARE(config.value("outbounds").toArray().size(), before.value("outbounds").toArray().size());
     }
 
     void dnsQuestion()

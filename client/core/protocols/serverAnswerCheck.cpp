@@ -14,6 +14,58 @@ namespace
 {
     constexpr quint16 dnsPort = 53;
     constexpr quint16 httpsPort = 443;
+
+    QStringList stringList(const QJsonValue &value)
+    {
+        if (value.isString()) {
+            return value.toString().split(QLatin1Char(','), Qt::SkipEmptyParts); // XRay reads both forms
+        }
+        QStringList list;
+        for (const QJsonValue &item : value.toArray()) {
+            list.append(item.toString());
+        }
+        return list;
+    }
+
+    // Whether a routing rule applies to every TCP connection of this inbound.
+    bool isForEverything(const QJsonObject &rule, const QString &inboundTag)
+    {
+        for (auto it = rule.begin(); it != rule.end(); ++it) {
+            const QString key = it.key();
+            if (key == QLatin1String("type") || key == QLatin1String("ruleTag") || key == QLatin1String("outboundTag")
+                || key == QLatin1String("balancerTag")) {
+                continue;
+            }
+            if (key == QLatin1String("inboundTag") && stringList(it.value()).contains(inboundTag)) {
+                continue;
+            }
+            if (key == QLatin1String("network") && stringList(it.value()).contains(QLatin1String("tcp"), Qt::CaseInsensitive)) {
+                continue;
+            }
+            const QString ports = it.value().toString();
+            if (key == QLatin1String("port") && (ports == QLatin1String("0-65535") || ports == QLatin1String("1-65535"))) {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    bool isServer(const QJsonObject &outbound)
+    {
+        static const QStringList protocols { "vless", "vmess", "trojan", "shadowsocks", "hysteria", "wireguard", "socks", "http" };
+        return protocols.contains(outbound.value(QLatin1String("protocol")).toString(), Qt::CaseInsensitive);
+    }
+
+    // The outbound through which this one reaches its server, if any.
+    QString dialsThrough(const QJsonObject &outbound)
+    {
+        const QString tag = outbound.value(QLatin1String("proxySettings")).toObject().value(QLatin1String("tag")).toString();
+        return !tag.isEmpty() ? tag
+                              : outbound.value(QLatin1String("streamSettings")).toObject()
+                                        .value(QLatin1String("sockopt")).toObject()
+                                        .value(QLatin1String("dialerProxy")).toString();
+    }
 }
 
 ServerAnswerCheck::ServerAnswerCheck(const LocalProxy &proxy, const QList<Target> &targets, QObject *parent)
@@ -53,10 +105,11 @@ void ServerAnswerCheck::start(int limitMs)
 {
     stop();
     m_isRunning = true;
+    m_isLimited = limitMs != noLimit;
     if (!QSslSocket::supportsSsl()) {
         qWarning() << "ServerAnswerCheck: no TLS library, only the DNS servers can be asked";
     }
-    if (limitMs != noLimit) {
+    if (m_isLimited) {
         m_limitTimer.start(limitMs);
     }
     startNext();
@@ -71,6 +124,7 @@ void ServerAnswerCheck::stop()
     for (TargetState &state : m_targets) {
         release(state);
         state.sinceChange.invalidate();
+        state.attempts = 0;
     }
     m_next = 0;
 }
@@ -90,8 +144,7 @@ void ServerAnswerCheck::startNext()
             // a moment later, when this one has ended.
             isTurnOver = true;
             release(state);
-            state.sinceChange.start();
-            state.waitMs = pick(m_timing.retryPause);
+            rest(state);
         }
         connections += state.socket ? 1 : 0;
     }
@@ -156,8 +209,7 @@ void ServerAnswerCheck::onEnded(QTcpSocket *socket)
         if (state.socket.get() == socket) {
             socket->disconnect(this);
             state.socket.release()->deleteLater();
-            state.sinceChange.start();
-            state.waitMs = pick(m_timing.retryPause);
+            rest(state);
         }
     }
 }
@@ -169,6 +221,14 @@ void ServerAnswerCheck::release(TargetState &state)
         state.socket->abort();
         state.socket.release()->deleteLater();
     }
+}
+
+// The pause of a target whose connection has ended.
+void ServerAnswerCheck::rest(TargetState &state)
+{
+    state.sinceChange.start();
+    state.attempts = std::min(state.attempts + 1, maxPauseFactor);
+    state.waitMs = pick(m_timing.retryPause) * static_cast<qint64>(m_isLimited ? 1 : state.attempts);
 }
 
 // Called by a signal of a socket, in the middle of the TLS library's work: closing the sockets has to wait until it is over.
@@ -235,4 +295,94 @@ QByteArray ServerAnswerCheck::dnsQuestion()
     QByteArray message(2, '\0');
     qToBigEndian(static_cast<quint16>(question.size()), message.data());
     return message + question;
+}
+
+bool ServerAnswerCheck::routeToServer(QJsonObject &xrayConfig, const QString &inboundTag, const QString &ownInboundTag)
+{
+    QJsonArray outbounds = xrayConfig.value(QLatin1String("outbounds")).toArray();
+    QJsonObject routing = xrayConfig.value(QLatin1String("routing")).toObject();
+    const QJsonArray ownRules = routing.value(QLatin1String("rules")).toArray();
+
+    // An outbound that only carries another one is not where the traffic goes.
+    QStringList carriers;
+    for (const QJsonValue &outbound : outbounds) {
+        carriers.append(dialsThrough(outbound.toObject()));
+    }
+    QList<int> servers;
+    QStringList serverTags;
+    for (int i = 0; i < outbounds.size(); ++i) {
+        const QJsonObject outbound = outbounds.at(i).toObject();
+        const QString tag = outbound.value(QLatin1String("tag")).toString();
+        if (isServer(outbound) && (tag.isEmpty() || !carriers.contains(tag))) {
+            servers.append(i);
+            serverTags.append(tag);
+        }
+    }
+
+    int server = servers.size() == 1 ? servers.first() : -1;
+    QString balancer;
+    if (servers.size() > 1) {
+        // The one that takes whatever the profile has no special rule for: XRay uses the first outbound unless a rule
+        // for everything comes before that.
+        QJsonObject lastRule;
+        for (const QJsonValue &rule : ownRules) {
+            if (isForEverything(rule.toObject(), ownInboundTag)) {
+                lastRule = rule.toObject();
+                break;
+            }
+        }
+        const QString tag = lastRule.value(QLatin1String("outboundTag")).toString();
+        balancer = tag.isEmpty() ? lastRule.value(QLatin1String("balancerTag")).toString() : QString();
+        if (!tag.isEmpty()) {
+            server = servers.value(serverTags.indexOf(tag), -1);
+        } else if (servers.contains(0)) {
+            server = 0; // also where a balancer without a choice sends its traffic
+        }
+        if (!balancer.isEmpty() && server == 0) {
+            bool isToServers = false;
+            for (const QJsonValue &value : routing.value(QLatin1String("balancers")).toArray()) {
+                const QJsonObject object = value.toObject();
+                if (object.value(QLatin1String("tag")).toString() != balancer) {
+                    continue;
+                }
+                const QString fallback = object.value(QLatin1String("fallbackTag")).toString();
+                const QStringList prefixes = stringList(object.value(QLatin1String("selector")));
+                bool isOnlyServers = fallback.isEmpty() || serverTags.contains(fallback);
+                int choices = 0;
+                for (const QJsonValue &outbound : outbounds) {
+                    const QString choice = outbound.toObject().value(QLatin1String("tag")).toString();
+                    if (std::any_of(prefixes.begin(), prefixes.end(), [&](const QString &prefix) { return choice.startsWith(prefix); })) {
+                        ++choices;
+                        isOnlyServers = isOnlyServers && serverTags.contains(choice);
+                    }
+                }
+                isToServers = isOnlyServers && choices > 0;
+                break;
+            }
+            server = isToServers ? server : -1;
+        }
+    }
+    if (server < 0) {
+        return false;
+    }
+
+    QJsonObject rule { { "type", "field" }, { "inboundTag", QJsonArray { inboundTag } } };
+    if (!balancer.isEmpty()) {
+        rule["balancerTag"] = balancer;
+    } else {
+        QJsonObject outbound = outbounds.at(server).toObject();
+        if (outbound.value(QLatin1String("tag")).toString().isEmpty()) {
+            outbound["tag"] = inboundTag + QLatin1String("-out");
+            outbounds[server] = outbound;
+            xrayConfig["outbounds"] = outbounds;
+        }
+        rule["outboundTag"] = outbound.value(QLatin1String("tag"));
+    }
+    QJsonArray rules { rule };
+    for (const QJsonValue &own : ownRules) {
+        rules.append(own);
+    }
+    routing["rules"] = rules;
+    xrayConfig["routing"] = routing;
+    return true;
 }

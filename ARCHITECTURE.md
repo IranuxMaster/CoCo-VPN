@@ -91,9 +91,12 @@ flowchart LR
 - **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
   so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
   have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
-  ordinary DNS question to those servers, at most three at once. `DnsttProtocol` waits for the handshake of
+  ordinary DNS question to those servers, at most three at once. The check has a local port of its own with its own
+  password and a routing rule that ties it to the profile's server (`ServerAnswerCheck::routeToServer`); if the profile
+  does not say clearly which outbound that is, it uses the port of the ordinary traffic. `DnsttProtocol` waits for the handshake of
   `dnstt-client` instead. A first connection does this before it changes routes and has a limit (30 s, DNS tunnel
-  60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, while
+  60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, with pauses that
+  grow to about 30 s, while
   `VpnConnection::checkUplink` starts it again when the computer's network has changed. With the strict kill switch the
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until

@@ -24,6 +24,8 @@ using namespace amnezia;
 struct World
 {
     std::atomic<bool> isServerThere { true };
+    std::atomic<bool> isAnsweredAround { false }; // by addresses that the profile's own rules send around the server
+    std::atomic<int> inbounds { 0 };
     std::atomic<bool> isXrayBroken { false };
     std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
     std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
@@ -46,6 +48,7 @@ struct World
     void reset()
     {
         isServerThere = true;
+        isAnsweredAround = false;
         isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
         QMutexLocker lock(&m_mutex);
         m_calls.clear();
@@ -103,10 +106,16 @@ public:
         QFile::remove(getIpcServiceUrl());
         m_host.setHostUrl(QUrl("local:" + getIpcServiceUrl()));
         m_host.enableRemoting(this);
-        connect(&m_socks, &QTcpServer::newConnection, this, [this]() {
-            QTcpSocket *const socket = m_socks.nextPendingConnection();
+        serve(m_socks);
+        serve(m_checkSocks);
+    }
+
+    void serve(QTcpServer &server)
+    {
+        connect(&server, &QTcpServer::newConnection, this, [this, &server]() {
+            QTcpSocket *const socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-            connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+            connect(socket, &QTcpSocket::readyRead, this, [this, socket, &server]() {
                 const int step = socket->property("step").toInt();
                 socket->setProperty("step", step + 1);
                 socket->readAll();
@@ -116,7 +125,7 @@ public:
                     socket->write(QByteArray::fromHex("0100"));
                 } else if (step == 2) {
                     socket->write(QByteArray::fromHex("05000001000000000000"));
-                } else if (m_world.isServerThere) {
+                } else if (m_world.isServerThere || (m_world.isAnsweredAround && &server == &m_socks)) {
                     socket->write(QByteArray::fromHex("15030300020270")); // a TLS refusal, or bytes for the DNS question
                 }
             });
@@ -140,15 +149,19 @@ public:
     bool xrayStart(const QString &config) override
     {
         m_world.note("xrayStart");
-        const QJsonObject inbound =
-                QJsonDocument::fromJson(config.toUtf8()).object().value("inbounds").toArray().at(0).toObject();
-        m_socks.close();
-        return m_socks.listen(QHostAddress::LocalHost, inbound.value("port").toInt()) && !m_world.isXrayBroken;
+        const QJsonArray inbounds = QJsonDocument::fromJson(config.toUtf8()).object().value("inbounds").toArray();
+        m_world.inbounds = static_cast<int>(inbounds.size());
+        closePorts();
+        const auto listen = [&inbounds](QTcpServer &server, int index) {
+            return index >= inbounds.size()
+                    || server.listen(QHostAddress::LocalHost, inbounds.at(index).toObject().value("port").toInt());
+        };
+        return listen(m_socks, 0) && listen(m_checkSocks, 1) && !m_world.isXrayBroken;
     }
     bool xrayStop() override
     {
         m_world.note("xrayStop");
-        m_socks.close();
+        closePorts();
         return true;
     }
     bool createTun(const QString &, const QString &) override { return done("createTun"); }
@@ -186,6 +199,12 @@ public:
     int appSplitTunnelState() override { return 0; }
 
 private:
+    void closePorts()
+    {
+        m_socks.close();
+        m_checkSocks.close();
+    }
+
     bool done(const QString &call)
     {
         m_world.note(call);
@@ -194,7 +213,8 @@ private:
 
     World &m_world;
     QRemoteObjectHost m_host;
-    QTcpServer m_socks;
+    QTcpServer m_socks; // for the user's traffic
+    QTcpServer m_checkSocks; // for the check, always through the server
     int m_processes = 0;
 };
 
@@ -216,6 +236,7 @@ private:
             { "inbounds", QJsonArray { QJsonObject { { "protocol", "socks" }, { "listen", "0.0.0.0" }, { "port", 1 } } } },
             { "outbounds",
               QJsonArray { QJsonObject {
+                      { "protocol", "vless" },
                       { "streamSettings",
                         QJsonObject { { "realitySettings", QJsonObject { { "serverName", siteName } } } } } } } }
         };
@@ -275,6 +296,45 @@ private slots:
         QVERIFY(!xray.isWaitingForServer());
         xray.stop();
         QVERIFY(!m_world.isXrayRunning());
+    }
+
+    // Its own rules send some addresses around the server.
+    void answersAroundTheServerDoNotCount()
+    {
+        m_world.isServerThere = false;
+        m_world.isAnsweredAround = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTest::qWait(3000);
+        QVERIFY(xray.isWaitingForServer());
+        QCOMPARE(m_world.inbounds, 2);
+
+        m_world.isServerThere = true;
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        xray.stop();
+
+        // Every start makes one port for the check, not one more.
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QCOMPARE(m_world.inbounds, 2);
+        xray.stop();
+    }
+
+    // Then the check goes the way of the user's traffic, and a profile that works is not refused.
+    void aProfileThatDoesNotSayWhichIsTheServer()
+    {
+        m_world.isServerThere = false;
+        m_world.isAnsweredAround = true;
+        QJsonObject config = configuration("site.example");
+        QJsonObject xrayConfig =
+                QJsonDocument::fromJson(config["xray_config_data"].toObject()["config"].toString().toUtf8()).object();
+        xrayConfig["outbounds"] = QJsonArray { QJsonObject { { "protocol", "freedom" } } };
+        config["xray_config_data"] = QJsonObject { { "config", QString::fromUtf8(QJsonDocument(xrayConfig).toJson()) } };
+
+        XrayProtocol xray(config);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QCOMPARE(m_world.inbounds, 1);
+        xray.stop();
     }
 
     void aServerThatDoesNotAnswer()

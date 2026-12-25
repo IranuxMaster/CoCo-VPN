@@ -255,6 +255,27 @@ private slots:
         QCOMPARE(account.value("user").toString(), credentials.username);
         QCOMPARE(account.value("pass").toString(), credentials.password);
     }
+
+    void anotherLocalPort()
+    {
+        QJsonObject config { { "inbounds", QJsonArray { QJsonObject { { "protocol", "socks" }, { "port", 1 } } } } };
+        const auto own = serialization::inbounds::EnsureInboundAuth(config);
+        const QJsonValue before = config.value("inbounds").toArray().at(0);
+        const auto added = serialization::inbounds::AddLocalInbound(config, "second");
+
+        QCOMPARE(config.value("inbounds").toArray().size(), 2);
+        QCOMPARE(config.value("inbounds").toArray().at(0), before);
+        const QJsonObject inbound = config.value("inbounds").toArray().at(1).toObject();
+        QCOMPARE(inbound.value("tag").toString(), QString("second"));
+        QCOMPARE(inbound.value("listen").toString(), QString("127.0.0.1"));
+        QCOMPARE(inbound.value("port").toInt(), added.port);
+        QVERIFY(added.port != own.port);
+        QCOMPARE(inbound.value("settings").toObject().value("auth").toString(), QString("password"));
+        const QJsonObject account = inbound.value("settings").toObject().value("accounts").toArray().at(0).toObject();
+        QCOMPARE(account.value("user").toString(), added.username);
+        QCOMPARE(account.value("pass").toString(), added.password);
+        QVERIFY(!added.password.isEmpty() && added.password != own.password);
+    }
 };
 
 QTEST_MAIN(TestXraySerialization)

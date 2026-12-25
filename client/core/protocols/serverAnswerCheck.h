@@ -61,13 +61,16 @@ public:
 
     static constexpr int noLimit = 0;
     static constexpr int maxConnections = 3;
+    static constexpr int maxPauseFactor = 15;
 
     explicit ServerAnswerCheck(const LocalProxy &proxy, const QList<Target> &targets, QObject *parent = nullptr);
     ~ServerAnswerCheck() override;
 
     void setTiming(const Timing &timing);
 
-    // Ends with exactly one of the two signals, unless stop() comes first. limitMs may be noLimit.
+    // Ends with exactly one of the two signals, unless stop() comes first. limitMs may be noLimit: then the pauses grow
+    // up to maxPauseFactor times (30 s with the usual timing), because the wait can take hours. A new start begins with
+    // short ones again.
     void start(int limitMs);
     void stop();
     bool isRunning() const;
@@ -77,6 +80,12 @@ public:
     static QList<Target> targetsFor(const QJsonObject &xrayConfig, const QStringList &dnsServers);
 
     static QByteArray dnsQuestion();
+
+    // Makes everything that comes in under this tag go to the server of the profile, before the profile's own rules. Those
+    // may send some addresses around the server, and an answer from there would prove nothing. ownInboundTag is the
+    // inbound of the user's traffic. False, with the config unchanged, if the profile does not say clearly which of its
+    // outbounds is the server.
+    static bool routeToServer(QJsonObject &xrayConfig, const QString &inboundTag, const QString &ownInboundTag);
 
 signals:
     void answered();
@@ -89,12 +98,14 @@ private:
         std::unique_ptr<QTcpSocket> socket;
         QElapsedTimer sinceChange; // since the connection started or ended
         qint64 waitMs = 0; // how long the present state may last
+        int attempts = 0; // that have ended
     };
 
     void startNext();
     void connectTo(TargetState &state);
     void onEnded(QTcpSocket *socket);
     void release(TargetState &state);
+    void rest(TargetState &state);
     void finish();
     static int pick(const Range &range);
 
@@ -103,6 +114,7 @@ private:
     std::vector<TargetState> m_targets;
     std::size_t m_next = 0;
     bool m_isRunning = false;
+    bool m_isLimited = true;
     QTimer m_startTimer;
     QTimer m_limitTimer;
     QTimer m_answerTimer;

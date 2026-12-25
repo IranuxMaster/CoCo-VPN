@@ -32,6 +32,7 @@ private:
     void cleanUp();
     void allowServerAddress();
     void onRoutingReady();
+    void addCheckInbound(QJsonObject &xrayConfig);
     void checkServer(int limitMs);
     ErrorCode setupRouting();
     ErrorCode startTun2Socks();
@@ -44,6 +45,7 @@ private:
     QString m_socksUser;
     QString m_socksPassword;
     int m_socksPort = 10808;
+    ServerAnswerCheck::LocalProxy m_checkProxy;
 
     bool m_isServerCheckSkipped = false;
     bool m_isReconnecting = false;
