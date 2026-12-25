@@ -318,11 +318,11 @@ function Test-BesideAmnezia {
 
         # A saved server makes the app create the key that encrypts its settings.
         $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
-        $peer = Start-Peer $peerExe 31877 $false
+        $peer = Start-Peer $peerExe 51877 $false
         $config = $peer.Config
         $peer.Process.Kill()
         $profileText = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1',
-            '[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)", "AllowedIPs = $($config.peerIp)/32", 'Endpoint = 192.0.2.1:31877') -join "`n"
+            '[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)", "AllowedIPs = $($config.peerIp)/32", 'Endpoint = 192.0.2.1:51877') -join "`n"
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $cocoDir
         @('--import', $profileText) | ForEach-Object { $start.ArgumentList.Add($_) }
@@ -336,10 +336,10 @@ function Test-BesideAmnezia {
 
         $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
         $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-        $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
-        Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false
+        $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 51877 -Action Allow
+        Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 51877 $true $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
-        Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
+        Test-AppsBesideAmnezia $peerExe $localIp 51877 $before
         # Its tunnel service was stopped and started by this script, so that one line differs.
         $after = @(Get-AmneziaState)
         $changes = @(Compare-Object $before $after | Where-Object { $_.InputObject -notlike 'service AmneziaWGTunnel$AmneziaVPN *' })
