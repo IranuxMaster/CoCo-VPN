@@ -78,7 +78,7 @@ void SshTrustUiController::showQuestion(const QString &hostPort)
                            { "state", trusted ? QStringLiteral("changed") : QStringLiteral("unknown") },
                            { "newFingerprint", pending->sha256 },
                            { "newType", pending->keyType },
-                           { "isSavedServer", isSavedServer(hostPort) } };
+                           { "isSavedServer", m_serversController->hasServerAt(hostPort) } };
     if (trusted) {
         identity["savedFingerprint"] = trusted->sha256;
         identity["savedType"] = trusted->keyType;
@@ -89,7 +89,7 @@ void SshTrustUiController::showQuestion(const QString &hostPort)
 void SshTrustUiController::accept(const QString &hostPort, const QString &shownFingerprint)
 {
     if (!m_trustStore->accept(hostPort, shownFingerprint)) {
-        emit messageShown(tr("The server presented a different key while you were deciding. Nothing was saved. Try again."));
+        emit messageShown(tr("The server showed a different code while you were deciding. Nothing was saved. Try again."));
         emit dismissed();
         return;
     }
@@ -100,15 +100,4 @@ void SshTrustUiController::accept(const QString &hostPort, const QString &shownF
 void SshTrustUiController::dismiss()
 {
     emit dismissed();
-}
-
-bool SshTrustUiController::isSavedServer(const QString &hostPort) const
-{
-    for (int i = 0; i < m_serversController->getServersCount(); ++i) {
-        const ServerCredentials credentials = m_serversController->getServerCredentials(m_serversController->getServerId(i));
-        if (credentials.isValid() && sshHostKey::hostPortKey(credentials.hostName, credentials.port) == hostPort) {
-            return true;
-        }
-    }
-    return false;
 }

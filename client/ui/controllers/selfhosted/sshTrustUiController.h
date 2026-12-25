@@ -37,7 +37,6 @@ signals:
 private:
     void showQuestion(const QString &hostPort);
     void showCheckResult(const amnezia::ServerCredentials &credentials, amnezia::ErrorCode errorCode);
-    bool isSavedServer(const QString &hostPort) const;
 
     SshTrustStore *m_trustStore;
     ServersController *m_serversController;

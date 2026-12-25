@@ -1,6 +1,7 @@
 #include "serversController.h"
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/protocolEnum.h"
+#include "core/utils/selfhosted/sshHostKey.h"
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/constants/configKeys.h"
 #include "core/models/containerConfig.h"
@@ -376,6 +377,18 @@ ServerCredentials ServersController::getServerCredentials(const QString &serverI
         }
     }
     return ServerCredentials {};
+}
+
+bool ServersController::hasServerAt(const QString &hostPort) const
+{
+    const QVector<QString> ids = m_serversRepository->orderedServerIds();
+    for (const QString &id : ids) {
+        const ServerCredentials credentials = getServerCredentials(id);
+        if (credentials.isValid() && sshHostKey::hostPortKey(credentials.hostName, credentials.port) == hostPort) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ServersController::isServerFromApiAlreadyExists(const QString &userCountryCode, const QString &serviceType,

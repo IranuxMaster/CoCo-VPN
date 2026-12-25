@@ -633,14 +633,20 @@ bool InstallUiController::checkSshConnection()
     QString output;
     ErrorCode errorCode = m_installController->checkSshConnection(m_processedServerCredentials, output, passphraseCallback);
 
-    if (errorCode == ErrorCode::SshHostKeyUnknownError || errorCode == ErrorCode::SshHostKeyChangedError) {
-        // CoCo: the identity question replaces the error message; the page retries once it is answered.
-        if (errorCode == ErrorCode::SshHostKeyChangedError && SshTrustStore::instance()) {
-            SshTrustStore::instance()->requestDecision(
-                    sshHostKey::hostPortKey(m_processedServerCredentials.hostName, m_processedServerCredentials.port));
-        }
+    // CoCo: the identity question replaces the error message; the page retries once it is answered.
+    if (errorCode == ErrorCode::SshHostKeyUnknownError) {
         emit serverIdentityQuestionAsked();
         return false;
+    }
+    if (errorCode == ErrorCode::SshHostKeyChangedError && SshTrustStore::instance()) {
+        // A server in the list gets a new key only in its own settings, where the error message sends the user.
+        // One that was removed has no settings, so the question is asked here.
+        const QString hostPort = sshHostKey::hostPortKey(m_processedServerCredentials.hostName, m_processedServerCredentials.port);
+        if (!m_serversController->hasServerAt(hostPort)) {
+            SshTrustStore::instance()->requestDecision(hostPort);
+            emit serverIdentityQuestionAsked();
+            return false;
+        }
     }
 
     if (errorCode != ErrorCode::NoError) {

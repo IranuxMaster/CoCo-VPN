@@ -86,170 +86,217 @@ DrawerType2 {
         font.family: Qt.platform.os === "windows" ? "Consolas" : "monospace"
     }
 
-    expandedStateContent: ColumnLayout {
-        id: content
+    expandedStateContent: Item {
+        id: container
 
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-
-        spacing: 8
+        // On a small screen the text scrolls: its first sentence and the buttons are always in view.
+        readonly property real bottomSpace: 32 + PageController.safeAreaBottomMargin
+        implicitHeight: Math.min(content.implicitHeight + buttons.implicitHeight,
+                                 root.height - 16 - PageController.safeAreaTopMargin - container.bottomSpace)
 
         onImplicitHeightChanged: {
-            root.expandedHeight = content.implicitHeight + 32 + PageController.safeAreaBottomMargin
+            root.expandedHeight = container.implicitHeight + container.bottomSpace
         }
 
-        Header2TextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 16
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
+        Connections {
+            target: root
 
-            text: {
-                switch (root.identityState) {
-                case "unknown": return qsTr("Confirm the server's identity")
-                case "changed": return qsTr("The server's identity has changed")
-                default: return qsTr("Server identity")
+            function onAboutToShow() {
+                flickable.contentY = 0
+            }
+
+            function onIsConfirmingReplaceChanged() {
+                flickable.contentY = 0
+            }
+        }
+
+        FlickableType {
+            id: flickable
+
+            anchors.top: parent.top
+            anchors.bottom: buttons.top
+            contentHeight: content.implicitHeight
+
+            ColumnLayout {
+                id: content
+
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+
+                spacing: 8
+
+                Header2TextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    text: {
+                        switch (root.identityState) {
+                        case "unknown": return qsTr("Is this your server?")
+                        case "changed": return qsTr("The code of this server has changed")
+                        default: return qsTr("Server identity")
+                        }
+                    }
+                }
+
+                CodeText {
+                    text: root.identity.hostPort || ""
+                    color: AmneziaStyle.color.mutedGray
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    // What to do comes first, the code to compare after it.
+                    visible: root.isQuestion && !root.isConfirmingReplace
+                    text: {
+                        if (root.identityState === "changed") {
+                            return qsTr("Did you reinstall or rebuild this server? Then a new code is normal and you can save it. If you did not, do not continue. Check with your server provider first: another computer may be answering in place of your server.")
+                        }
+                        return root.identity.isSavedServer === true
+                                ? qsTr("This server is already in the app, but its code has never been checked. Compare the code below with the one in your provider's panel or console. If they are the same, continue. If you cannot compare them, you continue at your own risk: another computer may be answering in place of your server.")
+                                : qsTr("If you just created this server, compare the code below with the one in your provider's panel or console. If they are the same, continue. If you cannot compare them, you continue at your own risk: another computer may be answering in place of your server.")
+                    }
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: root.identityState !== "unknown"
+                    text: qsTr("Saved code (SSH host key fingerprint):")
+                }
+
+                CodeText {
+                    visible: root.identityState !== "unknown"
+                    text: root.fingerprintText(root.identity.savedFingerprint, root.identity.savedType)
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: root.isQuestion
+                    text: root.identityState === "changed" ? qsTr("New code (SSH host key fingerprint):")
+                                                           : qsTr("Code of this server (SSH host key fingerprint):")
+                }
+
+                CodeText {
+                    visible: root.isQuestion
+                    text: root.fingerprintText(root.identity.newFingerprint, root.identity.newType)
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: root.isQuestion && !root.isConfirmingReplace
+                    text: qsTr("Second way to check: run this command in the server's own console. One of the lines it prints must contain the same code:")
+                }
+
+                CodeText {
+                    visible: root.isQuestion && !root.isConfirmingReplace
+                    text: "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done"
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: root.isQuestion && !root.isConfirmingReplace
+                    text: qsTr("Your password or key has not been sent on this connection.")
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: !root.isQuestion
+                    text: root.identityState === "carried" ? qsTr("Confirmed by webpack.ir. The server shows the same code.")
+                                                           : qsTr("The server shows the same code.")
+                }
+
+                ParagraphTextType {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    Layout.rightMargin: 16
+                    Layout.leftMargin: 16
+
+                    visible: root.isConfirmingReplace
+                    text: qsTr("CoCo will trust the new code and send your password or key to this server on the next connection. Replace the saved code?")
                 }
             }
         }
 
-        CodeText {
-            text: root.identity.hostPort || ""
-            color: AmneziaStyle.color.mutedGray
-        }
+        ColumnLayout {
+            id: buttons
 
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
 
-            visible: root.identityState === "changed"
-            text: qsTr("Accept this only if you reinstalled the server or replaced its SSH keys yourself. If you did not, do not continue: someone may be intercepting the connection.")
-        }
+            spacing: 8
 
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
+            BasicButtonType {
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.rightMargin: 16
+                Layout.leftMargin: 16
 
-            visible: root.identityState !== "unknown"
-            text: qsTr("Saved SSH host key fingerprint:")
-        }
+                visible: root.isQuestion
+                enabled: !replaceDelay.running
 
-        CodeText {
-            visible: root.identityState !== "unknown"
-            text: root.fingerprintText(root.identity.savedFingerprint, root.identity.savedType)
-        }
-
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: root.isQuestion
-            text: root.identityState === "changed" ? qsTr("New SSH host key fingerprint:")
-                                                   : qsTr("The key of this server is not confirmed yet. Its SSH host key fingerprint is:")
-        }
-
-        CodeText {
-            visible: root.isQuestion
-            text: root.fingerprintText(root.identity.newFingerprint, root.identity.newType)
-        }
-
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: root.identityState === "unknown" && root.identity.isSavedServer === true
-            text: qsTr("This server is already in the app, but its key was never confirmed. On a network you do not trust, compare the fingerprint before you continue.")
-        }
-
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: root.isQuestion && !root.isConfirmingReplace
-            text: qsTr("No password or key has been sent on this connection. To check the fingerprint, run this in the server's own console and compare:")
-        }
-
-        CodeText {
-            visible: root.isQuestion && !root.isConfirmingReplace
-            text: "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done"
-        }
-
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: !root.isQuestion
-            text: root.identityState === "carried" ? qsTr("Confirmed by webpack.ir. The server presents this key.")
-                                                   : qsTr("The server presents this key.")
-        }
-
-        ParagraphTextType {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: root.isConfirmingReplace
-            text: qsTr("CoCo will trust the new key and send your password or key to this server on the next connection. Replace the saved key?")
-        }
-
-        BasicButtonType {
-            Layout.fillWidth: true
-            Layout.topMargin: 16
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            visible: root.isQuestion
-            enabled: !replaceDelay.running
-
-            text: {
-                if (root.identityState === "changed") {
-                    return root.isConfirmingReplace ? qsTr("Replace") : qsTr("I replaced the key myself")
+                text: {
+                    if (root.identityState === "changed") {
+                        return root.isConfirmingReplace ? qsTr("Replace") : qsTr("Yes, I reinstalled this server")
+                    }
+                    return root.identity.isSavedServer === true ? qsTr("Continue with this server") : qsTr("Add this server")
                 }
-                return qsTr("Trust this server")
+
+                clickedFunc: function() {
+                    if (root.identityState === "changed" && !root.isConfirmingReplace) {
+                        replaceDelay.start()
+                        root.isConfirmingReplace = true
+                        return
+                    }
+                    root.isAnswered = true
+                    root.closeTriggered()
+                    SshTrustController.accept(root.identity.hostPort, root.identity.newFingerprint)
+                }
             }
 
-            clickedFunc: function() {
-                if (root.identityState === "changed" && !root.isConfirmingReplace) {
-                    replaceDelay.start()
-                    root.isConfirmingReplace = true
-                    return
+            BasicButtonType {
+                Layout.fillWidth: true
+                Layout.rightMargin: 16
+                Layout.leftMargin: 16
+
+                defaultColor: AmneziaStyle.color.transparent
+                hoveredColor: AmneziaStyle.color.translucentWhite
+                pressedColor: AmneziaStyle.color.sheerWhite
+                disabledColor: AmneziaStyle.color.mutedGray
+                textColor: AmneziaStyle.color.paleGray
+                borderWidth: 1
+
+                text: root.isQuestion ? qsTr("Cancel") : qsTr("Close")
+
+                clickedFunc: function() {
+                    root.closeTriggered()
                 }
-                root.isAnswered = true
-                root.closeTriggered()
-                SshTrustController.accept(root.identity.hostPort, root.identity.newFingerprint)
-            }
-        }
-
-        BasicButtonType {
-            Layout.fillWidth: true
-            Layout.rightMargin: 16
-            Layout.leftMargin: 16
-
-            defaultColor: AmneziaStyle.color.transparent
-            hoveredColor: AmneziaStyle.color.translucentWhite
-            pressedColor: AmneziaStyle.color.sheerWhite
-            disabledColor: AmneziaStyle.color.mutedGray
-            textColor: AmneziaStyle.color.paleGray
-            borderWidth: 1
-
-            text: root.isQuestion ? qsTr("Cancel") : qsTr("Close")
-
-            clickedFunc: function() {
-                root.closeTriggered()
             }
         }
     }
