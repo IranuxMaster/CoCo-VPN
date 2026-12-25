@@ -4,3 +4,5 @@ deploy/data/windows/x32/tap/windows_7/OemVista.inf eol=crlf
 deploy/data/windows/x32/tap/windows_10/OemVista.inf eol=crlf
 client/3rd/* linguist-vendored
 client/android/gradlew.bat eol=crlf
+deploy/data/windows/*.cmd eol=crlf
+deploy/smoke/stand-in/*.cmd eol=crlf

@@ -48,14 +48,25 @@ void Autostart::setAutostart(bool autostart) {
     QSettings settings(REG_KEY, QSettings::NativeFormat);
 
     if (autostart) {
-        settings.setValue(appName() , appPath().replace('/','\\'));
+        settings.setValue(appName() , appPath());
     } else {
         settings.remove(appName());
     }
 }
 
+// CoCo: test builds before 0.1 wrote their entry under the name AmneziaVPN. It is ours only when it starts this program.
+void Autostart::removeOldEntry() {
+    QSettings settings(REG_KEY, QSettings::NativeFormat);
+    const QString command = settings.value("AmneziaVPN").toString();
+    const QString program = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+
+    if (command.startsWith(program, Qt::CaseInsensitive)) {
+        settings.remove("AmneziaVPN");
+    }
+}
+
 QString Autostart::appPath() {
-    return QCoreApplication::applicationFilePath() + " --autostart";
+    return "\"" + QDir::toNativeSeparators(QCoreApplication::applicationFilePath()) + "\" --autostart";
 }
 
 #elif defined Q_OS_MACX
