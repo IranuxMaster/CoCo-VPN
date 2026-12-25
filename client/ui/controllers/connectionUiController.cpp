@@ -26,6 +26,15 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
         emit trafficBlockedChanged();
     });
 
+    connect(m_connectionController, &ConnectionController::besideAmneziaVpnChanged, this, [this](bool isBeside) {
+        m_isBesideAmneziaVpn = isBeside;
+        emit besideAmneziaVpnChanged();
+    });
+
+    connect(m_connectionController, &ConnectionController::keptBesideAmneziaVpn, this, [this]() {
+        emit keptBesideAmneziaVpn(tr("AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two."));
+    });
+
     // CoCo: disconnecting is so quick that the second click of a double click would connect again.
     connect(this, &ConnectionUiController::connectButtonClicked, this, [this]() {
         if (m_pressGuard.accept()) {
@@ -130,6 +139,11 @@ Vpn::ConnectionState ConnectionUiController::getCurrentConnectionState()
 QString ConnectionUiController::connectionStateText() const
 {
     return m_connectionStateText;
+}
+
+bool ConnectionUiController::isBesideAmneziaVpn() const
+{
+    return m_isBesideAmneziaVpn;
 }
 
 bool ConnectionUiController::isTrafficBlocked() const

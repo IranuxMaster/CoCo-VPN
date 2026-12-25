@@ -47,6 +47,15 @@ class Daemon : public QObject {
   virtual bool isTrafficBlocked() const { return false; }
   virtual void clientsGone() {}
 
+  // CoCo: whether apps can be kept out of the VPN. The numbers go to the app
+  // (AppSplitTunnelingController::State).
+  enum AppSplitTunnelState {
+    Available = 0,
+    TakenByOtherVpn = 1,
+    Unavailable = 2,
+  };
+  virtual int appSplitTunnelState() const { return Available; }
+
   // Callback before any Activating measure is done
   virtual void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) {
       Q_UNUSED(config)  };
