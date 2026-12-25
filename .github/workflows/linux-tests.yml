@@ -58,6 +58,7 @@ jobs:
           echo "COCO_CI_DIR=$RUNNER_TEMP/coco-ci" >> "$GITHUB_ENV"
           COCO_CI_DIR="$RUNNER_TEMP/coco-ci" bash deploy/ci/linux-fixtures.sh
           python3 deploy/ci/make_test_data.py --self-test
+          python3 deploy/ci/secret_values.py --self-test
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v3

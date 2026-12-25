@@ -74,9 +74,9 @@ they are large and rarely relevant.
   `feature/<slug>`), one PR, opened as a draft, with the template filled in. A push to `main`
   triggers the Windows installer build.
 - **Done** means: every check on the PR's latest commit is green (`linux-tests.yml`, `windows-build.yml`,
-  `android-build.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
+  `android-build.yml`, `android-emulator.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
   change has reviewed that commit, and the documents are updated. Only then is it merged. Never skip or weaken a
-  test, or re-run a failed job, to get there.
+  test, or re-run a failed job, to get there. Starting a workflow by hand on a commit whose run failed counts as a re-run.
 - **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml`, `android-build.yml`,
   `android-emulator.yml` and `release.yml` as a rehearsal. They publish nothing. A tag, and `release.yml` with
   `dry_run=false` (it makes a draft), only when a release was asked for; publishing is the owner's own step.
