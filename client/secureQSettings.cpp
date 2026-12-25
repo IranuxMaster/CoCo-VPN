@@ -15,10 +15,20 @@
 using namespace QKeychain;
 
 namespace {
+#ifdef Q_OS_WIN
+    // CoCo: on Windows qtkeychain names the credential after the key alone, not the keychain name, so the key itself must be ours.
+    constexpr const char *settingsKeyTag = "CoCoVPN/settingsKeyTag";
+    constexpr const char *settingsIvTag = "CoCoVPN/settingsIvTag";
+#else
     constexpr const char *settingsKeyTag = "settingsKeyTag";
     constexpr const char *settingsIvTag = "settingsIvTag";
+#endif
 #ifndef CLIENT_KEYCHAIN_NAME_STR
+#ifdef Q_OS_WIN
+#define CLIENT_KEYCHAIN_NAME_STR "CoCoVPN-Keychain"
+#else
 #define CLIENT_KEYCHAIN_NAME_STR "AmneziaVPN-Keychain"
+#endif
 #endif
     constexpr const char *keyChainName = CLIENT_KEYCHAIN_NAME_STR;
 }

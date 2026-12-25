@@ -25,12 +25,6 @@ function appInstalled()
         var programFilesX86 = installer.value("RootDir") + "Program Files (x86)/";
         appInstalledUninstallerPath = programFiles + "CoCo VPN/maintenancetool.exe";
         appInstalledUninstallerPath_x86 = programFilesX86 + "CoCo VPN/maintenancetool.exe";
-        var legacyPath = programFiles + "AmneziaVPN/maintenancetool.exe";
-        var legacyPathX86 = programFilesX86 + "AmneziaVPN/maintenancetool.exe";
-        if (!installer.fileExists(appInstalledUninstallerPath) && installer.fileExists(legacyPath))
-            appInstalledUninstallerPath = legacyPath;
-        if (!installer.fileExists(appInstalledUninstallerPath_x86) && installer.fileExists(legacyPathX86))
-            appInstalledUninstallerPath_x86 = legacyPathX86;
     } else if (runningOnMacOS()){
         appInstalledUninstallerPath = "/Applications/" + appName() + ".app/maintenancetool.app/Contents/MacOS/maintenancetool";
     } else if (runningOnLinux()){
@@ -38,6 +32,32 @@ function appInstalled()
     }
 
     return installer.fileExists(appInstalledUninstallerPath) || installer.fileExists(appInstalledUninstallerPath_x86);
+}
+
+// Gives an older CoCo build in CoCo's own folder today's uninstall script (post_uninstall.cmd, put in here by
+// cmake/CPack.cmake) before its uninstaller runs: scripts of test builds before 0.1 went beyond CoCo's own things.
+// Returns false when that was not possible.
+function updateOldUninstallScript(uninstallerPath)
+{
+    var suffix = "/CoCo VPN/maintenancetool.exe";
+    if (!runningOnWindows() || !endsWith(uninstallerPath, suffix) || !installer.fileExists(uninstallerPath)) {
+        return true;
+    }
+    var marker = "rem CoCo VPN only:";
+    var script = uninstallerPath.replace("maintenancetool.exe", "post_uninstall.cmd");
+    if (installer.fileExists(script) && installer.readFile(script, "UTF-8").indexOf(marker) === 0) {
+        return true;
+    }
+    if (!installer.gainAdminRights()) {
+        return false;
+    }
+    var command = "$bytes = [byte[]]('@COCO_POST_UNINSTALL_HEX@' -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }); "
+            + "[IO.File]::WriteAllBytes('" + script.replace(/'/g, "''") + "', $bytes)";
+    installer.execute("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]);
+    installer.dropAdminRights();
+    var isUpdated = installer.fileExists(script) && installer.readFile(script, "UTF-8").indexOf(marker) === 0;
+    console.log("Uninstall script of the old installation updated: " + isUpdated);
+    return isUpdated;
 }
 
 function endsWith(str, suffix)
@@ -269,6 +289,15 @@ function Controller () {
 
                 if (appInstalled()) {
                     var resultArray = [];
+
+                    if (!updateOldUninstallScript(appInstalledUninstallerPath_x86)
+                            || !updateOldUninstallScript(appInstalledUninstallerPath)) {
+                        QMessageBox.critical("os.oldUninstaller", appName(),
+                                             qsTr("The old installation could not be prepared for removal. Run the installer again as administrator."),
+                                             QMessageBox.Ok);
+                        installer.setCancelled();
+                        return;
+                    }
 
                     if (installer.fileExists(appInstalledUninstallerPath_x86)) {
                         console.log("Starting uninstallation " + appInstalledUninstallerPath_x86);

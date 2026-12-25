@@ -1,14 +1,15 @@
 # Installs the built Windows installer from the command line, starts the service and the app, takes a screenshot,
 # then uninstalls. Not the user's click path: the installer starts the service and the app from its Finish button
-# (componentscript.js), which a command-line install does not press, so this script starts them itself. The wizard
-# pages and that automatic start still need a hands-on check.
+# (componentscript.js), which a command-line install does not press, so this script starts them itself.
 # Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
+# Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
+# (windows-beside-amnezia.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$InstallerPath,
     [Parameter(Mandatory)] [string]$OutputDirectory,
-    [string]$InstallRoot = 'C:\CoCoVPN-smoke',
+    [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [int]$AliveSeconds = 30
 )
 
@@ -67,9 +68,10 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 }
 
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
+. (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
 
 # 1. Install
-$exit = Run 'install' $InstallerPath @('install', '--root', $InstallRoot, '--accept-licenses', '--default-answer', '--confirm-command') 900
+$exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
 Check ($exit -eq 0) 'installer finished with exit code 0'
 
 $serviceExe = Get-ChildItem -LiteralPath $InstallRoot -Filter '*-service.exe' -File -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -97,8 +99,16 @@ if ($null -ne $service -and $service.Status -ne 'Running') {
     $service.Refresh()
 }
 Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName can run"
+$servicePath = (Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").PathName
+Check ($servicePath -eq "`"$($serviceExe.FullName)`"") "the path of the service is quoted ($servicePath)"
+$driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
+Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
 
 # 3. App
+# The autostart entry of an older test build, which had another name: the app removes it because it starts this program.
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path -LiteralPath $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+Set-ItemProperty -LiteralPath $runKey -Name 'AmneziaVPN' -Value "$appExe --autostart"
 $app = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -eq $app) {
     Note "  NOT TESTED the installer's own app start; this script starts it"
@@ -121,6 +131,7 @@ $title = if ($app.HasExited) { '' } else { $app.MainWindowTitle }
 Check ($title -like '*CoCo VPN*') "the window is the app's own (title '$title')"
 Check (-not $app.HasExited -and $app.Responding) "$appName.exe is responding"
 if (-not $app.HasExited) { Note "  window title: '$($app.MainWindowTitle)', working set $([int]($app.WorkingSet64 / 1MB)) MB" }
+Check ($null -eq (Get-ItemProperty -LiteralPath $runKey).AmneziaVPN) "the app removed the autostart entry of an older test build"
 Check (Save-Screenshot 'app-running.png') 'screenshot of the running app saved'
 
 # Windows' own record of a crash, if any
@@ -141,6 +152,11 @@ Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue))
 Check (-not (Test-Path -LiteralPath $appExe)) "$appName.exe is removed"
 $left = @(Get-Process -Name $appName, $serviceName -ErrorAction SilentlyContinue)
 Check ($left.Count -eq 0) "no app or service process is left running$(if ($left) { ": $($left.Name -join ', ')" })"
+& sc.exe query CoCoVPNSplitTunnel | Out-Null
+Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $LASTEXITCODE)"
+
+# 6. The same beside an installed AmneziaVPN
+Test-BesideAmnezia
 
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
