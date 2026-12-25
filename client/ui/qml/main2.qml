@@ -209,7 +209,9 @@ Window  {
         anchors.left: parent.left
         anchors.bottom: parent.bottom
 
-        implicitHeight: popupErrorMessage.height
+        // On a desktop the window can be taller than the screen, so the message is centred: at the bottom it could be
+        // out of sight while it covers the page.
+        implicitHeight: GC.isDesktop() ? root.height : popupErrorMessage.height
 
         PopupType {
             id: popupErrorMessage

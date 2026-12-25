@@ -121,7 +121,11 @@ void DaemonLocalServerConnection::parseCommand(const QByteArray& data) {
   }
 
   if (type == "deactivate") {
-    Daemon::instance()->deactivate(true);
+    if (obj.value("reconnecting").toBool()) {
+      Daemon::instance()->deactivateForReconnect();
+    } else {
+      Daemon::instance()->deactivate(true);
+    }
     return;
   }
 

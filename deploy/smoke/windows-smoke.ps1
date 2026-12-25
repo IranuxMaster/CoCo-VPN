@@ -24,7 +24,9 @@ function Check([bool]$passed, [string]$what) {
     if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) }
 }
 
-function Save-Screenshot([string]$name) {
+# With -InLog, a small copy also goes into the log, as base64 lines between markers: a reviewer without access to the
+# artifact can still see it.
+function Save-Screenshot([string]$name, [switch]$InLog) {
     try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -33,6 +35,15 @@ function Save-Screenshot([string]$name) {
         $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
         $path = Join-Path $OutputDirectory $name
         $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($InLog) {
+            $small = New-Object System.Drawing.Bitmap $bitmap, ([int]($bounds.Width * 0.75)), ([int]($bounds.Height * 0.75))
+            $stream = New-Object System.IO.MemoryStream
+            $small.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            Write-Host "PICTURE-BEGIN $name"
+            [Convert]::ToBase64String($stream.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host $_ }
+            Write-Host "PICTURE-END $name"
+            $small.Dispose(); $stream.Dispose()
+        }
         $graphics.Dispose(); $bitmap.Dispose()
         Note "  screenshot $name ($($bounds.Width)x$($bounds.Height))"
         return $true
