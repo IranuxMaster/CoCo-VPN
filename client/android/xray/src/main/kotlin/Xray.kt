@@ -19,6 +19,7 @@ import org.amnezia.vpn.protocol.xray.libXray.LibXray
 import org.amnezia.vpn.protocol.xray.libXray.Logger
 import org.amnezia.vpn.protocol.xray.libXray.Tun2SocksConfig
 import org.amnezia.vpn.util.Log
+import org.amnezia.vpn.util.maskAccessData
 import org.amnezia.vpn.util.net.InetNetwork
 import org.amnezia.vpn.util.net.ip
 import org.amnezia.vpn.util.net.parseInetAddress
@@ -57,12 +58,12 @@ class Xray : Protocol() {
         Seq.setContext(context)
         if (!isInitialized) {
             LibXray.initLogger(object : Logger {
-                override fun warning(s: String) = Log.w(LIBXRAY_TAG, s)
+                override fun warning(s: String) = Log.w(LIBXRAY_TAG, s.maskAccessData())
 
-                override fun error(s: String) = Log.e(LIBXRAY_TAG, s)
+                override fun error(s: String) = Log.e(LIBXRAY_TAG, s.maskAccessData())
 
                 override fun write(msg: ByteArray): Long {
-                    Log.w(LIBXRAY_TAG, String(msg))
+                    Log.w(LIBXRAY_TAG, String(msg).maskAccessData())
                     return msg.size.toLong()
                 }
             }).isNotNullOrBlank { err ->

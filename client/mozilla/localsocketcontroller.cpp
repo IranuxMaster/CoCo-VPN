@@ -520,7 +520,7 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     return;
   }
 
-  logger.warning() << "Invalid command received:" << command;
+  logger.warning() << "Invalid command received, type:" << type << "bytes:" << command.size();
 }
 
 void LocalSocketController::write(const QJsonObject& json) {

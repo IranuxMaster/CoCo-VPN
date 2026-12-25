@@ -417,6 +417,15 @@ if(NOT ANDROID)
     target_link_libraries(test_backup_fixture PRIVATE Qt6::Test test_common)
     add_test(NAME BackupFixtureTest COMMAND test_backup_fixture)
 
+    # CoCo: text from other programs before it goes to a log; needs only Qt Core
+    add_executable(test_log_mask testLogMask.cpp)
+    target_link_libraries(test_log_mask PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME LogMaskTest COMMAND test_log_mask)
+
+    add_executable(test_old_log testOldLog.cpp)
+    target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
+    add_test(NAME OldLogTest COMMAND test_old_log)
+
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
     add_test(NAME DefaultServerChangeTest          COMMAND test_default_server_change)

@@ -99,6 +99,7 @@ PageType {
                             Layout.fillWidth: true
 
                             text: qsTr("Export client logs")
+                            descriptionText: qsTr("The logs contain your server's address. Do not post them in public.")
                             rightImageSource: "qrc:/images/controls/chevron-right.svg"
 
                             visible: PageController.isStartPageVisible()

@@ -7,6 +7,8 @@ WebpackKeysTest 9
 WebpackShopTest 17
 DnsttUtilsTest 24
 XraySerializationTest 8
+LogMaskTest 15
+OldLogTest 3
 ConfigFormatVersionTest 8
 OpenSSLLibraryTest 5
 SettingsSignalsTest 12
