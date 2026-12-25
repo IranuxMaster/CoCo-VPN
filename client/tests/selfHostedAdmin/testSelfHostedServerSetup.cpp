@@ -58,6 +58,7 @@ private:
     }
 
     void verifySshConnection(ServerCredentials credentials) {
+        QVERIFY2(trustTestServer(credentials), "The test server should present a host key");
         QString sshOutput;
         ErrorCode sshError = m_coreController->m_installController->checkSshConnection(credentials, sshOutput);
         QVERIFY2(sshError == ErrorCode::NoError, 

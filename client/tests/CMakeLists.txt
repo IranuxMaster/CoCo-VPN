@@ -412,6 +412,11 @@ if(NOT ANDROID)
     target_link_libraries(test_dnstt_utils PRIVATE Qt6::Test test_common)
     add_test(NAME DnsttUtilsTest COMMAND test_dnstt_utils)
 
+    # CoCo: which SSH host keys are trusted; the connection tests start a local sshd and skip without one
+    add_executable(test_ssh_host_key_trust ssh/testSshHostKeyTrust.cpp)
+    target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
+    add_test(NAME SshHostKeyTrustTest COMMAND test_ssh_host_key_trust)
+
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
     add_test(NAME DefaultServerChangeTest          COMMAND test_default_server_change)

@@ -250,6 +250,9 @@ void ExportUiController::handleBatchResult(int containerIndex, const ExportContr
             ? tr("No connection settings were returned.") : errorString(result.errorCode);
         errors.append(QString("%1: %2").arg(amnezia::ContainerUtils::containerHumanNames().value(container), reason));
         m_batchGroup.insert("errors", errors);
+        // Every further step would stop at the same question about the server's identity.
+        if (result.errorCode == ErrorCode::SshHostKeyUnknownError || result.errorCode == ErrorCode::SshHostKeyChangedError)
+            m_batchCancelRequested = true;
     }
 
     ++m_batchProtocolIndex;

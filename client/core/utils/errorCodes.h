@@ -50,6 +50,8 @@ namespace amnezia
         SshPrivateKeyFormatError = 304,
         SshTimeoutError = 305,
         SshHostKeyMismatchError = 306,
+        SshHostKeyUnknownError = 307, // CoCo: first contact, the user has not confirmed the key yet
+        SshHostKeyChangedError = 308, // CoCo: differs from the key the user confirmed
 
         // Ssh scp errors
         SshScpFailureError = 400,

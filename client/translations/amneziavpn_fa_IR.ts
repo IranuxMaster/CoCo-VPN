@@ -4723,6 +4723,8 @@ Create one from the current settings.</source>
         <source>Cannot reset API config during active connection</source>
         <translation>نمی‌توان پیکربندی ⁦API⁩ را در حین اتصال فعال بازنشانی کرد.</translation>
     </message>
+    <message><source>Server identity</source><translation>هویت سرور</translation></message>
+    <message><source>Check the server's SSH host key, or accept a new one after a reinstall</source><translation>بررسی کلید میزبان SSH سرور، یا پذیرش کلید تازه پس از نصب دوباره</translation></message>
 </context>
 <context>
     <name>PageSettingsServerInfo</name>
@@ -6972,6 +6974,9 @@ For more detailed information, you can
         <source> (version 1.5)</source>
         <translation> (نسخه 1.5)</translation>
     </message>
+    <message><source>The server's identity (SSH host key) does not match the one webpack.ir confirmed. The connection was stopped to protect you. Contact webpack support.</source><translation>هویت سرور (کلید میزبان SSH) با آنچه webpack.ir تأیید کرده یکسان نیست. برای حفاظت از شما اتصال متوقف شد. با پشتیبانی وب‌پک تماس بگیرید.</translation></message>
+    <message><source>The server's identity (SSH host key) is not confirmed yet. Confirm it and try again.</source><translation>هویت سرور (کلید میزبان SSH) هنوز تأیید نشده است. آن را تأیید کنید و دوباره تلاش کنید.</translation></message>
+    <message><source>The server's identity (SSH host key) has changed. The connection was stopped before your password or key was sent. If you reinstalled the server, open its settings, choose Server identity and review the new key. Otherwise someone may be intercepting the connection.</source><translation>هویت سرور (کلید میزبان SSH) تغییر کرده است. اتصال پیش از فرستادن رمز یا کلید شما متوقف شد. اگر سرور را دوباره نصب کرده‌اید، تنظیمات آن را باز کنید، «هویت سرور» را بزنید و کلید تازه را بررسی کنید. در غیر این صورت ممکن است کسی در مسیر اتصال شما قرار گرفته باشد.</translation></message>
 </context>
 <context>
     <name>RenameServerDrawer</name>
@@ -7552,5 +7557,30 @@ Remove the server from the app to continue.</source>
     <message><source>The payment could not be started (%1). Try another gateway or top up on the website.</source><translation>پرداخت آغاز نشد (%1). درگاه دیگری را امتحان کنید یا در وب‌سایت کیف پول را شارژ کنید.</translation></message>
     <message><source>Something went wrong (%1).</source><translation>مشکلی پیش آمد (%1).</translation></message>
     <message><source>Support code: %1</source><translation>کد پشتیبانی: %1</translation></message>
+</context>
+<context>
+    <name>HostKeyDrawer</name>
+    <message><source>Confirm the server's identity</source><translation>هویت سرور را تأیید کنید</translation></message>
+    <message><source>The server's identity has changed</source><translation>هویت سرور تغییر کرده است</translation></message>
+    <message><source>Server identity</source><translation>هویت سرور</translation></message>
+    <message><source>Accept this only if you reinstalled the server or replaced its SSH keys yourself. If you did not, do not continue: someone may be intercepting the connection.</source><translation>فقط در صورتی بپذیرید که خودتان سرور را دوباره نصب کرده‌اید یا کلیدهای SSH آن را عوض کرده‌اید. در غیر این صورت ادامه ندهید؛ ممکن است کسی در مسیر اتصال شما قرار گرفته باشد.</translation></message>
+    <message><source>Saved SSH host key fingerprint:</source><translation>اثر انگشت ذخیره‌شدهٔ کلید میزبان SSH:</translation></message>
+    <message><source>New SSH host key fingerprint:</source><translation>اثر انگشت تازهٔ کلید میزبان SSH:</translation></message>
+    <message><source>The key of this server is not confirmed yet. Its SSH host key fingerprint is:</source><translation>کلید این سرور هنوز تأیید نشده است. اثر انگشت کلید میزبان SSH آن:</translation></message>
+    <message><source>This server is already in the app, but its key was never confirmed. On a network you do not trust, compare the fingerprint before you continue.</source><translation>این سرور از قبل در برنامه هست، اما کلید آن هرگز تأیید نشده است. اگر به شبکهٔ خود اعتماد ندارید، پیش از ادامه اثر انگشت را مقایسه کنید.</translation></message>
+    <message><source>No password or key has been sent on this connection. To check the fingerprint, run this in the server's own console and compare:</source><translation>در این اتصال هیچ رمز یا کلیدی فرستاده نشده است. برای بررسی اثر انگشت، این دستور را در کنسول خود سرور اجرا و نتیجه را مقایسه کنید:</translation></message>
+    <message><source>Confirmed by webpack.ir. The server presents this key.</source><translation>تأییدشده توسط webpack.ir. سرور همین کلید را ارائه می‌کند.</translation></message>
+    <message><source>The server presents this key.</source><translation>سرور همین کلید را ارائه می‌کند.</translation></message>
+    <message><source>CoCo will trust the new key and send your password or key to this server on the next connection. Replace the saved key?</source><translation>برنامه به کلید تازه اعتماد می‌کند و در اتصال بعدی رمز یا کلید شما را به این سرور می‌فرستد. کلید ذخیره‌شده جایگزین شود؟</translation></message>
+    <message><source>Replace</source><translation>جایگزین شود</translation></message>
+    <message><source>I replaced the key myself</source><translation>خودم کلید را عوض کرده‌ام</translation></message>
+    <message><source>Trust this server</source><translation>به این سرور اعتماد دارم</translation></message>
+    <message><source>Cancel</source><translation>انصراف</translation></message>
+    <message><source>Close</source><translation>بستن</translation></message>
+</context>
+<context>
+    <name>SshTrustUiController</name>
+    <message><source>The server presented a different key while you were deciding. Nothing was saved. Try again.</source><translation>هنگام تصمیم‌گیری شما، سرور کلید دیگری ارائه کرد. چیزی ذخیره نشد. دوباره تلاش کنید.</translation></message>
+    <message><source>Server identity saved. If an action was stopped, start it again.</source><translation>هویت سرور ذخیره شد. اگر کاری متوقف شده بود، دوباره آن را شروع کنید.</translation></message>
 </context>
 </TS>

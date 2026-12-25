@@ -53,6 +53,8 @@ QString errorString(ErrorCode code) {
     case(ErrorCode::SshPrivateKeyFormatError): errorMessage = QObject::tr("The selected private key format is not supported, use openssh ED25519 key types or PEM key types"); break;
     case(ErrorCode::SshTimeoutError): errorMessage = QObject::tr("Timeout connecting to server"); break;
     case(ErrorCode::SshHostKeyMismatchError): errorMessage = QObject::tr("The server's identity (SSH host key) does not match the one webpack.ir confirmed. The connection was stopped to protect you. Contact webpack support."); break;
+    case(ErrorCode::SshHostKeyUnknownError): errorMessage = QObject::tr("The server's identity (SSH host key) is not confirmed yet. Confirm it and try again."); break;
+    case(ErrorCode::SshHostKeyChangedError): errorMessage = QObject::tr("The server's identity (SSH host key) has changed. The connection was stopped before your password or key was sent. If you reinstalled the server, open its settings, choose Server identity and review the new key. Otherwise someone may be intercepting the connection."); break;
 
     // Ssh scp errors
     case(ErrorCode::SshScpFailureError): errorMessage = QObject::tr("SCP error: Generic failure"); break;

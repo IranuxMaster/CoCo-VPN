@@ -108,6 +108,7 @@ private:
         qDebug() << "Using server:" << credentials.hostName << "user:" << credentials.userName
                  << "port:" << credentials.port;
 
+        QVERIFY2(trustTestServer(credentials), "The test server should present a host key");
         QString sshOutput;
         const ErrorCode sshError =
             m_coreController->m_installController->checkSshConnection(credentials, sshOutput);
