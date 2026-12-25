@@ -19,6 +19,7 @@ on:
       - 'recipes/dnstt/**'
       - 'recipes/openvpn-pt-android/**'
       - 'deploy/ci/android-*'
+      - 'deploy/ci/android_*'
       - '.github/workflows/android-emulator.yml'
 
 permissions:
