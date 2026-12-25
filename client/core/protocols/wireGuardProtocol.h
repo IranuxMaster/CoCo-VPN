@@ -21,6 +21,7 @@ public:
 
     ErrorCode start() override;
     void stop() override;
+    void stopForReconnect() override;
     void keepTrafficBlocked() override;
 
     ErrorCode startMzImpl();

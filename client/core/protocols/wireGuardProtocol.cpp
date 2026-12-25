@@ -62,6 +62,11 @@ void WireguardProtocol::stop()
     return;
 }
 
+void WireguardProtocol::stopForReconnect()
+{
+    m_impl->deactivate(true);
+}
+
 void WireguardProtocol::keepTrafficBlocked()
 {
     m_keepTrafficBlocked = true;

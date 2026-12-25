@@ -42,7 +42,8 @@ class ControllerImpl : public QObject {
 
   // This method terminates the VPN tunnel. The VPN client is in
   // "disconnecting" state until the "disconnected" signal is received.
-  virtual void deactivate() = 0;
+  // CoCo: "reconnecting" is set when activate() follows at once.
+  virtual void deactivate(bool reconnecting = false) = 0;
 
   // This method is used to retrieve the VPN tunnel status (mainly the number
   // of bytes sent and received). It's called always when the VPN tunnel is
