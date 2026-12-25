@@ -166,12 +166,13 @@ wait_for_ring() {
 }
 
 # Turns on the app's own "Enable logs" switch, in its settings file: with it the app logs the most. The app is closed.
+# The date goes with it, because the app turns the switch off again 14 days after that date.
 save_logs() {
     local file
     file=$(adb shell "grep -rl '^\\[Conf\\]' /data/data/$PACKAGE/files" | tr -d '\r')
     [ "$(wc -w <<< "$file")" = 1 ] || fail "Expected one settings file of the app, found: $file"
     # Written into the same file, so that it still belongs to the app.
-    adb shell "sed 's/^\\[Conf\\]\$/&\\nsaveLogs=true/' '$file' > /data/local/tmp/settings && cat /data/local/tmp/settings > '$file'"
+    adb shell "sed 's/^\\[Conf\\]\$/&\\nsaveLogs=true\\nlogEnableDate=$(date +%FT%T)/' '$file' > /data/local/tmp/settings && cat /data/local/tmp/settings > '$file'"
     adb shell "grep -qx saveLogs=true '$file'" || fail "The log switch was not saved"
 }
 
@@ -287,7 +288,8 @@ wait_for_ring disconnected-page off
 check_app
 
 echo "Reads what the app and Android logged"
-{ adb logcat -d; adb shell "cat /data/data/$PACKAGE/cache/logs/*.log"; } > "$FIXTURE/logs"
+adb logcat -d > "$FIXTURE/logs"
+adb shell "cat /data/data/$PACKAGE/cache/logs/*.log" >> "$FIXTURE/logs" || fail "The app wrote no log file"
 # Without these lines, one from the app and one from its VPN service, the check would have nothing to look at.
 for line in 'AndroidVpnProtocol::start()' 'Start VPN connection'; do
     grep -qF "$line" "$FIXTURE/logs" || fail "Missing in the logs: $line"
