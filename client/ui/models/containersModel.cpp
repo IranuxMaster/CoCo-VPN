@@ -144,6 +144,13 @@ bool ContainersModel::hasInstalledProtocols()
 
 bool ContainersModel::isInstallationAllowed(DockerContainer container)
 {
+#ifdef Q_OS_ANDROID
+    // CoCo: not offered on Android in this version. An OpenVPN container that is already on a server stays
+    // visible to its admin, who can still create accounts for people who use another app.
+    if (container == DockerContainer::OpenVpn) {
+        return false;
+    }
+#endif
     return container != DockerContainer::Awg
            && !ContainerUtils::isUnsupportedContainer(container);
 }
