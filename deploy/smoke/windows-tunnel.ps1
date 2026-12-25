@@ -6,7 +6,7 @@
 # and a default route through the tunnel.
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
-$tunnelServiceFilter = "Name LIKE 'AmneziaWGTunnel%'"
+$tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
 
 # Sends one request to the tunnel's own control pipe and returns the reply ('' when the pipe cannot be used).
 function Invoke-TunnelPipe([string]$tunnelName, [string]$request) {
@@ -88,7 +88,7 @@ function New-Activation($config, [string]$localIp, [bool]$refused, [bool]$killSw
 }
 
 function Connect-Service {
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', 'amneziavpn', 'InOut', 'Asynchronous'
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', 'cocovpn', 'InOut', 'Asynchronous'
     $pipe.Connect(10000)
     return [pscustomobject]@{ Pipe = $pipe; Reader = (New-Object System.IO.StreamReader $pipe); Pending = $null }
 }

@@ -40,11 +40,14 @@ set(CPACK_IFW_PACKAGE_WIZARD_STYLE                  Modern)
 set(CPACK_IFW_PACKAGE_REMOVE_TARGET_DIR             ON)
 set(CPACK_IFW_PACKAGE_ALLOW_SPACE_IN_PATH           ON)
 set(CPACK_IFW_PACKAGE_ALLOW_NON_ASCII_CHARACTERS    ON)
-set(CPACK_IFW_PACKAGE_CONTROL_SCRIPT                ${CMAKE_SOURCE_DIR}/deploy/installer/qif/controlscript.js)
+# controlscript.js carries a copy of post_uninstall.cmd, for older CoCo builds
+file(READ ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_uninstall.cmd COCO_POST_UNINSTALL_HEX HEX)
+configure_file(${CMAKE_SOURCE_DIR}/deploy/installer/qif/controlscript.js ${CMAKE_BINARY_DIR}/controlscript.js @ONLY)
+set(CPACK_IFW_PACKAGE_CONTROL_SCRIPT                ${CMAKE_BINARY_DIR}/controlscript.js)
 
 # === CPack WIX generator settings ===
 set(CPACK_WIX_VERSION               4)
-set(CPACK_WIX_UPGRADE_GUID          "{2D55AC62-96D6-4692-8C05-0D85BBF95485}")
+set(CPACK_WIX_UPGRADE_GUID          "{60C9428E-ECB7-4193-8217-6D63CF43265E}")
 set(CPACK_WIX_PRODUCT_ICON          ${CMAKE_SOURCE_DIR}/client/images/app.ico)
 set(CPACK_WIX_CUSTOM_XMLNS          "util=http://wixtoolset.org/schemas/v4/wxs/util")
 set(_AMNEZIA_WIX_PATCH_SERVICE      ${CMAKE_SOURCE_DIR}/deploy/installer/wix/service_install_patch.xml)

@@ -17,6 +17,7 @@ void anchorOpenSSL() {
 
 #ifdef Q_OS_WIN
     #include "Windows.h"
+    #include "ui/utils/qAutoStart.h"
 #endif
 
 #if defined(Q_OS_IOS)
@@ -79,6 +80,10 @@ int main(int argc, char *argv[])
     app.setApplicationName(APPLICATION_NAME);
     app.setOrganizationName(ORGANIZATION_NAME);
     app.setApplicationDisplayName(APP_DISPLAY_NAME);
+
+#ifdef Q_OS_WIN
+    Autostart::removeOldEntry();
+#endif
 
     app.loadFonts();
 

@@ -8,7 +8,11 @@
 
 #include "../client/core/utils/utilities.h"
 
-#define IPC_SERVICE_URL "local:AmneziaVpnIpcInterface"
+#ifdef Q_OS_WIN
+    #define IPC_SERVICE_URL "local:CoCoVpnIpcInterface" // CoCo: not the pipe of an installed AmneziaVPN
+#else
+    #define IPC_SERVICE_URL "local:AmneziaVpnIpcInterface"
+#endif
 
 namespace amnezia {
 
