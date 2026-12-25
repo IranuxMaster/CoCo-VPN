@@ -89,6 +89,7 @@ namespace amnezia
         LegacyContainerNotSupportedError = 906,
         ConfigFormatVersionNotSupportedError = 907,
         RestoreBackupUnsupportedConfigsSkipped = 908,
+        ImportOpenVpnNotSupportedError = 909, // CoCo: OpenVPN-only profile on a platform that does not offer OpenVPN
 
         // Android errors
         AndroidError = 1000,

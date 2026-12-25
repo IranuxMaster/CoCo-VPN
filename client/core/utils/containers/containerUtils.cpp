@@ -315,7 +315,7 @@ bool ContainerUtils::isSupportedByCurrentPlatform(DockerContainer c)
 #elif defined(Q_OS_ANDROID)
     switch (c) {
     case DockerContainer::WireGuard: return true;
-    case DockerContainer::OpenVpn: return true;
+    case DockerContainer::OpenVpn: return false; // CoCo: not offered on Android in this version
     case DockerContainer::Awg2: return true;
     case DockerContainer::Awg: return true;
     case DockerContainer::Xray: return true;

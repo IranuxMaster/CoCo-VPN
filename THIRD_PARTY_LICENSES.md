@@ -155,3 +155,11 @@ Each component is distributed under its own license as linked below.
 - Source: https://github.com/OpenVPN/tap-windows6
 - License: tap-windows6 license
 - License Text: https://github.com/OpenVPN/tap-windows6/blob/master/COPYING
+
+---
+
+## dnstt
+
+- Source: https://www.bamsoftware.com/software/dnstt/
+- License: CC0 1.0 Universal (public domain dedication)
+- License Text: https://creativecommons.org/publicdomain/zero/1.0/
