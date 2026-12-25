@@ -49,10 +49,14 @@ VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureA
       m_appSettingsRepository(appSettingsRepository),
       m_checkTimer(this),
       m_pendingTimer(this),
-      m_connectionState(Vpn::ConnectionState::Disconnected)
+      m_connectionState(Vpn::ConnectionState::Disconnected),
+      m_amneziaVpnTimer(this)
 {
     m_pendingTimer.setSingleShot(true);
     connect(&m_pendingTimer, &QTimer::timeout, this, &VpnConnection::runPending);
+
+    m_amneziaVpnTimer.setInterval(5000);
+    connect(&m_amneziaVpnTimer, &QTimer::timeout, this, &VpnConnection::requestAmneziaVpnState);
 
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     m_checkTimer.setInterval(1000);
@@ -335,6 +339,10 @@ ErrorCode VpnConnection::lastError() const
     return ErrorCode::AndroidError;
 #endif
 
+    if (m_refusal != ErrorCode::NoError) {
+        return m_refusal;
+    }
+
     if (m_vpnProtocol.isNull()) {
         return ErrorCode::InternalError;
     }
@@ -411,6 +419,25 @@ void VpnConnection::onProtocolError(ErrorCode error)
 
 void VpnConnection::doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    m_refusal = ErrorCode::NoError;
+    showState(Vpn::ConnectionState::Connecting);
+    const bool isRefused = isAmneziaVpnConnected();
+    // The question runs the event loop, so the user may have cancelled meanwhile.
+    if (m_pendingAction) {
+        return;
+    }
+    if (isRefused) {
+        // A block that a lost connection left stays until the user disconnects.
+        if (!m_trafficBlocked && m_vpnProtocol) {
+            doDisconnect();
+        }
+        if (!m_pendingAction) {
+            refuseConnection(ErrorCode::AmneziaVpnConnected);
+        }
+        return;
+    }
+    setBesideAmneziaVpn(false);
+
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
         setConnectionState(Vpn::ConnectionState::Error);
@@ -677,29 +704,47 @@ QString VpnConnection::bytesPerSecToText(quint64 bytes)
     return QString("%1 %2").arg(QString::number(mbps, 'f', 2)).arg(tr("Mbps")); // Mbit/s
 }
 
-void VpnConnection::reconnectToVpn() {
-    if (m_vpnProtocol.isNull())
-        return;
-
+bool VpnConnection::canReconnect() const
+{
     // A lost connection that left traffic blocked is tried again, until the user disconnects. The user interface turns
     // "Error" into "Disconnected" after showing the message.
     const bool isLost = m_trafficBlocked && !m_hasServerChange
             && (m_connectionState == Vpn::ConnectionState::Error || m_connectionState == Vpn::ConnectionState::Disconnected);
-    const bool canReconnect = m_connectionState == Vpn::ConnectionState::Connected || isLost;
+    return m_connectionState == Vpn::ConnectionState::Connected || isLost;
+}
+
+void VpnConnection::reconnectToVpn() {
+    if (m_vpnProtocol.isNull())
+        return;
 
     if (isBusy()) {
         // The network has changed while a handler of the protocol waits: the signal comes only once, so look again.
-        if (m_operation == Operation::None && !m_pendingAction && canReconnect) {
+        if (m_operation == Operation::None && !m_pendingAction && canReconnect()) {
             QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::reconnectToVpn);
         }
         return;
     }
 
-    if (!canReconnect) {
+    if (!canReconnect()) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
                               .arg(QMetaEnum::fromType<Vpn::ConnectionState>().valueToKey(m_connectionState));
         return;
     }
+
+    bool isBeside = false;
+    // The question runs the event loop, so requests that arrive meanwhile have to wait.
+    run(Operation::StateChange, [this, &isBeside] { isBeside = isAmneziaVpnConnected(); });
+    if (m_pendingAction || m_vpnProtocol.isNull() || !canReconnect()) {
+        return;
+    }
+    if (isBeside) {
+        qWarning() << "Reconnect skipped: AmneziaVPN is connected";
+        m_hasSkippedReconnect = true;
+        onAmneziaVpnState(true);
+        return;
+    }
+    setBesideAmneziaVpn(false);
+    m_refusal = ErrorCode::NoError;
 
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
@@ -717,6 +762,103 @@ void VpnConnection::doReconnect()
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
         onProtocolError(err);
+    }
+}
+
+bool VpnConnection::isAmneziaVpnConnected() const
+{
+#ifdef Q_OS_WIN
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        QRemoteObjectPendingReply<bool> reply = iface->isAmneziaVpnConnected();
+        return reply.waitForFinished(2000) && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
+bool VpnConnection::isKillSwitchEnabled() const
+{
+    return m_appSettingsRepository && m_appSettingsRepository->isKillSwitchEnabled();
+}
+
+void VpnConnection::refuseConnection(ErrorCode reason)
+{
+    m_refusal = reason;
+    setConnectionState(Vpn::ConnectionState::Error);
+}
+
+void VpnConnection::requestAmneziaVpnState()
+{
+#ifdef Q_OS_WIN
+    IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+        auto *watcher = new QRemoteObjectPendingCallWatcher(iface->isAmneziaVpnConnected(), this);
+        connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this, [this](QRemoteObjectPendingCallWatcher *call) {
+            if (call->error() == QRemoteObjectPendingCall::NoError) {
+                onAmneziaVpnState(call->returnValue().toBool());
+            }
+            call->deleteLater();
+        });
+    });
+#endif
+}
+
+void VpnConnection::updateAmneziaVpnWatch()
+{
+    if (m_connectionState == Vpn::ConnectionState::Disconnected && !m_trafficBlocked) {
+        setBesideAmneziaVpn(false);
+    }
+#ifdef Q_OS_WIN
+    const bool isNeeded = m_connectionState == Vpn::ConnectionState::Connected || m_trafficBlocked;
+    if (isNeeded != m_amneziaVpnTimer.isActive()) {
+        isNeeded ? m_amneziaVpnTimer.start() : m_amneziaVpnTimer.stop();
+    }
+#endif
+}
+
+void VpnConnection::setBesideAmneziaVpn(bool isBeside)
+{
+    if (!isBeside) {
+        m_hasSkippedReconnect = false;
+    }
+    if (m_isBesideAmneziaVpn != isBeside) {
+        m_isBesideAmneziaVpn = isBeside;
+        emit besideAmneziaVpnChanged(isBeside);
+    }
+}
+
+void VpnConnection::onAmneziaVpnState(bool isConnected)
+{
+    const bool isUp = m_connectionState == Vpn::ConnectionState::Connected;
+    // The timer asks again, so a busy moment is simply passed over.
+    if (isBusy() || m_vpnProtocol.isNull() || (!isUp && !m_trafficBlocked)) {
+        return;
+    }
+
+    if (!isConnected) {
+        const bool isReconnectDue = m_hasSkippedReconnect;
+        setBesideAmneziaVpn(false);
+        if (isReconnectDue) {
+            reconnectToVpn();
+        }
+        return;
+    }
+
+    if (isUp && !isKillSwitchEnabled()) {
+        run(Operation::Disconnect, [this] {
+            doDisconnect();
+            if (!m_pendingAction) {
+                refuseConnection(ErrorCode::DisconnectedForAmneziaVpn);
+            }
+        });
+        return;
+    }
+
+    // Ending the connection would open the internet, which the kill switch promises not to do.
+    const bool isNew = !m_isBesideAmneziaVpn;
+    setBesideAmneziaVpn(true);
+    if (isNew && isUp) {
+        emit keptBesideAmneziaVpn();
     }
 }
 
@@ -797,6 +939,7 @@ void VpnConnection::setTrafficBlocked(bool blocked)
 {
     if (m_trafficBlocked != blocked) {
         m_trafficBlocked = blocked;
+        updateAmneziaVpnWatch();
         emit trafficBlockedChanged(blocked);
     }
 }
@@ -838,5 +981,6 @@ void VpnConnection::applyConnectionState(Vpn::ConnectionState state)
         return;
 
     m_connectionState = state;
+    updateAmneziaVpnWatch();
     emit connectionStateChanged(state);
 }
