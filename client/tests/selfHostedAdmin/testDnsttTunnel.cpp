@@ -264,6 +264,7 @@ private slots:
         credentials.secretData = getEnvValue("SELF_HOSTED_SERVER_PASSWORD");
         credentials.port = getEnvValue("SELF_HOSTED_SERVER_SSH_PORT").toInt();
         QVERIFY(credentials.isValid());
+        QVERIFY2(trustTestServer(credentials), "The test server should present a host key");
 
         m_coreController->m_installController->addEmptyServer(credentials);
         m_serverId = m_coreController->m_serversRepository->defaultServerId();

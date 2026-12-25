@@ -10,6 +10,7 @@ XraySerializationTest 8
 ConfigFormatVersionTest 8
 ReconnectTest 14
 OpenSSLLibraryTest 5
+SshHostKeyTrustTest 31
 SettingsSignalsTest 12
 UiLanguageModelAndControllerTest 5
 UiIpModelAndControllerTest 3
