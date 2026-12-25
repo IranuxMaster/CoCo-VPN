@@ -25,6 +25,14 @@ explain() {
     adb logcat -d -b crash 2> /dev/null | tail -n 80 || true
     adb logcat -d -s ActivityManager:I ActivityTaskManager:I AndroidRuntime:E DEBUG:F libc:F 2> /dev/null | grep "$PACKAGE" | tail -n 40 || true
     echo "::endgroup::"
+    echo "::group::Why Android says the app ended, and the app's own log"
+    adb shell dumpsys activity exit-info "$PACKAGE" 2> /dev/null | head -n 60 || true
+    local pid
+    for pid in $(adb logcat -d -b events -s am_proc_start 2> /dev/null | grep -F ",$PACKAGE," | sed -E 's/.*\[[0-9]+,([0-9]+),.*/\1/' | tail -n 3); do
+        echo "--- process $pid"
+        adb logcat -d --pid="$pid" 2> /dev/null | tail -n 150 || true
+    done
+    echo "::endgroup::"
 }
 
 finish() {
