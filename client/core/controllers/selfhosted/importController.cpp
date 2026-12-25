@@ -67,6 +67,33 @@ namespace
         return hasOpenVpn;
     }
 
+    // CoCo: when this platform does not offer the profile's default protocol but offers another VPN in the same
+    // profile, make that one the default, so that Connect works right after the import.
+    QJsonObject withSupportedDefaultContainer(const QJsonObject &config)
+    {
+        const auto isUsable = [](DockerContainer container) {
+            return container != DockerContainer::None && ContainerUtils::containerService(container) == ServiceType::Vpn
+                    && ContainerUtils::isSupportedByCurrentPlatform(container);
+        };
+
+        const auto defaultContainer =
+                ContainerUtils::containerFromString(config.value(configKey::defaultContainer).toString());
+        if (defaultContainer == DockerContainer::None || isUsable(defaultContainer)) {
+            return config;
+        }
+
+        const QJsonArray containers = config.value(configKey::containers).toArray();
+        for (const QJsonValue &value : containers) {
+            const QString name = value.toObject().value(configKey::container).toString();
+            if (isUsable(ContainerUtils::containerFromString(name))) {
+                QJsonObject result = config;
+                result[configKey::defaultContainer] = name;
+                return result;
+            }
+        }
+        return config;
+    }
+
     ConfigTypes checkConfigFormat(const QString &config)
     {
         const QString openVpnConfigPatternCli = "client";
@@ -439,7 +466,8 @@ void ImportController::importConfig(const QJsonObject &config)
     }
 
     if (credentials.isValid() || config.contains(configKey::containers)) {
-        m_serversRepository->addServer(QString(), config, serverConfigUtils::configTypeFromJson(config));
+        m_serversRepository->addServer(QString(), withSupportedDefaultContainer(config),
+                                       serverConfigUtils::configTypeFromJson(config));
         emit importFinished();
     } else if (config.contains(configKey::configVersion)) {
         quint16 crc = qChecksum(QJsonDocument(config).toJson());
