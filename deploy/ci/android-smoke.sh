@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Starts the CoCo VPN test APK on the running emulator and checks that it stays up and draws its first page.
+# Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots.
+set -euo pipefail
+
+: "${APK:?Set APK to the x86_64 test APK}"
+: "${EVIDENCE:?Set EVIDENCE to a directory for logs and screenshots}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+PACKAGE=site.iranux.cocovpn
+ACTIVITY=$PACKAGE/org.amnezia.vpn.AmneziaActivity
+mkdir -p "$EVIDENCE"
+
+fail() { echo "::error::$*"; exit 1; }
+
+collect() {
+    adb logcat -d > "$EVIDENCE/logcat.txt" 2>&1 || true
+    adb shell dumpsys window windows > "$EVIDENCE/windows.txt" 2>&1 || true
+    adb exec-out screencap -p > "$EVIDENCE/last-screen.png" 2>/dev/null || true
+}
+trap collect EXIT
+
+wait_for_boot() {
+    adb wait-for-device
+    for _ in $(seq 120); do
+        [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return 0
+        sleep 2
+    done
+    fail "The emulator did not finish starting"
+}
+
+# The process id of the app itself, not of its VPN service processes.
+app_pid() { adb shell pidof "$PACKAGE" | tr -d '\r' || true; }
+
+echo "Persian system language"
+wait_for_boot
+adb root > /dev/null
+adb wait-for-device
+adb shell setprop persist.sys.locale fa-IR
+adb shell 'setprop sys.boot_completed 0; stop; start'
+wait_for_boot
+[ "$(adb shell getprop persist.sys.locale | tr -d '\r')" = fa-IR ] || fail "The system language was not changed"
+
+echo "Install"
+adb install -r "$APK"
+adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
+adb logcat -c
+
+echo "Start"
+adb shell am start -W -n "$ACTIVITY" | tee "$EVIDENCE/start.txt"
+grep -q 'Status: ok' "$EVIDENCE/start.txt" || fail "Android could not start the app"
+PID=$(app_pid)
+[ -n "$PID" ] || fail "The app stopped right after its start"
+
+echo "First page"
+drawn=
+for _ in $(seq 30); do
+    sleep 3
+    [ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted while starting"
+    # Android's own splash screen shows the app icon, so it must be gone before a picture counts.
+    adb shell dumpsys window windows > "$EVIDENCE/windows.txt"
+    if grep -q "Splash Screen $PACKAGE" "$EVIDENCE/windows.txt"; then continue; fi
+    adb exec-out screencap > "$EVIDENCE/screen.raw"
+    if python3 -I "$HERE/android_screen.py" "$EVIDENCE/screen.raw"; then drawn=yes; break; fi
+done
+rm -f "$EVIDENCE/screen.raw"
+adb exec-out screencap -p > "$EVIDENCE/first-page.png"
+[ -n "$drawn" ] || fail "The app's window stayed blank"
+
+echo "Stays up"
+sleep 20
+[ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted after its first page"
+adb shell dumpsys window > "$EVIDENCE/window-state.txt"
+grep mCurrentFocus "$EVIDENCE/window-state.txt" | tee "$EVIDENCE/focus.txt"
+grep -q "$PACKAGE" "$EVIDENCE/focus.txt" || fail "Another window is in front of the app"
+adb logcat -d -b crash > "$EVIDENCE/crash.txt"
+if grep -q "$PACKAGE" "$EVIDENCE/crash.txt"; then
+    cat "$EVIDENCE/crash.txt"
+    fail "The app crashed"
+fi
+
+# Not a check: shows whether later tests can find buttons by name instead of by position.
+if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
+    adb pull /sdcard/ui.xml "$EVIDENCE/ui.xml" > /dev/null || true
+fi
+
+echo "The app started, drew its first page and stayed up"
