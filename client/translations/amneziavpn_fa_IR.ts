@@ -5156,7 +5156,22 @@ Create one from the current settings.</source>
     </message>
 </context>
 <context>
+    <name>ImportController</name>
+    <message>
+        <source>This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious scripts, so only add it if you fully trust the provider of this config.</source>
+        <translation>این فایل اتصال از نوع OpenVPN است. چنین فایلی می‌تواند دستورهای مخرب داشته باشد؛ آن را فقط وقتی اضافه کنید که به فرستنده‌اش کاملاً اعتماد دارید.</translation>
+    </message>
+    <message>
+        <source>In the imported configuration, potentially dangerous lines were found:</source>
+        <translation>این خط‌های فایل ممکن است خطرناک باشند:</translation>
+    </message>
+</context>
+<context>
     <name>PageSetupWizardConfigSource</name>
+    <message>
+        <source>Config files</source>
+        <translation>فایل‌های اتصال</translation>
+    </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="50"/>
         <source>Connection</source>
@@ -6499,6 +6514,10 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected</source>
         <translation>⁦AmneziaVPN⁩ وصل شد. دو ⁦VPN⁩ هم‌زمان کار نمی‌کنند، برای همین ⁦CoCo VPN⁩ قطع شد</translation>
+    </message>
+    <message>
+        <source>This legacy subscription format is no longer supported</source>
+        <translation>این اشتراک با قالب قدیمی ساخته شده و دیگر پشتیبانی نمی‌شود.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
