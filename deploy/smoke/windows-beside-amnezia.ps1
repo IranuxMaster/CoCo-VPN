@@ -1,7 +1,7 @@
 # The part of windows-smoke.ps1 that checks CoCo VPN beside an installed AmneziaVPN. It loads this file after
 # windows-tunnel.ps1. A stand-in takes AmneziaVPN's places on this machine: folder, uninstaller, services, process, pipes,
-# settings, credentials and files. An older CoCo build, whose uninstall script also removed AmneziaVPN's service, is planted
-# too. Then the installer is clicked through like a user does, CoCo connects, its service restarts and it is uninstalled.
+# settings, credentials and files. The installer is clicked through like a user does, CoCo connects, its service restarts
+# and it is uninstalled. Then it is installed over an older CoCo build with the uninstall script of that time.
 # The stand-in must be exactly as before after every step.
 # Not covered: the real AmneziaVPN, both connected at the same time, the split tunnel driver shared with AmneziaVPN.
 
@@ -73,12 +73,21 @@ function Install-AmneziaStandIn {
         Set-ItemProperty -LiteralPath $entry[0] -Name $entry[1] -Value "`"$(Join-Path $amneziaDir 'AmneziaVPN.exe')`" --autostart"
     }
     foreach ($tag in $settingsTags) { cmdkey "/generic:$tag" /user:stand-in /pass:stand-in | Out-Null }
-
-    # An older CoCo build, with the uninstall script it came with.
-    New-Item -ItemType Directory -Force -Path $cocoDir | Out-Null
-    Copy-Item -LiteralPath $exe -Destination (Join-Path $cocoDir 'maintenancetool.exe')
-    Copy-Item -LiteralPath (Join-Path $source 'old-post-uninstall.cmd') -Destination (Join-Path $cocoDir 'post_uninstall.cmd')
     Start-Sleep -Seconds 2
+}
+
+# An older CoCo build, with the uninstall script it came with.
+function Install-OlderCoCo {
+    New-Item -ItemType Directory -Force -Path $cocoDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $env:TEMP 'stand-in.exe') -Destination (Join-Path $cocoDir 'maintenancetool.exe')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'stand-in\old-post-uninstall.cmd') -Destination (Join-Path $cocoDir 'post_uninstall.cmd')
+}
+
+function Uninstall-CoCo {
+    $exit = Run 'uninstall-beside' (Join-Path $cocoDir 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
+    Check ($exit -eq 0) 'beside AmneziaVPN: uninstaller finished with exit code 0'
+    Start-Sleep -Seconds 5
+    Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) 'beside AmneziaVPN: the CoCo service is removed'
 }
 
 # Everything of the stand-in that CoCo could change, one line each.
@@ -163,10 +172,9 @@ function Test-BesideAmnezia {
         $before | ForEach-Object { Note "  $_" }
         Check (@($before -match '^service .* Running ').Count -eq $amneziaServices.Count) 'beside AmneziaVPN: the stand-in is running'
 
+        # Without an older CoCo: the uninstaller in AmneziaVPN's folder must not be taken for one.
+        Check (-not (Test-Path -LiteralPath $cocoDir)) 'beside AmneziaVPN: no CoCo is installed before the first round'
         Check (Install-ByHand 600) 'beside AmneziaVPN: the installer, clicked through, finished'
-        Check (Test-Path -LiteralPath (Join-Path $marksDir 'uninstalled CoCo VPN.txt')) 'beside AmneziaVPN: the installer removed the older CoCo build'
-        $ran = "$(Get-Content -LiteralPath (Join-Path $marksDir 'script that ran.txt') -Raw -ErrorAction SilentlyContinue)"
-        Check ($ran.StartsWith('rem CoCo VPN only:')) "beside AmneziaVPN: the older build was removed with today's uninstall script"
         Test-AmneziaUnchanged $before 'installing CoCo'
 
         # The installer's Finish button starts the service and the app.
@@ -213,11 +221,19 @@ function Test-BesideAmnezia {
         Check ($null -eq (Get-Service -Name 'CoCoVPNSplitTunnel' -ErrorAction SilentlyContinue)) 'beside AmneziaVPN: the split tunnel driver is left to AmneziaVPN'
         Test-AmneziaUnchanged $before 'restarting the service'
 
-        $exit = Run 'uninstall-beside' (Join-Path $cocoDir 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
-        Check ($exit -eq 0) 'beside AmneziaVPN: uninstaller finished with exit code 0'
-        Start-Sleep -Seconds 5
-        Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) 'beside AmneziaVPN: the CoCo service is removed'
+        Uninstall-CoCo
         Test-AmneziaUnchanged $before 'uninstalling CoCo'
+
+        # The upgrade of an older build, whose uninstall script went beyond CoCo.
+        Install-OlderCoCo
+        Check (Install-ByHand 600) 'beside AmneziaVPN: the installer, clicked through over an older CoCo, finished'
+        Check (Test-Path -LiteralPath (Join-Path $marksDir 'uninstalled CoCo VPN.txt')) 'beside AmneziaVPN: the installer removed the older CoCo build'
+        $ran = "$(Get-Content -LiteralPath (Join-Path $marksDir 'script that ran.txt') -Raw -ErrorAction SilentlyContinue)"
+        Check ($ran.StartsWith('rem CoCo VPN only:')) "beside AmneziaVPN: the older build was removed with today's uninstall script"
+        Test-AmneziaUnchanged $before 'upgrading an older CoCo'
+        Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+        Uninstall-CoCo
+        Test-AmneziaUnchanged $before 'uninstalling the upgraded CoCo'
 
         # This test's own check: does the comparison notice an uninstall script that goes too far?
         & cmd.exe /c (Join-Path $PSScriptRoot 'stand-in\old-post-uninstall.cmd') 2>&1 | Out-Null
