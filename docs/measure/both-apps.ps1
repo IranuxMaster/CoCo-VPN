@@ -59,10 +59,17 @@ function Stop-CoCo {
 # CoCo is asked to connect while the other app is connected.
 function Test-Refusal([string]$round, [scriptblock]$isOtherUp) {
     $app = Start-Program $cocoExe @('--connect', '0')
-    Check ((Get-TunnelPage $own.Config.peerIp 25) -ne $own.Config.token) "${round}: CoCo does not connect"
+    # The other tunnel answers on the same address, so one quick answer proves nothing: look for the whole 30 seconds.
+    $connected = $false; $services = 0; $tries = 0; $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline) {
+        try { if ([string](Invoke-WebRequest "http://$($own.Config.peerIp)/" -TimeoutSec 3 -NoProxy).Content -eq $own.Config.token) { $connected = $true } } catch { }
+        $services = [Math]::Max($services, (Get-TunnelServiceCount)); $tries++
+        Start-Sleep -Seconds 1
+    }
+    Check (-not $connected -and -not $app.HasExited) "${round}: CoCo runs and does not connect in 30 seconds ($tries looks)"
     $null = Save-Screenshot "refused-$($round -replace '\W', '').png" -InLog
     Check (Test-AppText $app 'AmneziaVPN is connected') "${round}: CoCo says that AmneziaVPN is connected"
-    Check ((Get-TunnelServiceCount) -eq 0) "${round}: CoCo started no tunnel"
+    Check ($services -eq 0) "${round}: CoCo started no tunnel at any look"
     Check (& $isOtherUp) "${round}: AmneziaVPN's connection still works"
     Stop-CoCo
 }
