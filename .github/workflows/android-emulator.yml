@@ -24,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: android-emulator-${{ github.ref }}
@@ -142,7 +143,7 @@ jobs:
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Checkout sources
@@ -155,6 +156,14 @@ jobs:
         with:
           name: emulator-test-apk
           path: ${{ runner.temp }}/apk
+
+      - name: Get the APK from before (temporary)
+        uses: actions/download-artifact@v7
+        with:
+          name: emulator-test-apk
+          path: ${{ runner.temp }}/old
+          run-id: 51843797846
+          github-token: ${{ github.token }}
 
       - name: Install Persian text recognition
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-fas > /dev/null
@@ -171,6 +180,7 @@ jobs:
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
           APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
+          OLD_APK: ${{ runner.temp }}/old/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
         with:
           api-level: 34
@@ -182,7 +192,9 @@ jobs:
           disable-animations: true
           # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
           emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash deploy/ci/android-smoke.sh
+          script: |
+            bash deploy/ci/android-smoke.sh
+            bash deploy/ci/tmp-missing-library.sh
 
       - name: Upload evidence
         if: always()
