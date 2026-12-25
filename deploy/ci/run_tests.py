@@ -3,12 +3,15 @@
 
     run_tests.py BUILD_DIR    (COCO_CI_DIR as for linux-fixtures.sh, COCO_TEST_DNSTT_CLIENT, QT_ROOT_DIR)
 
-Stricter than ctest, where a test that skips its cases counts as passed: a skip, a missing case, a test that
-tests.manifest does not list, or a secret in the output is a failure. All tests run, then the result is one exit code.
+Stricter than ctest, where a test that skips its cases counts as passed: a skip, a number of cases other than the one
+in tests.manifest, a test that is not listed there, or a secret of this run (secret_values.py) in the output or in the
+app's own log is a failure. All tests run, then the result is one exit code. The output of a test is printed when it
+has ended, because only then are all of its secrets known.
 """
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -16,51 +19,22 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import make_test_data
+import secret_values
 
 HERE = Path(__file__).resolve().parent
 TEST_TIMEOUT = 45 * 60
-KEY = re.compile(r"vpn://[A-Za-z0-9_-]{40,}")
-PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
-WG_KEY = re.compile(r"(PrivateKey\"?\s*[=:]\s*\"?)[A-Za-z0-9+/]{42,}=*")
-
-
-class Redactor:
-    """The log is public, so secrets are cut out of it, and counted: the tests should not print any."""
-
-    def __init__(self, password: str):
-        self.password = password
-        self.hits = 0
-        self.inside_pem = False
-
-    def line(self, text: str) -> str:
-        if self.inside_pem:
-            if "-----END " in text:
-                self.inside_pem = False
-            return "[cut]\n"
-        if self.password in text:
-            self.hits += 1
-            text = text.replace(self.password, "[cut]")
-        for pattern, replacement in ((KEY, "vpn://[cut]"), (WG_KEY, r"\1[cut]")):
-            text, count = pattern.subn(replacement, text)
-            self.hits += count
-        found = PEM.search(text)
-        if found:
-            self.hits += 1
-            self.inside_pem = not found.group(1)
-            text = PEM.sub("[cut]", text)
-        return text
 
 
 def read_manifest() -> list:
-    """[(group, test, cases)] in the order of the file."""
+    """[(group, test, cases, kinds of secrets it makes)] in the order of the file."""
     result, group = [], ""
     for line in (HERE / "tests.manifest").read_text().splitlines():
         heading = re.match(r"# group (\w+):", line)
         if heading:
             group = heading.group(1)
         elif line and not line.startswith("#"):
-            name, cases = line.split()
-            result.append((group, name, int(cases)))
+            name, cases, *kinds = line.split()
+            result.append((group, name, int(cases), kinds[0].split(",") if kinds else []))
     return result
 
 
@@ -70,28 +44,52 @@ def ctest_commands(build_dir: Path) -> dict:
     return {test["name"]: test.get("command", []) for test in json.loads(listing)["tests"]}
 
 
-def run_test(name: str, command: list, cases: int, env: dict, work_dir: Path) -> str:
+def print_checked(text: str, values: secret_values.SecretValues) -> set:
+    """Prints text without secrets and returns the kinds of secrets that were in it. The log is public."""
+    text, kinds = values.cut(text)
+    # "::" at the start of a line would be a command to GitHub
+    print(re.sub(r"^(?=[ \t]*::)", " .", text, flags=re.M), flush=True)
+    return kinds
+
+
+def check_app_logs(log_dir: Path, values: secret_values.SecretValues) -> tuple:
+    """What the app wrote to its own log files: (size, kinds of secrets in it). Never printed."""
+    text = "\n".join(path.read_text(errors="replace") for path in log_dir.rglob("*.log"))
+    return len(text.strip()), values.cut(text)[1]
+
+
+def run_test(name: str, command: list, cases: int, env: dict, work_dir: Path, values: secret_values.SecretValues,
+             made_kinds: list = ()) -> str:
     """Runs one test and returns what is wrong with it, or an empty string."""
     report = work_dir / f"{name}.xml"
     report.unlink(missing_ok=True)
-    redactor = Redactor(env["SELF_HOSTED_SERVER_PASSWORD"])
+    log_dir = Path(env["XDG_DATA_HOME"])
+    shutil.rmtree(log_dir, ignore_errors=True)
+    log_dir.mkdir()
+    known = {kind: values.count(kind) for kind in made_kinds}
+
+    with secret_values.ContainerWatcher(values):
+        process = subprocess.run(["timeout", "--kill-after=30", str(TEST_TIMEOUT), *command,
+                                  "-o", "-,txt", "-o", f"{report},junitxml"],
+                                 env=env, cwd=work_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, errors="replace")
+    secret_values.add_folder(values, Path(env["COCO_TEST_EXPORT_DIR"]))
+    code = process.returncode
+
     print(f"::group::{name}", flush=True)
-    process = subprocess.Popen(["timeout", "--kill-after=30", str(TEST_TIMEOUT), *command,
-                                "-o", "-,txt", "-o", f"{report},junitxml"],
-                               env=env, cwd=work_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, errors="replace")
-    for line in process.stdout:
-        text = redactor.line(line)
-        # "::" at the start of a line would be a command to GitHub
-        print(" " + text if text.startswith("::") else text, end="", flush=True)
-    code = process.wait()
+    printed = print_checked(process.stdout, values)
     print("::endgroup::", flush=True)
+    log_size, logged = check_app_logs(log_dir, values)
 
     problems = []
     if code != 0:
         problems.append(f"exit code {code}" + (" (timeout)" if code in (124, 137) else ""))
-    if redactor.hits:
-        problems.append(f"{redactor.hits} secrets in the output")
+    problems += [f"{kind} in the output" for kind in sorted(printed)]
+    problems += [f"{kind} in the app's log" for kind in sorted(logged)]
+    # Without these two the check for secrets would pass because it had nothing to look for or to look at.
+    problems += [f"found no {kind} to check for" for kind in made_kinds if values.count(kind) == known[kind]]
+    if made_kinds and not log_size:
+        problems.append("the app wrote no log")
     try:
         found = ET.parse(report).getroot().iter("testcase")
         passed = 0
@@ -102,8 +100,8 @@ def run_test(name: str, command: list, cases: int, env: dict, work_dir: Path) ->
                 problems.append(f"failed {case.get('name')}")
             else:
                 passed += 1
-        if passed < cases:
-            problems.append(f"{passed} of {cases} cases passed")
+        if passed != cases:
+            problems.append(f"{passed} cases passed, tests.manifest says {cases}")
     except (OSError, ET.ParseError):
         problems.append("no report")
     return "; ".join(problems)
@@ -115,10 +113,11 @@ def empty_server():
                    shell=True, check=True, stdout=subprocess.DEVNULL)
 
 
-def show_server_state(ci_dir: Path):
+def show_server_state(ci_dir: Path, values: secret_values.SecretValues):
     print("::group::State of the server after the failure", flush=True)
-    subprocess.run(f"docker ps -a; docker network ls; sudo ss -lunp; sudo tail -n 60 '{ci_dir}/unbound.log'",
-                   shell=True, stderr=subprocess.STDOUT)
+    print_checked(subprocess.run(
+        f"docker ps -a; docker network ls; sudo ss -lunp; sudo tail -n 60 '{ci_dir}/unbound.log'",
+        shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace").stdout, values)
     print("::endgroup::", flush=True)
 
 
@@ -164,22 +163,29 @@ def main() -> int:
         "LD_LIBRARY_PATH": f"{build_dir}/client/tests:{os.environ['QT_ROOT_DIR']}/lib",
         "COCO_TEST_EXPORT_DIR": str(export_dir),
         "BACKUP_PATH": str(ci_dir / "backup.json"),
+        # Where the app keeps its log, which TestCoreController turns on
+        "XDG_DATA_HOME": str(work_dir / "app-data"),
+        "COCO_TEST_APP_LOG": "1",
     })
+    values = secret_values.SecretValues()
+    values.add("ssh-password", env["SELF_HOSTED_SERVER_PASSWORD"])
 
     manifest = read_manifest()
     commands = ctest_commands(build_dir)
     results = {name: "not in deploy/ci/tests.manifest" for name in commands.keys() - {test[1] for test in manifest}}
     keys_ready = False
-    for group, name, cases in manifest:
+    for group, name, cases, made_kinds in manifest:
         started = time.monotonic()
         problem = ""
         if not commands.get(name):
             problem = "not built"
+        elif group == "server" and not made_kinds:
+            problem = "tests.manifest does not say which secrets it makes"
         elif group == "server":
             empty_server()
-            problem = run_test(name, commands[name], cases, env, work_dir)
+            problem = run_test(name, commands[name], cases, env, work_dir, values, made_kinds)
             if problem:
-                show_server_state(ci_dir)
+                show_server_state(ci_dir, values)
         else:
             if group in ("data", "service") and not keys_ready:
                 try:
@@ -190,11 +196,11 @@ def main() -> int:
             if not problem and group == "service":
                 with Service(build_dir, env) as service:
                     before = service.running()
-                    problem = run_test(name, commands[name], cases, env, work_dir)
+                    problem = run_test(name, commands[name], cases, env, work_dir, values)
                     if not (before and service.running()):
                         problem = "; ".join(filter(None, [problem, "the service did not keep running"]))
             elif not problem:
-                problem = run_test(name, commands[name], cases, env, work_dir)
+                problem = run_test(name, commands[name], cases, env, work_dir, values)
         results[name] = problem
         print(f"{'FAIL' if problem else 'ok  '} {name} ({time.monotonic() - started:.0f} s) {problem}", flush=True)
 

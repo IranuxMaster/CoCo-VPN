@@ -1,6 +1,5 @@
 #include <QDebug>
-#include <QDir>
-#include <QFile>
+#include <QJsonDocument>
 #include <QUuid>
 #include <QTest>
 
@@ -136,22 +135,11 @@ private:
             installVpnContainer(container);
         }
 
-        qDebug() << "All VPN containers installed for export tests";
-    }
+        const auto server = m_coreController->m_serversRepository->selfHostedAdminConfig(m_serverId);
+        QVERIFY(server.has_value());
+        QVERIFY(saveForOtherPrograms("exports_server.json", QString::fromUtf8(QJsonDocument(server->toJson()).toJson())));
 
-    // With COCO_TEST_EXPORT_DIR set, the keys made here become the input of the import tests
-    // (deploy/ci/make_test_data.py). They open real containers, so the folder has to stay private.
-    void saveForOtherTests(const QString &fileName, const QString &key)
-    {
-        const QString dir = getEnvValue("COCO_TEST_EXPORT_DIR");
-        if (dir.isEmpty()) {
-            return;
-        }
-        QFile file(QDir(dir).filePath(fileName));
-        QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), "COCO_TEST_EXPORT_DIR should be writable");
-        file.write(key.toUtf8());
-        file.close();
-        QCOMPARE(file.error(), QFileDevice::NoError);
+        qDebug() << "All VPN containers installed for export tests";
     }
 
     void verifyContainerInstalled(const QString &containerName, int containerIndex)
@@ -230,7 +218,7 @@ private slots:
         QVERIFY2(!exportResult.config.isEmpty(),
                  QString("%1: Exported config should not be empty").arg(containerName).toUtf8().constData());
 
-        saveForOtherTests(QString::fromLatin1(QTest::currentDataTag()) + ".key", exportResult.config);
+        QVERIFY(saveForOtherPrograms(QString::fromLatin1(QTest::currentDataTag()) + ".key", exportResult.config));
     }
 
     void testFullAccessExport()
@@ -239,7 +227,7 @@ private slots:
         QCOMPARE(exportResult.errorCode, ErrorCode::NoError);
         QVERIFY(exportResult.config.startsWith("vpn://"));
 
-        saveForOtherTests("full_access.key", exportResult.config);
+        QVERIFY(saveForOtherPrograms("full_access.key", exportResult.config));
     }
 
     void testMultipleExportsNative_data()
@@ -291,6 +279,7 @@ private slots:
                  QString("\n%1 (native): Export should succeed").arg(containerName).toUtf8().constData());
         QVERIFY2(!exportResult.config.isEmpty(),
                  QString("%1 (native): Exported config should not be empty").arg(containerName).toUtf8().constData());
+        QVERIFY(saveForOtherPrograms(QString::fromLatin1(QTest::currentDataTag()) + ".native", exportResult.config));
     }
 };
 

@@ -205,6 +205,8 @@ private slots:
                      .arg(selfHostedAfterAwg->containers.size())
                      .toUtf8().constData());
         verifyClientConfig(awgConfig, DockerContainer::Awg);
+        QVERIFY(saveForOtherPrograms("setup_server.json",
+                                     QString::fromUtf8(QJsonDocument(selfHostedAfterAwg->toJson()).toJson())));
         
         qDebug() << "Awg container installed and configured successfully with valid client config";
         

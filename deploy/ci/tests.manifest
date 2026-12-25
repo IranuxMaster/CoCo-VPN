@@ -1,10 +1,12 @@
-# Every CTest test and how many cases it must pass, initTestCase and cleanupTestCase included. run_tests.py fails when
-# a test is missing here, passes fewer cases, or skips one. Order matters: later groups use what earlier ones made.
+# Every CTest test and exactly how many cases it has, initTestCase and cleanupTestCase included. run_tests.py fails when
+# a test is missing here, passes another number of cases, or skips one: a new case needs a new number here. Tests that
+# install something also name the kinds of secrets this makes (secret_values.py), so that the check for secrets in the
+# logs fails when it finds none to check for. Order matters: later groups use what earlier ones made.
 #
 # group plain:  needs nothing
 WebpackApiTest 20
 WebpackKeysTest 9
-WebpackShopTest 17
+WebpackShopTest 27
 DnsttUtilsTest 24
 XraySerializationTest 8
 ConfigFormatVersionTest 8
@@ -17,9 +19,9 @@ UiAllowedDnsModelAndControllerTest 3
 UiApiServicesModelAndControllerTest 3
 UiNewsModelAndControllerTest 3
 # group server: installs containers on the test server, which is emptied before each one
-SelfHostedServerSetupTest 5
-MultipleExportsTest 11
-DnsttTunnelTest 9
+SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
+MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
+DnsttTunnelTest 9 dns-tunnel-private-key,client-id
 # group data:   imports the keys MultipleExportsTest exported
 AdminSelfHostedExportTest 3
 BackupFixtureTest 3
