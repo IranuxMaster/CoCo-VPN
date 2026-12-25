@@ -579,7 +579,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/tests` | 28 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
-| `client/tests/selfHostedAdmin` | 4 | 0 |
+| `client/tests/selfHostedAdmin` | 5 | 0 |
 | `client/tests/ssh` | 1 | 0 |
 | `client/tests/utils` | 3 | 1 |
 | `client/tests/webpack` | 4 | 2 |

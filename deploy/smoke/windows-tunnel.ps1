@@ -51,6 +51,8 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
         for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $configPath); $i++) { Start-Sleep -Milliseconds 500 }
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
     } catch {
+        # Its last lines say why it did not start, for example a port that Windows keeps. They hold no key.
+        Get-Content -LiteralPath (Join-Path $OutputDirectory "peer-$port.err.log") -Tail 3 -ErrorAction SilentlyContinue | ForEach-Object { Note "  peer: $_" }
         if (-not $process.HasExited) { $process.Kill() }
         throw
     } finally {
@@ -609,22 +611,37 @@ function Test-OpenVpnBlock([System.Diagnostics.Process]$app, [string]$internetIp
     Check (Wait-Internet $internetIp 15) "${case}: the button ends the block"
 }
 
-# The app with the real OpenVPN program: a server that does not answer, one that does, one that sends a route which cannot
-# be set (first after a restart of the server, then at once), and a program that cannot start.
+# Gives the server an address of its own on this machine. OpenVPN sets a route to its server and removes it again, which
+# would change how Windows reaches this machine's own address, so it is made anew before every connection.
+function Reset-OpenVpnAddress([string]$address) {
+    Get-NetRoute -DestinationPrefix "$address/32" -ErrorAction SilentlyContinue | ForEach-Object {
+        Note "  route to the server: next hop $($_.NextHop), interface $($_.InterfaceIndex), metric $($_.RouteMetric)"
+        $_ | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue
+    $null = New-NetIPAddress -IPAddress $address -PrefixLength 32 -InterfaceAlias 'Loopback Pseudo-Interface 1' -PolicyStore ActiveStore
+    for ($i = 0; $i -lt 20 -and (Get-NetIPAddress -IPAddress $address).AddressState -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
+}
+
+# The app with the real OpenVPN program: a server that does not answer, a program that ends meanwhile, a server that
+# answers, one that sends a route which cannot be set (first after a restart of the server, then at once), and a program
+# that cannot start.
 # The app is in Persian since Test-App, and its first two servers are the ones imported there.
-function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
+function Test-OpenVpn([string]$name, [int]$port) {
     Note "Tunnel round: $name"
     $internetIp = Get-InternetIp
     $directory = Join-Path $env:TEMP 'openvpn-server'
+    $address = '10.66.0.1'
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 720
+        $watchdog = Start-Watchdog 780
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
-        $profileText = @('client', 'dev tun', 'proto udp', "remote $localIp $port", 'nobind', 'persist-key', 'persist-tun',
+        $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun',
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
 
+        Reset-OpenVpnAddress $address
         # Holds the port and says nothing.
         $silent = [System.Net.Sockets.UdpClient]::new($port)
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
@@ -645,6 +662,18 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         Check (Wait-Internet $internetIp 15) "${name}: the internet works after that"
         $app.Kill(); $app.WaitForExit()
         Check ($silent.Available -gt 0) "${name}: OpenVPN had asked the server"
+
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        @('--connect', '2') | ForEach-Object { $start.ArgumentList.Add($_) }
+        Reset-OpenVpnAddress $address
+        $app = [System.Diagnostics.Process]::Start($start)
+        for ($i = 0; $i -lt 60 -and (Get-OpenVpnCount) -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
+        Start-Sleep -Seconds 5
+        Get-Process -Name 'openvpn' | Stop-Process -Force
+        Check (Wait-AppText $app 'راه‌اندازی نشد' 30) "${name}: it gives a reason when OpenVPN ends before it is connected"
+        Check (Wait-Internet $internetIp 15) "${name}: the internet works after that as well"
+        $app.Kill(); $app.WaitForExit()
         $silent.Dispose(); $silent = $null
 
         # The same program under another name, because the app ends every other openvpn.exe. It has no network adapter.
@@ -656,9 +685,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         $badRoute = 'push "route 10.99.0.0 255.255.255.0 10.98.0.2"' + "`n"
         $server = Start-OpenVpnServer $directory $serverConfig
 
-        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
-        $start.WorkingDirectory = $InstallRoot
-        @('--connect', '2') | ForEach-Object { $start.ArgumentList.Add($_) }
+        Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
         Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
@@ -670,6 +697,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         $app.Kill(); $app.WaitForExit()
 
         # OpenVPN ends by itself while connected. The kill switch is on.
+        Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected before OpenVPN ends"
         Get-Process -Name 'openvpn' | Stop-Process -Force
@@ -677,6 +705,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         $app.Kill(); $app.WaitForExit()
 
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
+        Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected again"
         $server.Kill(); $server.WaitForExit()
@@ -685,6 +714,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         $app.Kill(); $app.WaitForExit()
 
         # The same on a first connection, which never protected anything.
+        Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'اعمال نشد' 120) "${name}: a route that cannot be set ends a first connection"
         $null = Save-Screenshot 'openvpn-route-first.png' -InLog
@@ -711,6 +741,7 @@ function Test-OpenVpn([string]$name, [string]$localIp, [int]$port) {
         Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force
         if ($moved -and (Test-Path -LiteralPath $moved)) { Move-Item -LiteralPath $moved -Destination $program.FullName }
         Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
             Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -729,17 +760,18 @@ function Test-AllTunnels {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882', '31886' -Action Allow
+    # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886' -Action Allow
     try {
-        Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
-        Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
+        Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
+        Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
-        Test-Tunnel 'AmneziaWG' $peerExe $localIp 51879 $true $false
+        Test-Tunnel 'AmneziaWG' $peerExe $localIp 31879 $true $false
         # Last, because they take the runner offline for a moment.
-        Test-App 'app' $peerExe $localIp 51882
-        Test-KillSwitch 'kill switch' $peerExe $localIp 51880
+        Test-App 'app' $peerExe $localIp 31882
+        Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         # After the app round, which imports the first server and sets the language.
-        Test-OpenVpn 'OpenVPN' $localIp 31886
+        Test-OpenVpn 'OpenVPN' 31886
     } finally {
         $rule | Remove-NetFirewallRule
     }

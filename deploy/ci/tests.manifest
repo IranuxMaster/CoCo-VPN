@@ -30,6 +30,7 @@ UiNewsModelAndControllerTest 3
 SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
 MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
 DnsttTunnelTest 9 dns-tunnel-private-key,client-id
+TunnelTrafficTest 7 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id
 # group data:   imports the keys MultipleExportsTest exported
 AdminSelfHostedExportTest 3
 BackupFixtureTest 3
