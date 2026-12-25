@@ -83,14 +83,17 @@ try {
     $signature = Get-AuthenticodeSignature $setup
     Note "  signature: $($signature.Status), $($signature.SignerCertificate.Subject)"
     if ($signature.Status -ne 'Valid' -or $failures.Count) { throw 'the official installer is not used' }
-    $process = Start-Process $setup -PassThru -ArgumentList 'install', '--accept-licenses', '--confirm-command', '--accept-messages', '--default-answer' `
+    $process = Start-Process $setup -PassThru -ArgumentList 'install', '--accept-licenses', '--confirm-command', '--accept-messages', '--auto-answer', 'installationErrorWithCancel=Ignore' `
         -RedirectStandardOutput "$OutputDirectory\other.log" -RedirectStandardError "$OutputDirectory\other.err"
     $done = $process.WaitForExit(300000)
     Note "  official installer: finished $done, exit code $($process.ExitCode)"
     if (-not $done) { $null = Save-Screenshot 'other-installer.png' -InLog; $process.Kill() }
     $path = (Get-CimInstance Win32_Service -Filter "Name = 'AmneziaVPN-service'").PathName
     Note "  its service: $path"
-    if (-not $path) { throw 'AmneziaVPN was not installed' }
+    if (-not $path) {
+        Get-Content "$OutputDirectory\other.log", "$OutputDirectory\other.err" -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object { Note "    $_" }
+        throw 'AmneziaVPN was not installed'
+    }
     $otherDir = Split-Path ($path -replace '"', '' -replace '(?i)(\.exe).*$', '$1')
     $otherExe = Join-Path $otherDir 'AmneziaVPN.exe'
     Check (Test-Path $otherExe) 'the official app is installed'
