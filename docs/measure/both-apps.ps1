@@ -97,6 +97,11 @@ try {
     $otherDir = Split-Path ($path -replace '"', '' -replace '(?i)(\.exe).*$', '$1')
     $otherExe = Join-Path $otherDir 'AmneziaVPN.exe'
     Check (Test-Path $otherExe) 'the official app is installed'
+    Note "  its service right after its own installation: $((Get-Service 'AmneziaVPN-service').Status)"
+    if ((Get-Service 'AmneziaVPN-service').Status -ne 'Running') { Start-Service 'AmneziaVPN-service' }
+    Start-Sleep -Seconds 10
+    $serviceBefore = (Get-CimInstance Win32_Service -Filter "Name = 'AmneziaVPN-service'").ProcessId
+    Check ($serviceBefore -gt 0) "AmneziaVPN's service runs before CoCo is installed"
     Stop-Program 'AmneziaVPN'
     # Its window asks its maker's servers for news and updates; this test leaves them alone.
     $null = New-NetFirewallRule -DisplayName 'measure: no contact' -Direction Outbound -Program $otherExe -RemoteAddress Internet -Action Block
@@ -107,7 +112,9 @@ try {
     $cocoExe = Join-Path $InstallRoot 'CoCoVPN.exe'
     if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
     Stop-Program 'CoCoVPN'
-    Check ((Get-Service 'AmneziaVPN-service').Status -eq 'Running') "AmneziaVPN's service still runs"
+    Check ((Get-CimInstance Win32_Service -Filter "Name = 'AmneziaVPN-service'").ProcessId -eq $serviceBefore) "AmneziaVPN's service still runs, as the same process, after CoCo's installation"
+    Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -match 'Amnezia|CoCo' } | Sort-Object TimeCreated | ForEach-Object { Note "    $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.Message -replace '\s+', ' ')" }
     Show-Tunnels 'both installed, none connected'
 
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
