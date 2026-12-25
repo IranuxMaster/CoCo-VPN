@@ -64,6 +64,10 @@ private slots:
         file.write(pair.publicKeyLine.toLatin1() + "\n");
         file.close();
         QProcess process;
+        // The system's program has to use the system's OpenSSL, not the one LD_LIBRARY_PATH gives this test.
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.remove("LD_LIBRARY_PATH");
+        process.setProcessEnvironment(environment);
         process.start(keygen, { "-l", "-E", "sha256", "-f", file.fileName() });
         QVERIFY(process.waitForFinished(10000));
         const QString out = QString::fromLatin1(process.readAllStandardOutput());
