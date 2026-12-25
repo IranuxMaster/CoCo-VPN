@@ -1,9 +1,7 @@
 # Plan: DNS tunnel protocol for heavy censorship (D1)
 
-Written 2026-11-16 from PR #3's branch (`claude/project-thread-4o25d8`) and a read-only review of
-`Iranux-Master/Iranux-Bash-Runner` at `06964f6` (`Develop`): the catalog tool `dnstt`
-(`tools/catalog-seed/specs/dnstt.json`, `tools/catalog-seed/bodies/dnstt.sh`, tests in
-`BashScriptRunnerBlazor.Tests/ToolCatalogSeedTests.cs`).
+Written 2026-11-16 from PR #3's branch (`claude/project-thread-4o25d8`) and the webpack.ir
+catalog tool `dnstt`.
 
 **Status (2026-11-17):** slices 1, 2 and 3 are implemented in PR #4 (server container, wizard, Windows and Android
 clients); what they left open is KNOWN_ISSUES KI-15. Android differs from the gomobile design below: `dnstt-client`
@@ -26,18 +24,14 @@ It is a **last-resort** protocol: dnstt through public resolvers carries tens to
 kilobits per second with high latency. It is for messaging, mail and light browsing, not video.
 
 Out of scope for the first slices: iOS and macOS Network Extension, Linux packaging (KI-09), creating
-the DNS records automatically through webpack (a request in §"Requests to webpack"), and other DNS
+the DNS records automatically through webpack (it has no API for that), and other DNS
 tunnels (slipstream, iodine), which can be added later behind the same client design.
 
 ## Current state
 
-- webpack's library has dnstt as a catalog tool: dnstt `20260501` (David Fifield, CC0 public domain),
-  built from pinned source with a pinned Go toolchain, run as a hardened systemd service on host UDP
-  53, forwarding to a local TCP port (SSH by default). The person then runs `dnstt-client` by hand and
-  `ssh -D` for SOCKS. Its tests check the script metadata, the risk level (`dangerous`) and the NS +
-  glue records it declares (`t.example.com NS t-ns.example.com`, `t-ns.example.com A <server IP>`);
-  they do not run a tunnel. There is no per-user access control: anyone with the public key reaches
-  the forwarded port.
+- webpack.ir offers dnstt as a catalog tool: dnstt `20260501` (David Fifield, CC0 public domain) as a service on UDP
+  53 that forwards to a local TCP port. The person runs `dnstt-client` by hand, and there is no per-user access
+  control: anyone with the public key reaches the forwarded port.
 - The same module is on the Go module proxy as `www.bamsoftware.com/git/dnstt.git v1.20260501.0`, so
   it can be fetched with `go.sum` and sumdb verification (the bamsoftware.com zip URL is not always
   reachable from build hosts).
@@ -201,12 +195,6 @@ xray config and the dnstt block); no other app can import it, which the guide sa
 | Inner protocol | VLESS (per-user, UDP) / SOCKS5 with password / SSH as in the webpack tool | VLESS | 1 |
 | Where the domain comes from | Operator's own domain / webpack-hosted domain with automatic records | Own domain now, webpack later | - |
 | First client platform | Windows / Android | Windows (only tested platform), Android right after | 2, 3 |
-
-## Requests to webpack
-
-- R12: an `/api/v1` endpoint that creates the NS + glue records for a tunnel subdomain on a domain the
-  account hosts on webpack (the server side of spec 1.3 `dns` already exists for scripts), so CoCo can
-  set up a DNS tunnel with no manual DNS step.
 
 ## Open questions for the implementer
 

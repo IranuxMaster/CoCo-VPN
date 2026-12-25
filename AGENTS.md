@@ -21,7 +21,7 @@ Then only what the task needs:
 | C++ type relationships: who calls whom, clusters, what a change touches | Graphify graph on the `graphify` branch: `git fetch --depth=1 origin graphify && git show origin/graphify:graphify-out/GRAPH_REPORT.md`; queries in `tools/graphify/README.md` |
 | Where a kind of change goes, and which files move together | `docs/ai/CHANGE_MAP.md` |
 | Build, test, CI | `docs/ai/TESTING.md` |
-| Connecting to webpack.ir (Iranux-Bash-Runner) services | `docs/integration/WEBPACK.md` |
+| Connecting to webpack.ir services | `docs/integration/WEBPACK.md` |
 | What comes next | `docs/ROADMAP.md` |
 | Taking a fix from upstream (Amnezia): which paths follow it, how a port is tested, last review | `docs/UPSTREAM.md` |
 | How to plan a change before coding (method and plan format, usable by any agent) | `.claude/agents/planner.md`; saved plans in `docs/plans/` |
@@ -66,14 +66,20 @@ they are large and rarely relevant.
   `docs/ai/CHANGE_MAP.md`, `docs/ai/KNOWN_ISSUES.md` and `CHANGELOG.md` when they go stale. When you
   fix a known issue, delete its entry and name the fix in `CHANGELOG.md`.
 - **Do not claim a test you did not run.** Most changes cannot be built in a cloud session (Qt +
-  Conan + MSVC). Say "not built" when you could not build, and leave the Windows check to the CI
-  build or the owner, as `CHANGELOG.md` already does.
+  Conan + MSVC). Say "not built" when you could not build. The CI builds and tests are
+  the proof (`docs/ai/TESTING.md`). Before a build goes to the owner, a session that did not write the change walks
+  through it as a user would.
 - **Branches and PRs.** Default branch `main`. One change per branch (`claude/<slug>` or
   `feature/<slug>`), one PR, opened as a draft, with the template filled in. A push to `main`
   triggers the Windows installer build.
-- **webpack.ir repository (`Iranux-Master/Iranux-Bash-Runner`) is read-only from this project.**
-  Read its `AGENTS.md`, `docs/ai/API_REFERENCE.md` and module docs; never push to it from a CoCo task.
-  Anything CoCo needs from webpack goes into `docs/integration/WEBPACK.md` §7 as a request.
+- **Done** means: every check on the PR's latest commit is green (`linux-tests.yml`, `windows-build.yml`,
+  `android-build.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
+  change has reviewed that commit, and the documents are updated. Only then is it merged. Never skip or weaken a
+  test, or re-run a failed job, to get there.
+- **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml` and `android-build.yml`. They
+  publish nothing. `deploy.yml` and the `tag-*.yml` release jobs are not to be started.
+- **webpack.ir is another project.** CoCo calls its API (`docs/integration/WEBPACK.md`) and never changes it. This
+  repository is public: write nothing here about other projects beyond the API calls CoCo makes.
 
 ## Commands
 
