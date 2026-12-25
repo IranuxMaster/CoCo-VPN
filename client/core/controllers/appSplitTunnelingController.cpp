@@ -1,5 +1,11 @@
 #include "appSplitTunnelingController.h"
 
+#ifdef Q_OS_WIN
+    #include <QRemoteObjectPendingCallWatcher>
+
+    #include "core/utils/ipcClient.h"
+#endif
+
 AppSplitTunnelingController::AppSplitTunnelingController(SecureAppSettingsRepository* appSettingsRepository)
     : m_appSettingsRepository(appSettingsRepository)
 {
@@ -68,3 +74,20 @@ QVector<amnezia::InstalledAppInfo> AppSplitTunnelingController::getApps() const
     return m_apps;
 }
 
+void AppSplitTunnelingController::requestState(QObject *context, const std::function<void(State)> &callback) const
+{
+#ifdef Q_OS_WIN
+    IpcClient::withInterface([context, callback](QSharedPointer<IpcInterfaceReplica> iface) {
+        auto *watcher = new QRemoteObjectPendingCallWatcher(iface->appSplitTunnelState(), context);
+        QObject::connect(watcher, &QRemoteObjectPendingCallWatcher::finished, context, [callback](QRemoteObjectPendingCallWatcher *call) {
+            if (call->error() == QRemoteObjectPendingCall::NoError) {
+                callback(static_cast<State>(call->returnValue().toInt()));
+            }
+            call->deleteLater();
+        });
+    });
+#else
+    Q_UNUSED(context)
+    Q_UNUSED(callback)
+#endif
+}
