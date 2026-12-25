@@ -135,6 +135,9 @@ signals:
 
     void serverAlreadyExists(int serverIndex);
 
+    // CoCo: checkSshConnection stopped because the user has to confirm the server's host key first.
+    void serverIdentityQuestionAsked();
+
     void passphraseRequestStarted();
     void passphraseRequestFinished();
 

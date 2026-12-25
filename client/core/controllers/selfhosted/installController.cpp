@@ -1373,7 +1373,12 @@ ErrorCode InstallController::checkSshConnection(ServerCredentials &credentials, 
                                                 std::function<QString()> passphraseCallback)
 {
     SshSession sshSession;
-    ErrorCode errorCode = ErrorCode::NoError;
+
+    // CoCo: settle the server's identity before asking for a passphrase or sending anything.
+    ErrorCode errorCode = sshSession.checkHostKey(credentials);
+    if (errorCode != ErrorCode::NoError) {
+        return errorCode;
+    }
 
     if (credentials.secretData.contains("BEGIN") && credentials.secretData.contains("PRIVATE KEY")) {
         if (!passphraseCallback) {
