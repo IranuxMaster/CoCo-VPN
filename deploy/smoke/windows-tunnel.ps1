@@ -8,6 +8,8 @@
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
 
+. (Join-Path $PSScriptRoot 'tunnel-settings.ps1')
+
 # Sends one request to the tunnel's own control pipe and returns the reply ('' when the pipe cannot be used).
 function Invoke-TunnelPipe([string]$tunnelName, [string]$request) {
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', ($tunnelPipePrefix + $tunnelName), 'InOut'
@@ -141,13 +143,23 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
     Note "Tunnel round: $name"
     $peer = $null
     $service = $null
+    $watch = $null
+    $since = (Get-Date).AddSeconds(-1)
     try {
         $peer = Start-Peer $peerExe $port $awg
         $config = $peer.Config
+        $keys = @($config.clientPrivateKey, $config.presharedKey)
         $service = Connect-Service
+        $watch = Start-MemoryWatch
+        $startsBefore = Get-LoggedStartCount
         Send-Service $service (New-Activation $config $localIp $refused $false $false)
         # 'connected' comes after a handshake.
         $answer = Wait-Service $service @('connected', 'disconnected', 'backendFailure', 'activationFailed')
+
+        Stop-MemoryWatch $watch $name
+        $watch = $null
+        Check ((Get-LoggedStartCount) -gt $startsBefore) "${name}: the service's log covers this start"
+        Test-NoKeyForms $name 'after the start' $keys $since 0 @($tunnelLog, (Get-ServiceLog))
 
         if ($refused) {
             Check ($answer.type -eq 'activationFailed') "${name}: the service reports that the connection failed"
@@ -180,9 +192,11 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
 
         Send-Service $service @{ type = 'deactivate' }
         Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
+        Test-NoKeyForms $name 'after the disconnect' $keys $since 0 @($tunnelLog, (Get-ServiceLog))
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
+        if ($watch) { $watch.State.Stop = $true }
         if ($service) { $service.Pipe.Dispose() }
         Stop-Peer $peer
     }
@@ -295,6 +309,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
     $app = $null
     $watchdog = $null
     $internetIp = Get-InternetIp
+    $since = (Get-Date).AddSeconds(-1)
     try {
         $watchdog = Start-Watchdog 420
         $peer = Start-Peer $peerExe $port $true
@@ -303,14 +318,19 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
         $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
             "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
+        $mark = New-StartMark
+        $startsBefore = Get-LoggedStartCount
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
-        @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+        @($mark, '--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected and a page was fetched through the tunnel"
         Start-Sleep -Seconds 3
         $null = Save-Screenshot 'app-connected.png' -InLog
+        Check ((Get-LoggedStartCount) -gt $startsBefore) "${name}: the service's log covers this start"
+        # The app itself got the profile from this script.
+        Test-NoKeyForms $name 'while the app is connected' @($config.clientPrivateKey, $config.presharedKey) $since $app.Id @($tunnelLog, (Get-ServiceLog)) $mark
 
         $running = @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'")
         Check ($running.Count -eq 1) "${name}: the app's tunnel is running"
@@ -409,6 +429,8 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     $watchdog = $null
     # Looked up now, because name lookups are blocked later.
     $internetIp = Get-InternetIp
+    $since = (Get-Date).AddSeconds(-1)
+    $startsBefore = Get-LoggedStartCount
     try {
         Check (Test-Internet $internetIp) "${name}: the internet is reachable before the test"
         $watchdog = Start-Watchdog 400
@@ -531,6 +553,8 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         Check (-not (Test-Internet $internetIp)) "${name}: blocked before the app goes away"
         $service.Pipe.Dispose()
         Check (Wait-Internet $internetIp 15) "${name}: the block ends when the app has gone away"
+        Check ((Get-LoggedStartCount) -gt $startsBefore) "${name}: the service's log covers this round"
+        Test-NoKeyForms $name 'after a tunnel that was ended' @($peer.Config.clientPrivateKey, $peer.Config.presharedKey) $since 0 @($tunnelLog, (Get-ServiceLog))
 
         # The app goes away first, and the tunnel ends later.
         $service = Connect-Service
@@ -580,6 +604,7 @@ function Test-AllTunnels {
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882' -Action Allow
     try {
+        Test-KeySearch
         Start-LogCheck
         Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true

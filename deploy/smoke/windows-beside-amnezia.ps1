@@ -173,6 +173,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
     $service = $null
     $watchdog = $null
     $otherVpn = 'AmneziaWGTunnel$AmneziaVPN'
+    $since = (Get-Date).AddSeconds(-1)
     try {
         $internetIp = Get-InternetIp
         $peer = Start-Peer $peerExe $port $true
@@ -186,6 +187,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched through that tunnel"
         Send-Service $service @{ type = 'deactivate' }
         Check (Wait-TunnelGone) "${name}: disconnecting removes that tunnel"
+        Test-NoKeyForms $name 'after the disconnect' @($config.clientPrivateKey, $config.presharedKey) $since
         $service.Pipe.Dispose()
 
         # AmneziaVPN is connected: CoCo must not start a tunnel and must say why.

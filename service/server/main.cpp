@@ -30,8 +30,8 @@ int runApplication(int argc, char** argv)
         }
 
         if (!tokens.empty() && tokens[0] == "tunneldaemon") {
-            WindowsDaemonTunnel *daemon = new WindowsDaemonTunnel();
-            daemon->run(tokens);
+            // This process is the tunnel only, and ends with it.
+            return WindowsDaemonTunnel().run(tokens);
         }
     }
 #endif

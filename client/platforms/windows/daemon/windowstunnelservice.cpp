@@ -9,10 +9,12 @@
 #include <QDateTime>
 #include <QScopeGuard>
 
+#include "core/utils/tunnelSettings.h"
 #include "leakdetector.h"
 #include "logger.h"
 #include "platforms/windows/windowscommons.h"
 #include "platforms/windows/windowsutils.h"
+#include "tunnelsettingssection.h"
 #include "windowsdaemon.h"
 #include "wireguardutilswindows.h"
 
@@ -146,12 +148,21 @@ bool WindowsTunnelService::start(const QString& configData) {
     service = nullptr;
   }
 
-  QString serviceCmdline;
-  {
-    QTextStream out(&serviceCmdline);
-    out << "\"" << qApp->applicationFilePath() << "\" tunneldaemon \""
-        << configData << "\"";
+  // The tunnel service has read the settings when it reports that it runs, so
+  // they are needed until the end of this function.
+  const QByteArray settings = tunnelSettings::pack(configData);
+  if (settings.isEmpty()) {
+    logger.error() << "The tunnel settings are not usable";
+    return false;
   }
+  const QString settingsId = tunnelSettings::createId();
+  TunnelSettingsSection settingsSection;
+  if (!settingsSection.create(settingsId, settings)) {
+    return false;
+  }
+
+  const QString serviceCmdline =
+      tunnelSettings::serviceCommand(qApp->applicationFilePath(), settingsId);
 
   logger.debug() << "Service:" << qApp->applicationFilePath();
 
