@@ -95,13 +95,15 @@ open_file() {
     local name id=
     name=$(basename "$1")
     adb push "$1" "/sdcard/Download/$name"
+    # Files pushed as root are not always noticed by Android's media index, so ask for a scan.
+    adb shell content call --uri content://media/ --method scan_file --arg "/storage/emulated/0/Download/$name" || true
     for _ in $(seq 10); do
         id=$(adb shell "content query --uri content://media/external/file --projection _id --where \"_display_name='$name'\"" \
             | tr -d '\r' | sed -n 's/^Row: 0 _id=\([0-9]*\).*/\1/p')
         [ -z "$id" ] || break
         sleep 2
     done
-    [ -n "$id" ] || fail "Android did not list $name"
+    [ -n "$id" ] || { adb shell ls -l /sdcard/Download/; adb shell content query --uri content://media/external/file --projection _id:_display_name | tail -n 5; fail "Android did not list $name"; }
     # As the shell user: Android does not let root pass on the right to read a file.
     adb shell "su shell am start -W --grant-read-uri-permission -a android.intent.action.VIEW \
         -d content://media/external/file/$id -t application/octet-stream -n $PACKAGE/org.amnezia.vpn.ImportConfigActivity"
@@ -188,20 +190,15 @@ echo "Stays up"
 sleep 20
 check_app
 
-echo "Refuses an OpenVPN file"
-cat > "$EVIDENCE/openvpn-only.ovpn" <<'OVPN'
-client
-dev tun
-proto udp
-remote 192.0.2.10 1194
-OVPN
-open_file "$EVIDENCE/openvpn-only.ovpn"
-# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
-wait_for_text import-page 'منابع'
-tap_button connect
-# From the message of error 909
-wait_for_text openvpn-refused 'OpenVPN' 'پشتیبانی'
-check_app
+echo "Temporary: the OpenVPN service loads its libraries"
+cat > /tmp/ovpn.sh <<'E'
+am start-foreground-service -n site.iranux.cocovpn/org.amnezia.vpn.OpenVpnService --es VPN_CONFIG '{"protocol":"openvpn","description":"t","hostName":"10.0.2.2","openvpn_config_data":{"config":"client\ndev tun\nproto udp\nremote 10.0.2.2 1194\n"}}'
+for i in $(seq 100); do
+  p=$(pidof site.iranux.cocovpn:amneziaOpenVpnService); [ -n "$p" ] && cat /proc/$p/maps 2>/dev/null | grep -oE 'lib(wg|ck|ovpn|rsapss|gojni)[^/ ]*.so' | sort -u | tr '\n' ' '; sleep 0.1
+done | sort | uniq -c
+echo; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 15
+E
+adb push /tmp/ovpn.sh /data/local/tmp/ovpn.sh > /dev/null; adb shell "sh /data/local/tmp/ovpn.sh 2>&1 | tr ' ' '\n' | sort | uniq -c | sort -rn | head -60; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 20"
 
 echo "Connects with an AmneziaWG file"
 if through_tunnel; then fail "The server's inner address answers without a VPN, so it proves nothing"; fi
@@ -250,15 +247,20 @@ done
 wait_for_ring disconnected-page off
 check_app
 
-echo "Temporary: the OpenVPN service loads its libraries"
-cat > /tmp/ovpn.sh <<'E'
-am start-foreground-service -n site.iranux.cocovpn/org.amnezia.vpn.OpenVpnService --es VPN_CONFIG '{"protocol":"openvpn","description":"t","hostName":"10.0.2.2","openvpn_config_data":{"config":"client\ndev tun\nproto udp\nremote 10.0.2.2 1194\n"}}'
-for i in $(seq 100); do
-  p=$(pidof site.iranux.cocovpn:amneziaOpenVpnService); [ -n "$p" ] && cat /proc/$p/maps 2>/dev/null | grep -oE 'lib(wg|ck|ovpn|rsapss|gojni)[^/ ]*.so' | sort -u | tr '\n' ' '; sleep 0.1
-done | sort | uniq -c
-echo; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 15
-E
-adb push /tmp/ovpn.sh /data/local/tmp/ovpn.sh > /dev/null; adb shell "sh /data/local/tmp/ovpn.sh 2>&1 | tr ' ' '\n' | sort | uniq -c | sort -rn | head -60; logcat -d | grep -E 'LibraryLoader|OpenVpn' | tail -n 20"
+echo "Refuses an OpenVPN file"
+cat > "$EVIDENCE/openvpn-only.ovpn" <<'OVPN'
+client
+dev tun
+proto udp
+remote 192.0.2.10 1194
+OVPN
+open_file "$EVIDENCE/openvpn-only.ovpn"
+# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
+wait_for_text import-page 'منابع'
+tap_button connect
+# From the message of error 909
+wait_for_text openvpn-refused 'OpenVPN' 'پشتیبانی'
+check_app
 
 # Not a check: shows whether later tests can find buttons by name instead of by position.
 if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
