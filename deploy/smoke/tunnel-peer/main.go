@@ -2,6 +2,8 @@
 // It runs a WireGuard / AmneziaWG peer in user space, with no network adapter of its own, and answers HTTP
 // inside the tunnel. The keys are made for one run and thrown away.
 //
+// With -keys the keys come from that file, or are saved there, so that a peer started again is the same server.
+//
 // It writes the client's side of the configuration as JSON to -out once it is listening, and runs until killed.
 package main
 
@@ -44,11 +46,11 @@ func main() {
 	port := flag.Int("port", 51877, "UDP port to listen on")
 	awg := flag.Bool("awg", false, "use AmneziaWG obfuscation")
 	out := flag.String("out", "", "file for the client's configuration (JSON)")
+	keysPath := flag.String("keys", "", "file that keeps the keys for a restart")
 	flag.Parse()
 
-	peerKey, clientKey := newKey(), newKey()
-	psk := make([]byte, 32)
-	must(rand.Read(psk))
+	secrets := loadSecrets(*keysPath)
+	peerKey, clientKey, psk := secrets.key(0), secrets.key(1), secrets[2]
 
 	params := map[string]string{}
 	var config strings.Builder
@@ -71,8 +73,7 @@ func main() {
 	listener, err := tnet.ListenTCP(&net.TCPAddr{IP: net.ParseIP(peerIP), Port: 80})
 	check(err)
 
-	token := make([]byte, 16)
-	must(rand.Read(token))
+	token := secrets[3][:16]
 	client := must(json.Marshal(map[string]any{
 		"clientPrivateKey": base64.StdEncoding.EncodeToString(clientKey.Bytes()),
 		"peerPublicKey":    base64.StdEncoding.EncodeToString(peerKey.PublicKey().Bytes()),
@@ -114,7 +115,27 @@ func (b patientBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	return fns, actualPort, err
 }
 
-func newKey() *ecdh.PrivateKey { return must(ecdh.X25519().GenerateKey(rand.Reader)) }
+// serverSecrets are the peer's key, the client's key, the preshared key and the page's text.
+type serverSecrets [4][]byte
+
+func (s serverSecrets) key(i int) *ecdh.PrivateKey { return must(ecdh.X25519().NewPrivateKey(s[i])) }
+
+func loadSecrets(path string) (secrets serverSecrets) {
+	if path != "" {
+		if saved, err := os.ReadFile(path); err == nil {
+			check(json.Unmarshal(saved, &secrets))
+			return secrets
+		}
+	}
+	for i := range secrets {
+		secrets[i] = make([]byte, 32)
+		must(rand.Read(secrets[i]))
+	}
+	if path != "" {
+		check(os.WriteFile(path, must(json.Marshal(secrets)), 0o600))
+	}
+	return secrets
+}
 
 func check(err error) {
 	if err != nil {
