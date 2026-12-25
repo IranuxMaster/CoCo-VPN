@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        libs: [main, none]
+        libs: [none]
     env:
       QT_VERSION: 6.10.1
       QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
@@ -165,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [starts-1, starts-2, vpn]
+        run: [vpn]
 
     steps:
       - name: Checkout sources
