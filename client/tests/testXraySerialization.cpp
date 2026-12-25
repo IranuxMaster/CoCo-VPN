@@ -1,21 +1,17 @@
-#include <QDebug>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcessEnvironment>
 #include <QSignalSpy>
 #include <QUuid>
 #include <QTest>
 
 #include "utils/testCoreController.h"
 #include "core/models/serverDescription.h"
-#include "core/utils/serialization/serialization.h"
-#include "core/utils/utilities.h"
+#include "core/utils/constants/configKeys.h"
 #include "secureQSettings.h"
-#include "utils/testUtils.h"
 #include "vpnConnection.h"
 
 using namespace amnezia;
-using namespace amnezia::test;
 
 class TestXraySerialization : public QObject
 {
@@ -25,49 +21,89 @@ private:
     TestCoreController *m_coreController;
     SecureQSettings *m_settings;
 
-    QJsonObject extractXrayConfig(const QString &data, ConfigTypes configType, const QString &description = "") const
+    // Imports a link the way the app does and checks everything the link types have in common.
+    // Returns the XRay config that would be handed to xray-core, empty when a check failed.
+    QJsonObject importLink(const QString &link, ConfigTypes configType, const QString &hostName, const QString &description)
     {
-        QJsonParseError parserErr;
-        QJsonDocument jsonConf = QJsonDocument::fromJson(data.toLocal8Bit(), &parserErr);
+        QJsonObject xrayConfig;
+        [&] {
+            const auto result = m_coreController->m_importCoreController->extractConfigFromData(link);
+            QCOMPARE(result.errorCode, ErrorCode::NoError);
+            QCOMPARE(static_cast<int>(result.configType), static_cast<int>(configType));
 
-        QJsonObject xrayVpnConfig;
-        xrayVpnConfig[configKey::config] = jsonConf.toJson().constData();
-        QJsonObject lastConfig;
-        lastConfig[configKey::lastConfig] = jsonConf.toJson().constData();
-        lastConfig[configKey::isThirdPartyConfig] = true;
+            const bool isShadowSocks = configType == ConfigTypes::ShadowSocks;
+            const QString containerName = isShadowSocks ? configKey::amneziaSsxray : configKey::amneziaXray;
+            const QString protocolName = isShadowSocks ? configKey::ssxray : configKey::xray;
+            QCOMPARE(result.config.value(configKey::hostName).toString(), hostName);
+            QCOMPARE(result.config.value(configKey::description).toString(), description);
+            QCOMPARE(result.config.value(configKey::defaultContainer).toString(), containerName);
 
-        QJsonObject containers;
-        if (configType == ConfigTypes::ShadowSocks) {
-            containers.insert(configKey::ssxray, QJsonValue(lastConfig));
-            containers.insert(configKey::container, QJsonValue(configKey::amneziaSsxray));
-        } else {
-            containers.insert(configKey::container, QJsonValue(configKey::amneziaXray));
-            containers.insert(configKey::xray, QJsonValue(lastConfig));
-        }
+            const QJsonArray containers = result.config.value(configKey::containers).toArray();
+            QCOMPARE(containers.size(), 1);
+            QCOMPARE(containers.at(0).toObject().value(configKey::container).toString(), containerName);
+            const QJsonObject protocol = containers.at(0).toObject().value(protocolName).toObject();
+            QVERIFY(protocol.value(configKey::isThirdPartyConfig).toBool());
 
-        QJsonArray arr;
-        arr.push_back(containers);
+            const QJsonObject parsed =
+                    QJsonDocument::fromJson(protocol.value(configKey::lastConfig).toString().toUtf8()).object();
+            QCOMPARE(parsed.value("inbounds").toArray().size(), 1);
+            QCOMPARE(parsed.value("inbounds").toArray().at(0).toObject().value("protocol").toString(), QString("socks"));
+            QCOMPARE(parsed.value("outbounds").toArray().size(), 1);
 
-        QString hostName;
+            QSignalSpy importFinishedSpy(m_coreController->m_importCoreController, &ImportController::importFinished);
+            m_coreController->m_importCoreController->importConfig(result.config);
+            QCOMPARE(importFinishedSpy.count(), 1);
+            QCOMPARE(m_coreController->m_serversRepository->serversCount(), 1);
 
-        const static QRegularExpression hostNameRegExp("\"address\":\\s*\"([^\"]+)");
-        QRegularExpressionMatch hostNameMatch = hostNameRegExp.match(data);
-        if (hostNameMatch.hasMatch()) {
-            hostName = hostNameMatch.captured(1);
-        }
+            xrayConfig = parsed;
+        }();
+        return xrayConfig;
+    }
 
-        QJsonObject config;
-        config[configKey::containers] = arr;
-        config[configKey::defaultContainer] =
-                (configType == ConfigTypes::ShadowSocks) ? configKey::amneziaSsxray : configKey::amneziaXray;
-        if (description.isEmpty()) {
-            config[configKey::description] = m_coreController->m_serversRepository->nextAvailableServerName();
-        } else {
-            config[configKey::description] = description;
-        }
-        config[configKey::hostName] = hostName;
+    static QJsonObject outbound(const QJsonObject &xrayConfig)
+    {
+        return xrayConfig.value("outbounds").toArray().at(0).toObject();
+    }
 
-        return config;
+    static QJsonObject firstOf(const QJsonObject &object, const QString &arrayKey)
+    {
+        return object.value(arrayKey).toArray().at(0).toObject();
+    }
+
+    static QString base64Json(const QJsonObject &object)
+    {
+        return QString::fromLatin1(QJsonDocument(object).toJson(QJsonDocument::Compact).toBase64());
+    }
+
+    void verifyVmess(const QJsonObject &config, const QString &address)
+    {
+        const QJsonObject out = outbound(config);
+        QCOMPARE(out.value("protocol").toString(), QString("vmess"));
+        const QJsonObject server = firstOf(out.value("settings").toObject(), "vnext");
+        QCOMPARE(server.value("address").toString(), address);
+        QCOMPARE(server.value("port").toInt(), 443);
+        const QJsonObject user = firstOf(server, "users");
+        QCOMPARE(user.value("id").toString(), QString("11111111-2222-4333-8444-555555555555"));
+        QCOMPARE(user.value("alterId").toInt(), 0);
+
+        const QJsonObject stream = out.value("streamSettings").toObject();
+        QCOMPARE(stream.value("network").toString(), QString("ws"));
+        QCOMPARE(stream.value("security").toString(), QString("tls"));
+        QCOMPARE(stream.value("wsSettings").toObject().value("path").toString(), QString("/ws"));
+        QCOMPARE(stream.value("wsSettings").toObject().value("headers").toObject().value("Host").toString(),
+                 QString("cdn.example.com"));
+        QCOMPARE(stream.value("tlsSettings").toObject().value("serverName").toString(), QString("www.example.com"));
+    }
+
+    void verifyShadowSocks(const QJsonObject &config, const QString &address)
+    {
+        const QJsonObject out = outbound(config);
+        QCOMPARE(out.value("protocol").toString(), QString("shadowsocks"));
+        const QJsonObject server = firstOf(out.value("settings").toObject(), "servers");
+        QCOMPARE(server.value("address").toString(), address);
+        QCOMPARE(server.value("port").toInt(), 8388);
+        QCOMPARE(server.value("method").toString(), QString("chacha20-ietf-poly1305"));
+        QCOMPARE(server.value("password").toString(), QString("test-password"));
     }
 
 private slots:
@@ -91,198 +127,108 @@ private slots:
     void init()
     {
         m_settings->clearSettings();
+        m_coreController->m_serversRepository->invalidateCache();
         if (m_coreController->m_serversModel) {
             m_coreController->m_serversModel->updateModel(QVector<ServerDescription>(), QString{});
         }
     }
 
+    // The links below are made up: documentation addresses (RFC 5737), example names and ids that belong to nobody.
+
     void testVless()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_VLESS_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_VLESS_IMPORT_DATA is not configured");
-        }
+        const QJsonObject config = importLink(
+                "vless://11111111-2222-4333-8444-555555555555@192.0.2.10:443?type=tcp&encryption=none&security=reality"
+                "&flow=xtls-rprx-vision&sni=www.example.com&fp=chrome&pbk=test-public-key&sid=0123abcd#CoCo%20vless",
+                ConfigTypes::Xray, "192.0.2.10", "CoCo vless");
+        QVERIFY(!config.isEmpty());
 
-        ImportController::ImportResult importResult;
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
+        const QJsonObject out = outbound(config);
+        QCOMPARE(out.value("protocol").toString(), QString("vless"));
+        const QJsonObject server = firstOf(out.value("settings").toObject(), "vnext");
+        QCOMPARE(server.value("address").toString(), QString("192.0.2.10"));
+        QCOMPARE(server.value("port").toInt(), 443);
+        const QJsonObject user = firstOf(server, "users");
+        QCOMPARE(user.value("id").toString(), QString("11111111-2222-4333-8444-555555555555"));
+        QCOMPARE(user.value("encryption").toString(), QString("none"));
+        QCOMPARE(user.value("flow").toString(), QString("xtls-rprx-vision"));
 
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("vless://")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::vless::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with vless://");
-        }
-
-        QCOMPARE(importResult.config, config);
+        const QJsonObject stream = out.value("streamSettings").toObject();
+        QCOMPARE(stream.value("security").toString(), QString("reality"));
+        const QJsonObject reality = stream.value("realitySettings").toObject();
+        QCOMPARE(reality.value("serverName").toString(), QString("www.example.com"));
+        QCOMPARE(reality.value("fingerprint").toString(), QString("chrome"));
+        QCOMPARE(reality.value("publicKey").toString(), QString("test-public-key"));
+        QCOMPARE(reality.value("shortId").toString(), QString("0123abcd"));
     }
 
     void testVmessNew()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_VMESS_NEW_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_VMESS_NEW_IMPORT_DATA is not configured");
-        }
-
-        QString clientName = "Test Client (vmess_new deserialization)";
-
-        ImportController::ImportResult importResult;
-        
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("vmess://") && config.contains("@")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::vmess_new::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with vmess:// or not contain @");
-        }
-
-        QCOMPARE(importResult.config, config);
+        const QJsonObject config = importLink(
+                "vmess://ws+tls:11111111-2222-4333-8444-555555555555-0@192.0.2.11:443/?host=cdn.example.com&path=%2Fws"
+                "&tlsServerName=www.example.com#CoCo%20vmess",
+                ConfigTypes::Xray, "192.0.2.11", "CoCo vmess");
+        QVERIFY(!config.isEmpty());
+        verifyVmess(config, "192.0.2.11");
     }
 
     void testVmess()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_VMESS_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_VMESS_IMPORT_DATA is not configured");
-        }
-
-        QString clientName = "Test Client (vmess deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("vmess://")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::vmess::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with vmess://");
-        }
-
-        QCOMPARE(importResult.config, config);
+        const QJsonObject link { { "v", "2" },          { "ps", "CoCo vmess 2" },
+                                 { "add", "192.0.2.12" }, { "port", "443" },
+                                 { "id", "11111111-2222-4333-8444-555555555555" },
+                                 { "aid", "0" },        { "scy", "auto" },
+                                 { "net", "ws" },       { "type", "none" },
+                                 { "host", "cdn.example.com" }, { "path", "/ws" },
+                                 { "tls", "tls" },      { "sni", "www.example.com" } };
+        const QJsonObject config = importLink("vmess://" + base64Json(link), ConfigTypes::Xray, "192.0.2.12", "CoCo vmess 2");
+        QVERIFY(!config.isEmpty());
+        verifyVmess(config, "192.0.2.12");
     }
 
     void testTrojan()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_TROJAN_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_TROJAN_IMPORT_DATA is not configured");
-        }
+        const QJsonObject config = importLink(
+                "trojan://test-password@192.0.2.13:8443?security=tls&sni=www.example.com#CoCo%20trojan",
+                ConfigTypes::Xray, "192.0.2.13", "CoCo trojan");
+        QVERIFY(!config.isEmpty());
 
-        QString clientName = "Test Client (trojan deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("trojan://")) {
-            configType = ConfigTypes::Xray;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::trojan::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with trojan://");
-        }
-
-        QCOMPARE(importResult.config, config);
+        const QJsonObject out = outbound(config);
+        QCOMPARE(out.value("protocol").toString(), QString("trojan"));
+        const QJsonObject server = firstOf(out.value("settings").toObject(), "servers");
+        QCOMPARE(server.value("address").toString(), QString("192.0.2.13"));
+        QCOMPARE(server.value("port").toInt(), 8443);
+        QCOMPARE(server.value("password").toString(), QString("test-password"));
+        const QJsonObject stream = out.value("streamSettings").toObject();
+        QCOMPARE(stream.value("security").toString(), QString("tls"));
+        QCOMPARE(stream.value("tlsSettings").toObject().value("serverName").toString(), QString("www.example.com"));
     }
 
     void testSS()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_SHADOWSOCKS_IMPORT_DATA is not configured");
-        }
-
-        QString clientName = "Test Client (ss deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("ss://") && !config.contains("plugin=")) {
-            configType = ConfigTypes::ShadowSocks;
-            importResult.config = extractXrayConfig(
-                Utils::JsonToString(serialization::ss::Deserialize(config, &prefix, &errormsg), QJsonDocument::JsonFormat::Compact),
-                configType, prefix);
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with ss:// or contain plugin=");
-        }
-
-        QCOMPARE(importResult.config, config);
+        const QString userInfo = QString::fromLatin1(
+                QByteArray("chacha20-ietf-poly1305:test-password").toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+        const QJsonObject config =
+                importLink("ss://" + userInfo + "@192.0.2.14:8388#CoCo%20ss", ConfigTypes::ShadowSocks, "192.0.2.14", "CoCo ss");
+        QVERIFY(!config.isEmpty());
+        verifyShadowSocks(config, "192.0.2.14");
     }
 
     void testSSd()
     {
-        const QString configData = getEnvValue("THIRD_PARTY_SHADOWSOCKS_SUBSCRIPTION_IMPORT_DATA");
-        if (!isEnvValueConfigured(configData)) {
-            QSKIP("THIRD_PARTY_SHADOWSOCKS_SUBSCRIPTION_IMPORT_DATA is not configured");
-        }
-
-        QString clientName = "Test Client (ssd deserialization)";
-
-        ImportController::ImportResult importResult;
-
-        m_coreController->m_importCoreController->extractConfigFromData(configData);
-
-        QString config = configData;
-        QString prefix;
-        QString errormsg;
-        ConfigTypes configType = ConfigTypes::Invalid;
-
-        if (config.startsWith("ssd://")) {
-            QStringList tmp;
-            QList<std::pair<QString, QJsonObject>> servers = serialization::ssd::Deserialize(config, &prefix, &tmp);
-            configType = ConfigTypes::ShadowSocks;
-            // Took only first config from list
-            if (!servers.isEmpty()) {
-                importResult.config = extractXrayConfig(servers.first().first, configType);
-            }
-            if (!importResult.config.empty()) {
-                importResult.configType = configType;
-            }
-            QVERIFY2(!importResult.config.empty(), "Config shouldn't be empty");
-        } else {
-            QSKIP("Config not starts with ssd://");
-        }
-
-        QCOMPARE(importResult.config, config);
+        // A subscription with two servers: the first one is imported, with the port and password they share.
+        const QJsonObject subscription {
+            { "airport", "CoCo" },
+            { "port", 8388 },
+            { "encryption", "chacha20-ietf-poly1305" },
+            { "password", "test-password" },
+            { "servers", QJsonArray { QJsonObject { { "server", "192.0.2.15" }, { "remarks", "n1" } },
+                                      QJsonObject { { "server", "192.0.2.16" }, { "remarks", "n2" } } } }
+        };
+        const QJsonObject config =
+                importLink("ssd://" + base64Json(subscription), ConfigTypes::ShadowSocks, "192.0.2.15", "CoCo - n1 (rate 1)");
+        QVERIFY(!config.isEmpty());
+        verifyShadowSocks(config, "192.0.2.15");
     }
 };
 

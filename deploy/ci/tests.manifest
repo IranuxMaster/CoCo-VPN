@@ -1,0 +1,36 @@
+# Every CTest test and how many cases it must pass, initTestCase and cleanupTestCase included. run_tests.py fails when
+# a test is missing here, passes fewer cases, or skips one. Order matters: later groups use what earlier ones made.
+#
+# group plain:  needs nothing
+WebpackApiTest 20
+WebpackKeysTest 9
+WebpackShopTest 17
+DnsttUtilsTest 24
+XraySerializationTest 8
+ConfigFormatVersionTest 8
+OpenSSLLibraryTest 5
+SettingsSignalsTest 12
+UiLanguageModelAndControllerTest 5
+UiIpModelAndControllerTest 3
+UiAppSTModelAndControllerTest 3
+UiAllowedDnsModelAndControllerTest 3
+UiApiServicesModelAndControllerTest 3
+UiNewsModelAndControllerTest 3
+# group server: installs containers on the test server, which is emptied before each one
+SelfHostedServerSetupTest 5
+MultipleExportsTest 11
+DnsttTunnelTest 7
+# group data:   imports the keys MultipleExportsTest exported
+AdminSelfHostedExportTest 3
+BackupFixtureTest 3
+BackupExportImportTest 3
+MultipleImportsTest 5
+ServerEditTest 4
+DefaultServerChangeTest 4
+ServerEdgeCasesTest 4
+SignalOrderTest 4
+ServersModelSyncTest 4
+ServerRenameTest 3
+UiServersModelAndControllerTest 4
+# group service: needs the app's background service
+ConnectionTest 3
