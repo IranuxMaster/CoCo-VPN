@@ -6255,6 +6255,11 @@ Features:
         <translation>خطای اتصال ⁦VPN⁩</translation>
     </message>
     <message>
+        <location filename="../core/utils/errorStrings.cpp" line="94"/>
+        <source>A part of the app could not be loaded, so it cannot connect. Save a backup in the app settings first, then download CoCo VPN again and install it.</source>
+        <translation>بخشی از برنامه بارگذاری نشد و اتصال ممکن نیست. اول در تنظیمات برنامه یک فایل پشتیبان ذخیره کنید، بعد CoCo VPN را دوباره دریافت و نصب کنید.</translation>
+    </message>
+    <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
         <location filename="../core/utils/errorStrings.cpp" line="93"/>
         <source>Error when retrieving configuration from API</source>

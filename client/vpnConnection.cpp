@@ -332,7 +332,7 @@ void VpnConnection::disconnectSlots()
 ErrorCode VpnConnection::lastError() const
 {
 #ifdef Q_OS_ANDROID
-    return ErrorCode::AndroidError;
+    return m_androidError;
 #endif
 
     if (m_vpnProtocol.isNull()) {
@@ -662,6 +662,12 @@ void VpnConnection::createAndroidConnections()
 
     connect(AndroidController::instance(), &AndroidController::connectionStateChanged, androidVpnProtocol,
             &AndroidVpnProtocol::setConnectionState);
+    m_androidError = ErrorCode::AndroidError;
+    connect(AndroidController::instance(), &AndroidController::connectionFailed, androidVpnProtocol,
+            [this, protocol = androidVpnProtocol](ErrorCode error) {
+                m_androidError = error;
+                protocol->setLastError(error);
+            });
     connect(AndroidController::instance(), &AndroidController::statisticsUpdated, androidVpnProtocol, &AndroidVpnProtocol::setBytesChanged);
 }
 

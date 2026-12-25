@@ -99,6 +99,7 @@ namespace amnezia
 
         // Android errors
         AndroidError = 1000,
+        AndroidLibraryError = 1001, // CoCo: a native library of the app cannot be loaded
 
         // Api errors
         ApiConfigDownloadError = 1100,
