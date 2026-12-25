@@ -101,7 +101,11 @@ wait_for_text() {
     for _ in $(seq 10); do
         sleep 3
         adb exec-out screencap -p > "$EVIDENCE/$name.png"
-        tesseract "$EVIDENCE/$name.png" - -l fas+eng > "$EVIDENCE/$name.txt" 2> /dev/null
+        # Read twice: with English allowed, a short Persian word can come out as Latin letters.
+        : > "$EVIDENCE/$name.txt"
+        for language in fas fas+eng; do
+            tesseract "$EVIDENCE/$name.png" - -l "$language" >> "$EVIDENCE/$name.txt" 2> /dev/null
+        done
         missing=
         for word in "$@"; do grep -q "$word" "$EVIDENCE/$name.txt" || missing="$missing $word"; done
         [ -n "$missing" ] || break
