@@ -7,6 +7,7 @@ Runs the built client on a virtual screen, finds texts on it by OCR and clicks t
 SSH server of this script's own, whose host key can be changed and whose log shows whether the app tried to sign in.
 Pictures of every step go to $COCO_CI_DIR/ui; the page with the password is left out.
 """
+import base64
 import csv
 import difflib
 import os
@@ -386,6 +387,10 @@ def main() -> int:
         print(f"FAIL {error if isinstance(error, AssertionError) else error.cmd[0] + ' failed'}", flush=True)
         if screen.window and not screen.shows("Configure your server"):
             screen.save("failure")
+            # Artifacts need a download; the log is at hand.
+            small = subprocess.run(["convert", str(max(pictures.glob("*-failure.png"))), "-colors", "16", "png8:-"],
+                                   check=True, capture_output=True).stdout
+            print(f"picture (base64, png): {base64.b64encode(small).decode()}")
         return 1
     finally:
         if app:
