@@ -436,6 +436,11 @@ if(NOT ANDROID)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
 
+    # CoCo: Amnezia's services are off (client/core/utils/amneziaApiPolicy.h)
+    add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
+    target_link_libraries(test_amnezia_api_off PRIVATE Qt6::Test test_common)
+    add_test(NAME AmneziaApiOffTest COMMAND test_amnezia_api_off)
+
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
     add_test(NAME DefaultServerChangeTest          COMMAND test_default_server_change)

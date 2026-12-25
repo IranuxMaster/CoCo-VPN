@@ -86,6 +86,7 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::RestoreBackupUnsupportedConfigsSkipped): errorMessage = QObject::tr("Some configurations from the backup were not restored because they require a newer version of the application"); break;
     case (ErrorCode::LegacyContainerNotSupportedError): errorMessage = QObject::tr("This protocol is no longer supported. Please select another protocol or remove this container from the server settings."); break;
     case (ErrorCode::ImportOpenVpnNotSupportedError): errorMessage = QObject::tr("This version of CoCo VPN does not support OpenVPN on this device. Ask for a profile with another protocol, such as AmneziaWG or XRay."); break;
+    case (ErrorCode::AmneziaApiDisabledError): errorMessage = QObject::tr("CoCo VPN does not work with Amnezia subscriptions. Use a server of your own or a key made with CoCo VPN."); break;
     case (ErrorCode::ImportOpenConfigError): errorMessage = QObject::tr("Unable to open config file"); break;
     case (ErrorCode::NoInstalledContainersError): errorMessage = QObject::tr("VPN Protocols is not installed.\n Please install VPN container at first"); break;
 

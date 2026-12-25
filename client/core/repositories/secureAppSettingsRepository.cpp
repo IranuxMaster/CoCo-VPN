@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QUuid>
 
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
@@ -17,7 +18,11 @@
 using namespace amnezia;
 
 namespace {
+#if CLIENT_ENABLE_AMNEZIA_API
     constexpr char gatewayEndpoint[] = "http://gw.amnezia.org:80/";
+#else
+    constexpr char gatewayEndpoint[] = "";
+#endif
 }
 
 SecureAppSettingsRepository::SecureAppSettingsRepository(SecureQSettings* settings, QObject *parent)

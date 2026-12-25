@@ -9,6 +9,7 @@ DnsttUtilsTest 24
 XraySerializationTest 8
 LogMaskTest 15
 OldLogTest 3
+AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
 ReconnectTest 17
 OpenSSLLibraryTest 5

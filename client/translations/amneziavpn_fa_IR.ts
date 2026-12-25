@@ -6426,6 +6426,16 @@ Features:
         <translation>این نسخهٔ CoCo VPN روی این دستگاه از OpenVPN پشتیبانی نمی‌کند. پروفایلی با پروتکل دیگر، مثل AmneziaWG یا XRay، بخواهید.</translation>
     </message>
     <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN does not work with Amnezia subscriptions. Use a server of your own or a key made with CoCo VPN.</source>
+        <translation>⁦CoCo VPN⁩ با اشتراک‌های ⁦Amnezia⁩ کار نمی‌کند. از سرور خودتان یا کلیدی که با ⁦CoCo VPN⁩ ساخته شده استفاده کنید.</translation>
+    </message>
+    <message>
+        <location filename="../core/models/serverDescription.cpp" line="0"/>
+        <source>Amnezia subscription, not supported in CoCo VPN</source>
+        <translation>اشتراک ⁦Amnezia⁩، در ⁦CoCo VPN⁩ پشتیبانی نمی‌شود</translation>
+    </message>
+    <message>
         <location filename="../core/utils/errorStrings.cpp" line="71"/>
         <source>Backup files cannot be imported here. Use &apos;Restore from backup&apos; instead.</source>
         <translation>فایل‌های پشتیبان را نمی‌توان از اینجا وارد کرد. به‌جای آن از &apos;بازیابی از نسخه پشتیبان&apos; استفاده کنید.</translation>
@@ -7387,16 +7397,16 @@ For more detailed information, you can
         <translation>ذخیره</translation>
     </message>
     <message>
-        <location filename="../ui/qml/main2.qml" line="400"/>
-        <source>This subscription format is no longer supported</source>
-        <translation>این قالب اشتراک دیگر پشتیبانی نمی‌شود</translation>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>This server is from an Amnezia subscription</source>
+        <translation>این سرور از اشتراک ⁦Amnezia⁩ است</translation>
     </message>
     <message>
-        <location filename="../ui/qml/main2.qml" line="401"/>
-        <source>This legacy CoCo VPN subscription type can no longer be used to connect in this application version.
-Remove the server from the app to continue.</source>
-        <translation>این نوع اشتراک قدیمی ⁦CoCo VPN⁩ دیگر برای اتصال در این نسخه برنامه قابل استفاده نیست.
-برای ادامه، سرور را از برنامه حذف کنید.</translation>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>CoCo VPN does not work with Amnezia subscriptions, so it cannot connect to this server.
+Remove it from the app?</source>
+        <translation>⁦CoCo VPN⁩ با اشتراک‌های ⁦Amnezia⁩ کار نمی‌کند و نمی‌تواند به این سرور وصل شود.
+از برنامه حذف شود؟</translation>
     </message>
     <message>
         <location filename="../ui/qml/main2.qml" line="402"/>

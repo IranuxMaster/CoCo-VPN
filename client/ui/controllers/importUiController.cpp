@@ -168,6 +168,13 @@ bool ImportUiController::parseQrCodeChunk(const QString &code)
         stopDecodingQr();
         return true;
     }
+
+    // CoCo: a readable code that this app refuses for good: say why and close the camera, instead of scanning on.
+    const ErrorCode errorCode = parseResult.importResult.errorCode;
+    if (errorCode == ErrorCode::AmneziaApiDisabledError || errorCode == ErrorCode::LegacyApiV1NotSupportedError) {
+        emit importErrorOccurred(errorCode, false);
+        return true;
+    }
     return false;
 }
 

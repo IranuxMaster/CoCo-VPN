@@ -112,7 +112,11 @@ private slots:
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, ovpnKey,  4, "OpenVPN Server");
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, cloakKey, 5, "Cloak Server");
         serverImportTest(importFinishedSpy, defaultServerChangedSpy, ssKey,    6, "ShadowSocks Server");
-        serverImportTest(importFinishedSpy, defaultServerChangedSpy, premKey,  7, "Amnezia Premium");
+
+        // CoCo: Amnezia's services are off, so its subscriptions are refused (testAmneziaApiOff.cpp has the details)
+        const auto premiumResult = m_coreController->m_importCoreController->extractConfigFromData(premKey);
+        QCOMPARE(premiumResult.errorCode, ErrorCode::AmneziaApiDisabledError);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), 6);
     }
 
     void testMultipleImportsRemoval() {
