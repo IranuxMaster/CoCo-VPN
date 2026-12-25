@@ -56,6 +56,9 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
     } finally {
         Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
     }
+    # windows-logs.ps1 looks for these in the logs.
+    Add-LogSecret 'private key' $config.clientPrivateKey
+    Add-LogSecret 'preshared key' $config.presharedKey
     return [pscustomobject]@{ Process = $process; Config = $config; Log = (Join-Path $OutputDirectory "peer-$port.err.log") }
 }
 
@@ -557,6 +560,7 @@ function Test-AllTunnels {
     Note "  peer address: $localIp"
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51882' -Action Allow
     try {
+        Start-LogCheck
         Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
@@ -564,7 +568,9 @@ function Test-AllTunnels {
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 51882
         Test-KillSwitch 'kill switch' $peerExe $localIp 51880
+        Test-Logs
     } finally {
+        Stop-LogCheck
         $rule | Remove-NetFirewallRule
     }
 }

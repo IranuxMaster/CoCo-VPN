@@ -2,6 +2,7 @@
 # then uninstalls. Not the user's click path: the installer starts the service and the app from its Finish button
 # (componentscript.js), which a command-line install does not press, so this script starts them itself.
 # Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
+# During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
 # Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
@@ -67,6 +68,7 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
     return $process.ExitCode
 }
 
+. (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
 
