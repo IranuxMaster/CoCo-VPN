@@ -1,33 +1,23 @@
-# Integration with webpack.ir (Iranux-Bash-Runner)
+# Integration with webpack.ir
 
 Status: W0, W1 (password and Google sign-in, without the account chip in settings) and W5 (buy a
 server, configure it) are implemented in `client/core/controllers/webpack/` and
-`Pages2/PageWebpack{Shop,Servers}.qml`, not yet run on Windows. W2 to W4 and W6 are open. Written 2026-11-14 from a read-only review of
-`Iranux-Master/Iranux-Bash-Runner` at `a7f6911` (branch `Develop`). That repository is read-only
-from CoCo work: when its behaviour matters, read its documents (paths below), and put anything CoCo
-needs from it in §7 as a request for that project.
+`Pages2/PageWebpack{Shop,Servers}.qml`, not yet run on Windows. W2 to W4 and W6 are open. Written 2026-11-14
+from the API documentation of that day. webpack.ir is a separate project: CoCo only calls its API. This document
+describes those calls and nothing about how webpack.ir is built; what CoCo needs from it is asked outside this repository.
 
 ## 1. What webpack.ir is
 
-webpack (وب‌پک, `https://webpack.ir`, also `webpack.site`) is a .NET 10 platform from the same owner:
-a white-label VPS reseller (Webdock underneath, never named to clients) with sign-up, a wallet
-(toman, USD or EUR; ZarinPal, Stripe, PayPal, NOWPayments), monthly renewal, a setup wizard that
-installs apps from the Just-Bash script catalog (Iranux Script Specification v1.2), web terminal and
-file manager, notifications, and an admin panel. Its desktop app (Iranux / webpack for Windows,
-macOS, Linux) already signs in to the site and manages "servers bought from webpack" over a typed
-client; CoCo should follow the same path.
-
-Sources in that repository: `AGENTS.md`, `ARCHITECTURE.md`, `docs/ai/API_REFERENCE.md` (every
-endpoint), `docs/ai/FEATURE_MATRIX.md` (what works), `docs/modules/Servers.md`, `Accounts.md`,
-`Setup.md`, `Billing.md`, `Payments.md`, the DTOs in `BashScriptRunner.Api.Contracts/`, and the
-reference client in `BashScriptRunner.Client/` (`IWebpackApi.cs`, `Session/DeviceSessionManager.cs`,
-`Session/LoopbackReceiver.cs`) and `BashScriptRunner.Ui/Services/PlatformServerDirectory.cs`.
+webpack (وب‌پک, `https://webpack.ir`, also `webpack.site`) is a platform from the same owner that sells virtual
+servers: accounts, a wallet (toman, USD or EUR) with online payment, monthly renewal, notifications, and a setup wizard
+that installs apps on the servers. Its own desktop app signs in to the site and manages "servers bought from webpack";
+CoCo follows the same path.
 
 ## 2. API facts CoCo depends on
 
-| Topic | Behaviour (from `docs/ai/API_REFERENCE.md` §1) |
+| Topic | Behaviour |
 |---|---|
-| Base | `https://webpack.ir/api/v1` (configurable; only HTTPS, or HTTP on loopback for development, as `WebpackClientOptions.IsAllowedBaseAddress` does) |
+| Base | `https://webpack.ir/api/v1` (configurable; only HTTPS, or HTTP on loopback for development) |
 | Auth | `Authorization: Bearer wpa_…` device access token (15 min) with a rotating `wpr_…` refresh token (30 days; a replayed refresh ends the session). At most 10 sessions per account. A password change, "sign out everywhere" or a suspension ends every device. |
 | Envelope | `ApiResult<T> { success, data, error { code, message, validationErrors? }, correlationId }`; paging `PagedResult<T> { items, page, pageSize, totalCount }` |
 | Errors | 400 / 401 `invalid_token` / 402 / 403 `password_change_required` / 404 / 409 with a stable `code`; 429 on rate limits (60 per minute per caller for most routes; device sign-in 5 per minute per IP) |
@@ -48,7 +38,7 @@ Endpoints CoCo would use (all exist today):
 | Wallet | `GET /wallet/balance`, `GET /wallet/transactions`; top-up stays on the website (`POST /wallet/payment-checkouts` returns a `checkoutUrl` for the browser) |
 | Renewal | `GET /billing/invoices`, `PUT /billing/servers/{id}/auto-renew` |
 | Notices | `GET /notifications`, `/notifications/unread-count`, `POST /notifications/{id}/read`, `/read-all` |
-| Apps from the catalog | `GET /catalog/scripts`, `POST /vps/servers/{id}/build-jobs`, `GET /vps/build-jobs/{id}` (see §5.6 for why CoCo should not use this for its VPN protocols yet) |
+| Apps from the catalog | `GET /catalog/scripts`, `POST /vps/servers/{id}/build-jobs`, `GET /vps/build-jobs/{id}` (see §4 F6 for why CoCo should not use this for its VPN protocols yet) |
 
 ## 3. Design inside CoCo
 
@@ -79,7 +69,7 @@ The bullets below keep the design names.
   base URL from settings (`Webpack/baseUrl`, default `https://webpack.ir/`), JSON envelope parsing
   into `{ ok, data, errorCode, message, httpStatus, correlationId }`, `X-Correlation-ID` per call,
   bearer header, one automatic refresh and retry on 401, `Retry-After` on 429, a timeout per call
-  (orders longer, as the reference client's 120 s). It does not reuse `GatewayController`, whose
+  (orders longer, 120 s). It does not reuse `GatewayController`, whose
   RSA/AES envelope and proxy logic belong to Amnezia's gateway.
 - **`WebpackSession`**: sign-in (password and Google PKCE with a `QTcpServer` on `127.0.0.1` that
   accepts one request on `/webpack-signin`, 10-minute cap, never follows a redirect), refresh,
@@ -93,7 +83,7 @@ The bullets below keep the design names.
   balance; top-up opens the website.
 - **UI**: a "webpack account" section in settings, a "Servers bought from webpack" group in the
   servers list, and a server-buying page. Persian first, RTL, the same words as the webpack desktop
-  app where possible (its strings are in `BashScriptRunner.Ui/Services/UiStrings.Platform.cs`).
+  app where possible.
 - The account is optional: CoCo keeps working fully without it.
 
 ## 4. Flows
@@ -124,10 +114,9 @@ The bullets below keep the design names.
    that server unchanged.
 5. CoCo's installer needs passwordless sudo (`check_user_in_sudo.sh` runs `sudo -n`). For servers
    bought in CoCo, CoCo chose the password and installs a `NOPASSWD` sudoers file on first Config
-   (plan `W5-buy-vps-in-app.md`). For servers bought on the website: CoCo's installer runs `sudo`. The platform's sudo password never reaches devices
-   (webpack `docs/modules/Servers.md`); the login password the person chose or saw at purchase is the
+   (plan `W5-buy-vps-in-app.md`). For servers bought on the website: CoCo's installer runs `sudo`. The platform does not give devices a sudo password; the login password the person chose or saw at purchase is the
    sudo password. CoCo asks for it once per install (not stored, or stored only with consent), unless
-   webpack adds a request in §7.
+   webpack adds another way.
 
 ### F3. Buy a server from CoCo
 
@@ -137,7 +126,7 @@ CoCo opens `POST /wallet/payment-checkouts` for the exact shortfall in the **sys
 embedded web view) and polls `GET /wallet/balance` until it covers the price, then orders by itself.
 The order carries this device's `sshKeyPublicId` and a CoCo-generated `loginUsername` /
 `loginPassword`, so the key is installed at build time and CoCo knows the sudo password. The idempotency
-key is kept until a definite answer (port of webpack's `OrderAttempt.cs`). CoCo then polls the order and
+key is kept until a definite answer. CoCo then polls the order and
 `/access` until the server is ready, and continues with F2 (sudo bootstrap, pinned host key, install).
 
 ### F4. Server health in CoCo
@@ -154,19 +143,13 @@ Before a server expires, the server card says so and offers auto-renew (`PUT /bi
 
 ### F6. Why not install VPNs through webpack build jobs (yet)
 
-The catalog has `wireguard`, `openvpn`, `xray-reality`, `x-ui`, `hysteria2`, `outline-server`,
-`shadowsocks-rust`, `sing-box-tuic` scripts, but:
+The catalog has scripts for several VPN protocols, but:
 
-- their client links and files are written only to root-only files on the server, because no
-  `IRANUX_RESULT` output may carry a secret (webpack KNOWN_ISSUES KI-105), so CoCo could not import
-  them over the API;
+- their client links and files stay on the server and are not returned by the API, so CoCo could not import them;
 - they are not CoCo's Docker containers, so CoCo's client management (`clientsTable`, revoke,
   rename, batch accounts) would not see them, and their ports can collide with CoCo's.
 
-So CoCo keeps its own installer for VPN protocols on webpack servers (F2). Later options: a
-"coco-vpn-server" Iranux-compatible script in Just-Bash that runs CoCo's container setup, so the web
-wizard can prepare a server that CoCo then manages; or a one-time secret result type on webpack's side
-(§7).
+So CoCo keeps its own installer for VPN protocols on webpack servers (F2).
 
 ## 5. Security rules for the integration
 
@@ -192,33 +175,3 @@ wizard can prepare a server that CoCo then manages; or a one-time secret result 
 | W4 | Notices and renewal (F5) | W1 |
 | W5 | Buy a server natively (F3; plan `docs/plans/W5-buy-vps-in-app.md`) | W1, device key + host-key pin |
 | W6 | Replace or hide the Amnezia Premium / Free flows (KNOWN_ISSUES KI-01) with webpack offers | owner decision |
-
-## 7. Requests for the webpack project (do not implement from CoCo)
-
-1. **Sudo for device-run installs.** A way for a signed-in device to run privileged installs on its
-   own server without the person typing the login password (for example a per-device sudoers rule
-   installed with the device key, scoped and audited), or an explicit decision that devices always ask.
-2. **A product tag on device sessions** (for example `deviceKind: "coco-vpn"`) so the Security tab and
-   analytics can tell CoCo from the webpack desktop app.
-3. **Update feed for CoCo** (signed JSON with version, URL and SHA-256 per platform) hosted by
-   webpack or `iranux.site`, to replace the Amnezia gateway's update data (CoCo KI-02).
-4. **One-time secret results** (webpack KI-105), if VPN installs through build jobs should ever feed
-   CoCo.
-5. **VPN-ready plans**: a plan or region flag that says traffic allowance and whether UDP ports are
-   open, so CoCo can recommend a plan for VPN use.
-6. **Staging base URL** for CoCo development with fake payments.
-7. **Payment intent status (R7):** `GET /wallet/payment-intents/{id}` with `pending`, `verified`,
-   `credited`, `failed`, `cancelled` or `expired`, so a device stops waiting exactly (today: balance polling).
-8. **Device return page (R8):** `returnTo: "app"` on `POST /wallet/payment-checkouts`, so the gateway
-   return lands on a sign-in-free "payment received, return to CoCo" page (or a loopback port) instead
-   of `/wallet`, which may ask the browser to sign in.
-9. **Gateways for the caller (R9):** `GET /wallet/payment-gateways` with the live gateways for the
-   wallet currency and their minimum and maximum amounts.
-10. **Sudo facts in `/access` (R10):** a `sudoMode` (`password` or `nopasswd`) field, or a documented
-    guarantee of how a purchased login's sudo behaves.
-11. **VPN suitability per plan and system (R11, extends 5):** traffic allowance, UDP open, Docker
-    support per operating system.
-12. **DNS tunnel delegation (R12):** an `/api/v1` endpoint that creates the NS record for a tunnel
-    subdomain and the glue A record beside it (`t.example.com NS t-ns.example.com`,
-    `t-ns.example.com A <server IP>`) on a domain the account hosts on webpack, as spec 1.3 `dns` already
-    does for catalog scripts, so CoCo's DNS tunnel needs no manual DNS step (`docs/plans/D1-dns-tunnel.md`).

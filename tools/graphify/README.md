@@ -23,8 +23,7 @@ recipes, deploy and CMake out of the graph. `graphify-out/` is git-ignored on `m
 `client/`, `service/`, `ipc/` or `common/` (and on manual dispatch). It installs the pinned set from
 `requirements.txt` with `--require-hashes --only-binary=:all:`, runs `graphify update . --force`,
 gzips `graph.json` and force-pushes the two files as the single commit of the `graphify` branch.
-Never push to that branch by hand. `requirements.txt` and `pin.py` come from Iranux-Bash-Runner,
-which uses the same Graphify release; to move to a newer one run `python3 -I tools/graphify/pin.py
+Never push to that branch by hand. To move to a newer Graphify release run `python3 -I tools/graphify/pin.py
 <version>` and commit the result.
 
 ## Reading the graph as an agent

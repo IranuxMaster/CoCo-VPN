@@ -20,7 +20,7 @@ next product step, P2 later. Owner decisions are listed in §4 and block the ite
 | S2 | ~~Move the batch off the GUI thread, with progress and Cancel~~ Done (Android port PR); the runner stays inside `ExportUiController` until S3 | KI-03 (fixed), KI-13 | plan: `docs/plans/S2-batch-off-gui-thread.md` |
 | S3 | Extract account groups, template rendering and batch orchestration from `ExportUiController` into `client/core/`, with Qt tests for rendering and file names | KI-04, first CoCo tests | `ARCHITECTURE.md` §7 |
 | S4 | Decide and apply the Amnezia Premium / Free policy: hide those pages and the gateway calls in CoCo builds (a CMake option such as `COCO_DISABLE_AMNEZIA_API`), until webpack replaces them | KI-01, decision O1 | |
-| S5 | CoCo update feed: a signed manifest and the update controller reading it | KI-02, request 3 in `docs/integration/WEBPACK.md` §7 | |
+| S5 | CoCo update feed: a signed manifest and the update controller reading it | KI-02 | |
 | S6 | CI: `deploy.yml` trimmed to what CoCo ships (or disabled); the test job exists (`linux-tests.yml`) | KI-06 | `docs/ai/TESTING.md` |
 | S7 | Keep account groups in step with the server: mark a method revoked when the client is revoked, and offer "check all accounts" | KI-05 | |
 
@@ -65,7 +65,7 @@ CoCo's users share accounts with other people, so the account tools are the prod
 | O3 | Recommended protocol per network (AWG for UDP-friendly, XRay REALITY when UDP is blocked) shown in the wizard | content plus a reachability probe |
 | O4 | Server migration: move all accounts to a new server (recreate, then re-share) | after A4, webpack F3 |
 | O5 | Scheduled backup of server-side client tables | |
-| D1 | DNS tunnel protocol (dnstt + VLESS inside) for days when only DNS works: server container, CoCo as the client on Windows then Android | plan: `docs/plans/D1-dns-tunnel.md`; webpack request R12 |
+| D1 | DNS tunnel protocol (dnstt + VLESS inside) for days when only DNS works: server container, CoCo as the client on Windows then Android | plan: `docs/plans/D1-dns-tunnel.md` |
 
 ### 3.5 Client app (P2)
 
