@@ -174,4 +174,4 @@ So CoCo keeps its own installer for VPN protocols on webpack servers (F2).
 | W3 | "Set up access" + hand-off to the install wizard (F2) | W2, the sudo answer in F2 step 5 |
 | W4 | Notices and renewal (F5) | W1 |
 | W5 | Buy a server natively (F3; plan `docs/plans/W5-buy-vps-in-app.md`) | W1, device key + host-key pin |
-| W6 | Replace or hide the Amnezia Premium / Free flows (KNOWN_ISSUES KI-01) with webpack offers | owner decision |
+| W6 | Put webpack offers where the Amnezia Premium / Free flows were (off since roadmap S4) | owner decision |
