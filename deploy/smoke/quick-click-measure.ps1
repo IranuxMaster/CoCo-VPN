@@ -1,6 +1,6 @@
 # Measuring run for the quick-click rounds. Never merged: it reports what it sees and fails only when it cannot measure.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
-    [Parameter(Mandatory)] [ValidateSet('window', 'connect', 'disconnect', 'cancel', 'wake', 'list')] [string]$Part, [ValidateSet('true', 'false')] [string]$KillSwitch = 'true')
+    [Parameter(Mandatory)] [ValidateSet('window', 'connect', 'disconnect', 'cancel', 'wake', 'list', 'refusing', 'mute', 'stopped')] [string]$Part, [ValidateSet('true', 'false')] [string]$KillSwitch = 'true')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'measure.txt'
@@ -183,6 +183,46 @@ try {
     Show-Elements $app 'start page, two servers'
     Stop-App
 
+    # The server is not there: its port is closed (refusing), it takes connections but never answers (mute), or it is
+    # stopped while the app is connected (stopped).
+    function Watch-Stopped([int]$seconds) {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew(); $last = ''; $nextPage = 0
+        while ($watch.Elapsed.TotalSeconds -lt $seconds) {
+            $now = $button.Current.Name
+            if ($now -ne $last) { Note "    after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s the button says '$now'"; $last = $now }
+            if ($watch.Elapsed.TotalSeconds -ge $nextPage) { Note "    after $([int]$watch.Elapsed.TotalSeconds) s: page through the tunnel $(Get-Page 1), internet $(Test-Online 1)"; $nextPage += 15 }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    if ($Part -in 'refusing', 'mute', 'stopped') {
+        Note "STOPPED SERVER: $Part, kill switch $KillSwitch"
+        New-ItemProperty $settings -Name killSwitchEnabled -Value $KillSwitch -PropertyType String -Force | Out-Null
+        New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
+        New-ItemProperty $settings -Name logEnableDate -Value (Get-Date -Format s) -PropertyType String -Force | Out-Null
+        $listener = $null
+        if ($Part -ne 'stopped') { $xray.Kill(); $xray.WaitForExit(); Start-Sleep -Seconds 1 }
+        if ($Part -eq 'mute') { $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Any), 18443; $listener.Start(200) }
+        $app = Start-App @('--connect', '1')
+        $button = Find-Button $app $states 60
+        if ($Part -eq 'stopped') {
+            Note "  connected with the server running: $((Watch-State $button) -eq 'Connected' -and (Get-Page 10))"
+            $xray.Kill(); $xray.WaitForExit()
+            Note '  the server is stopped now'
+        }
+        Watch-Stopped 60
+        Show-Elements $app 'after 60 s without the server'
+        if ($listener) { $listener.Stop() }
+        $xray = Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err"
+        Note "  the server runs again; button '$($button.Current.Name)', page through the tunnel within 20 s: $(Get-Page 20)"
+        if ($button.Current.Name -ne 'Connect') { $null = Press $button }
+        Show-End $button (Watch-State $button)
+        Note "  routes left on the tunnel's adapter: $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -match '^tun2' -or $_.DestinationPrefix -eq '128.0.0.0/1' }).Count)"
+        $log = Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log'
+        Note "  app log lines: $(@(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue).Count)"
+        Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Select-String -Pattern 'WARNING|ERROR' | Select-Object -Last 25 | ForEach-Object { Note "    $($_.Line)" }
+        exit 0
+    }
+
     Note "MEASURE 3: part $Part, kill switch $KillSwitch"
     New-ItemProperty $settings -Name killSwitchEnabled -Value $KillSwitch -PropertyType String -Force | Out-Null
     New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
@@ -194,6 +234,7 @@ try {
     Note "  while connected: internet $(Test-Online 2), adapters $((Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object Name) -join ', '), 10.33 routes $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object NextHop -eq '10.33.0.2').Count)"
     if (-not $ok) { Show-Elements $app 'after a failed connection' }
 
+    Note "  routes on the tunnel's adapter while connected: $(@(Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -match '^tun2' }).Count)"
     if ($Part -eq 'connect') {
         Start-Sleep -Seconds 20
         Note "    page still fetched after 20 s: $(Get-Page 5)"
