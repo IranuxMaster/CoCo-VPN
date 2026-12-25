@@ -253,12 +253,11 @@ ErrorCode OpenVpnProtocol::start()
 
     m_openVpnProcess->setProgram(PermittedProcess::OpenVPN);
     QStringList arguments({
-            "--config", configPath(), "--management", m_managementHost, QString::number(mgmtPort),
+            "--config", configPath(), "--verb", "3", "--management", m_managementHost, QString::number(mgmtPort),
             "--management-client" /*, "--log", vpnLogFileNamePath */
     });
     m_openVpnProcess->setArguments(arguments);
 
-    qDebug() << arguments.join(" ");
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred,
             [&](QProcess::ProcessError error) { qDebug() << "PrivilegedProcess errorOccurred" << error; });
 
@@ -298,7 +297,7 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             return;
         }
 
-        if (!line.contains(">BYTECOUNT")) {
+        if (!line.contains(">BYTECOUNT") && !line.startsWith(">PASSWORD") && !line.startsWith(">NEED-")) {
             qDebug().noquote() << line;
         }
 

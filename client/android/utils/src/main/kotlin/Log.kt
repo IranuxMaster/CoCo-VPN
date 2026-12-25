@@ -27,6 +27,10 @@ private const val ROTATE_LOG_FILE_NAME = "amneziaVPN.rotate.log"
 private const val LOCK_FILE_NAME = ".lock"
 private const val DATE_TIME_PATTERN = "MM-dd HH:mm:ss.SSS"
 private const val PREFS_SAVE_LOGS_KEY = "SAVE_LOGS"
+private const val PREFS_LOG_FORMAT_KEY = "LOG_FORMAT"
+
+// Raise the number when the logs of earlier versions have to be removed again.
+private const val LOG_FORMAT = 2
 private const val LOG_MAX_FILE_SIZE = 1024 * 1024
 
 /**
@@ -96,6 +100,10 @@ object Log {
     fun init(context: Context) {
         v(TAG, "Init Log")
         logDir = File(context.cacheDir, "logs")
+        if (Prefs.load<Int>(PREFS_LOG_FORMAT_KEY) < LOG_FORMAT) {
+            clearLogs()
+            Prefs.save(PREFS_LOG_FORMAT_KEY, LOG_FORMAT)
+        }
         saveLogs = Prefs.load(PREFS_SAVE_LOGS_KEY)
     }
 

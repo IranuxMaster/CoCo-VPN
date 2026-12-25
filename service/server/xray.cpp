@@ -1,5 +1,6 @@
 #include "xray.h"
 #include "core/utils/networkUtilities.h"
+#include "logMask.h"
 #ifdef Q_OS_MAC
 #include "router_mac.h"
 #endif
@@ -104,13 +105,13 @@ bool Xray::startXray(const QString &cfg)
 
     QByteArray bytes = cfg.toUtf8();
     if (auto err = amnezia_xray_configure(bytes.data()); err != nullptr) {
-        qDebug() << "[xray] configuration failed: " << err;
+        qDebug() << "[xray] configuration failed: " << logMask::maskAccessData(QString::fromUtf8(err));
         amnezia_xray_free(err);
         return false;
     }
 
     if (auto err = amnezia_xray_start(); err != nullptr) {
-        qDebug() << "[xray] failed to start: " << err;
+        qDebug() << "[xray] failed to start: " << logMask::maskAccessData(QString::fromUtf8(err));
         amnezia_xray_free(err);
         return false;
     }
@@ -142,7 +143,7 @@ bool Xray::stopXray()
 void Xray::logHandler(char* str)
 {
     QMetaObject::invokeMethod(qApp, [str = QString::fromUtf8(str)] {
-        qDebug() << "[xray]" << str;
+        qDebug() << "[xray]" << logMask::maskAccessData(str);
     }, Qt::QueuedConnection);
 }
 

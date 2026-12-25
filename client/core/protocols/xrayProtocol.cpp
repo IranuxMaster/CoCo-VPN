@@ -7,6 +7,7 @@
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serialization/serialization.h"
 #include "ipc.h"
+#include "logMask.h"
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -189,7 +190,7 @@ ErrorCode XrayProtocol::startTun2Socks()
                 const QString line = readAllStandardError.returnValue();
 
                 if (!line.contains("[TCP]") && !line.contains("[UDP]"))
-                    qDebug() << "[tun2socks]:" << line;
+                    qDebug() << "[tun2socks]:" << logMask::maskAccessData(line);
 
                 if (line.contains("[STACK] tun://") && line.contains("<-> socks5://")) {
                     disconnect(m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardOutput, this, nullptr);
