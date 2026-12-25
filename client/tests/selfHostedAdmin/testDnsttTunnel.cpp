@@ -284,12 +284,29 @@ private slots:
         delete m_settings;
     }
 
+    void refusesBusyPort_data()
+    {
+        QTest::addColumn<QString>("addressPrefix");
+        QTest::newRow("found by the script") << "";
+        // An IPv6 socket on the same address: the script does not count it, but Docker cannot start the container.
+        QTest::newRow("found by Docker") << "::ffff:";
+    }
+
     // Another DNS server where the tunnel has to listen: the install says so and leaves no container behind.
     void refusesBusyPort()
     {
-        QUdpSocket other;
-        QVERIFY2(other.bind(QHostAddress(getEnvValue("COCO_TEST_SERVER_ADDRESS")), 53, QAbstractSocket::DontShareAddress),
-                 qPrintable(other.errorString()));
+        QFETCH(QString, addressPrefix);
+        QProcess other;
+        const QString program = QStringLiteral(
+                "import socket, sys\n"
+                "address = sys.argv[1]\n"
+                "s = socket.socket(socket.AF_INET6 if ':' in address else socket.AF_INET, socket.SOCK_DGRAM)\n"
+                "s.bind((address, 53))\n"
+                "print('ready', flush=True)\n"
+                "sys.stdin.read()\n");
+        other.start("/usr/bin/python3", { "-c", program, addressPrefix + getEnvValue("COCO_TEST_SERVER_ADDRESS") });
+        QVERIFY2(other.waitForReadyRead(10000) && other.readAllStandardOutput().startsWith("ready"),
+                 other.readAllStandardError().constData());
 
         m_coreController->m_installController->setDnsttInstallHints(m_domain, QString());
         bool wasInstalled = false;
@@ -304,6 +321,9 @@ private slots:
         // The header line shows that docker answered.
         const QString name = ContainerUtils::containerToString(DockerContainer::Dnstt);
         QCOMPARE(runDocker({ "ps", "-a", "--filter", "name=" + name, "--format", "table {{.Names}}" }), QString("NAMES"));
+        QCOMPARE(other.state(), QProcess::Running);
+        other.closeWriteChannel();
+        QVERIFY(other.waitForFinished(5000));
     }
 
     void installsContainer()

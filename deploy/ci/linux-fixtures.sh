@@ -39,6 +39,14 @@ sudo modprobe wireguard
 sudo modprobe tcp_hybla || echo "tcp_hybla is not available"
 
 sudo ip address add "$TARGET_ADDRESS/32" dev lo
+# Like a server that sends its own traffic through another VPN: for this address the way out is an interface where no
+# DNS query arrives, and the DNS tunnel must not listen there.
+sudo ip link add coco-ci-vpn type bridge
+sudo ip address add 10.66.66.2/32 dev coco-ci-vpn
+sudo ip link set coco-ci-vpn up
+sudo ip route add default dev coco-ci-vpn src 10.66.66.2 table 5182
+sudo ip rule add iif lo to 1.1.1.1 lookup 5182
+ip -4 route get 1.1.1.1 | grep -q "src 10.66.66.2" || { echo "The second way out does not work" >&2; exit 1; }
 # The tunnel test plays another DNS server on port 53.
 sudo sysctl -q net.ipv4.ip_unprivileged_port_start=53
 
