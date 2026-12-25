@@ -79,8 +79,9 @@ jobs:
           pip install "conan==2.28.0"
           sudo apt-get install -y -qq libxkbcommon-x11-0 libsecret-1-dev > /dev/null
 
-      - name: Cache Conan packages
-        uses: actions/cache@v4
+      - name: Restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.conan2
           key: linux-tests-conan-ubuntu-22.04-${{ hashFiles('recipes/**', 'conanfile.py', 'cmake/*.cmake') }}
@@ -100,6 +101,14 @@ jobs:
           conan install --requires="$version" --build=missing --deployer=direct_deploy \
             --deployer-folder="$RUNNER_TEMP/dnstt"
           echo "COCO_TEST_DNSTT_CLIENT=$(find "$RUNNER_TEMP/dnstt" -name dnstt-client -type f | head -1)" >> "$GITHUB_ENV"
+
+      # Before the tests, so that a failing test does not cost the next run its cache.
+      - name: Save Conan packages
+        if: steps.conan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2
+          key: ${{ steps.conan-cache.outputs.cache-primary-key }}
 
       - name: Run tests
         env:

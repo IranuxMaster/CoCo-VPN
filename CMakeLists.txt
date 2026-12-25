@@ -76,6 +76,9 @@ if(APPLE AND NOT IOS)
 endif()
 
 
+if(AMNEZIA_BUILD_TESTS)
+    enable_testing() # here as well, or ctest finds nothing from the top of the build folder
+endif()
 add_subdirectory(client)
 
 if(NOT IOS AND NOT ANDROID AND NOT MACOS_NE)
