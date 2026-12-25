@@ -143,9 +143,15 @@ class Screen:
                 raise AssertionError(f"\"{text}\" did not appear. On screen: " + " ".join(w[0] for w in words))
             time.sleep(0.5)
 
-    def find(self, phrase: str, seconds: float = 30, alone: bool = False) -> tuple:
+    def find(self, phrase: str, alone: bool) -> tuple:
         """Waits for the phrase and returns the lowest place where it stands: that is where buttons are."""
-        return self.until(lambda words: self.matches(words, phrase, alone), phrase, seconds)[-1]
+        only_alone = time.monotonic() + (10 if alone else 0)  # later also next to an icon that OCR took for a letter
+
+        def look(words: list) -> list:
+            found = self.matches(words, phrase, alone=True)
+            return found or (self.matches(words, phrase) if time.monotonic() >= only_alone else [])
+
+        return self.until(look, phrase, 30)[-1]
 
     def wait(self, text: str, seconds: float = 30):
         self.until(lambda words: self.contains(words, text), text, seconds)
@@ -159,13 +165,14 @@ class Screen:
 
     def click_at(self, x: float, y: float):
         self.key("mousemove", "--window", self.window, str(round(x)), str(round(y)), "click", "1")
+        self.key("mousemove", "--window", self.window, "2", "2")  # the pointer would hide text from OCR
         time.sleep(0.7)
 
     def click(self, phrase: str, alone: bool = True):
         # Once more after the page has settled: it may still be sliding in.
-        self.find(phrase, alone=alone)
+        self.find(phrase, alone)
         time.sleep(0.5)
-        self.click_at(*self.find(phrase, alone=alone))
+        self.click_at(*self.find(phrase, alone))
 
     def save(self, name: str):
         self.shots += 1
