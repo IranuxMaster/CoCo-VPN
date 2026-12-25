@@ -147,7 +147,8 @@ function Test-AllTunnels {
     if ($LASTEXITCODE -ne 0) { Check $false 'the test peer was built'; return }
 
     $localIp = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway } | Select-Object -First 1).IPv4Address.IPAddress | Select-Object -First 1
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Program $peerExe -Action Allow
+    Note "  peer address: $localIp"
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '51877-51879' -Action Allow
     try {
         Test-Tunnel 'WireGuard' $peerExe $localIp 51877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 51878 $false $true
