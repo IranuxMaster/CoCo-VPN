@@ -7,6 +7,9 @@
 #include <functional>
 #include <utility>
 
+#include "core/protocols/dnsttProtocol.h"
+#include "core/protocols/xrayProtocol.h"
+#include "core/utils/errorStrings.h"
 #include "vpnConnection.h"
 
 using namespace amnezia;
@@ -30,6 +33,9 @@ public:
         ++starts;
         setConnectionState(Vpn::ConnectionState::Connecting);
         runOnce(duringStart);
+        if (startError != ErrorCode::NoError) {
+            return startError;
+        }
         if (!answers) {
             emit trafficBlockedChanged(blocks);
         }
@@ -55,6 +61,7 @@ public:
     bool reportsDisconnecting = false;
     bool isStopping = false;
     bool *destroyedWhileStopping = nullptr;
+    ErrorCode startError = ErrorCode::NoError; // returned only, as XRay does
     int starts = 0;
     int stops = 0;
     // What the user does while the real protocol waits for the service, which runs the event loop.
@@ -90,7 +97,7 @@ public:
     bool killSwitch = false;
     mutable std::function<void()> duringTheQuestion; // the service is asked, which runs the event loop
 
-    void use(const QSharedPointer<FakeProtocol> &protocol)
+    void use(const QSharedPointer<VpnProtocol> &protocol)
     {
         m_vpnProtocol = protocol;
         connect(protocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
@@ -254,6 +261,39 @@ private slots:
         QCOMPARE(m_protocol->starts, 2);
         QCOMPARE(m_protocol->stops, 2);
         QVERIFY(m_connection->vpnProtocol().isNull());
+    }
+
+    // The page asks for the reason as soon as it sees "Error".
+    void aFailedStartNamesItsReason_data()
+    {
+        QTest::addColumn<QSharedPointer<VpnProtocol>>("protocol");
+        QTest::addColumn<ErrorCode>("reason");
+
+        const auto fake = QSharedPointer<FakeProtocol>::create();
+        fake->startError = ErrorCode::AmneziaServiceConnectionFailed;
+        QTest::newRow("any protocol") << QSharedPointer<VpnProtocol>(fake) << ErrorCode::AmneziaServiceConnectionFailed;
+        // Real protocols whose config is damaged: the start fails before it asks the service for anything.
+        QTest::newRow("XRay") << QSharedPointer<VpnProtocol>(new XrayProtocol(QJsonObject())) << ErrorCode::ConnectionConfigInvalid;
+        QTest::newRow("DNS tunnel") << QSharedPointer<VpnProtocol>(new DnsttProtocol(QJsonObject())) << ErrorCode::ConnectionConfigInvalid;
+    }
+
+    void aFailedStartNamesItsReason()
+    {
+        QFETCH(QSharedPointer<VpnProtocol>, protocol);
+        QFETCH(ErrorCode, reason);
+        m_connection->use(protocol);
+        QList<ErrorCode> shown;
+        connect(m_connection.data(), &VpnConnection::connectionStateChanged, this, [&](Vpn::ConnectionState state) {
+            if (state == Vpn::ConnectionState::Error) {
+                shown.append(m_connection->lastError());
+            }
+        });
+
+        m_connection->reconnectToVpn();
+
+        QCOMPARE(shown, QList<ErrorCode> { reason }); // one message, with the reason
+        QVERIFY(errorString(reason) != errorString(ErrorCode::NoError));
+        QVERIFY(errorString(reason) != errorString(ErrorCode::InternalError));
     }
 
     // Without repositories a new connection ends at once with "Error", which shows when it was tried.

@@ -14,7 +14,7 @@ LogMaskTest 15
 OldLogTest 3
 AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
-ReconnectTest 28
+ReconnectTest 31
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12
