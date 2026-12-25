@@ -11,6 +11,8 @@ open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client),
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
    (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
+   OpenVPN is not offered on Android for now (`ContainerUtils::isSupportedByCurrentPlatform`,
+   `ContainersModel::isInstallationAllowed`).
 2. **Manage a self-hosted server**: from SSH credentials, the app installs each protocol as a Docker
    container on the user's own Linux VPS, then creates, renames, revokes and shares client configs.
 
