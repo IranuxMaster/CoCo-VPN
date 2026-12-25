@@ -4601,6 +4601,11 @@ Create one from the current settings.</source>
         <source>CoCo VPN-service logs</source>
         <translation>گزارش‌های سرویس ⁦CoCo VPN⁩</translation>
     </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsLogging.qml" line="112"/>
+        <source>The logs contain your server&apos;s address. Do not post them in public.</source>
+        <translation>گزارش‌ها نشانی سرور شما را در خود دارند. آن‌ها را در جای عمومی منتشر نکنید.</translation>
+    </message>
 </context>
 <context>
     <name>PageSettingsNewsNotifications</name>
@@ -4723,6 +4728,8 @@ Create one from the current settings.</source>
         <source>Cannot reset API config during active connection</source>
         <translation>نمی‌توان پیکربندی ⁦API⁩ را در حین اتصال فعال بازنشانی کرد.</translation>
     </message>
+    <message><source>Server identity</source><translation>هویت سرور</translation></message>
+    <message><source>Check the server's SSH host key, or accept a new one after a reinstall</source><translation>بررسی کلید میزبان SSH سرور، یا پذیرش کلید تازه پس از نصب دوباره</translation></message>
 </context>
 <context>
     <name>PageSettingsServerInfo</name>
@@ -5257,6 +5264,11 @@ Create one from the current settings.</source>
     </message>
     <message><source>Buy a server from webpack</source><translation>خرید سرور از وب‌پک</translation></message>
     <message><source>Buy a VPS inside the app; CoCo adds it and sets up the VPN</source><translation>VPS را داخل برنامه بخرید؛ CoCo آن را اضافه و VPN را راه‌اندازی می‌کند</translation></message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="101"/>
+        <source>The logs contain your server&apos;s address. Do not post them in public.</source>
+        <translation>گزارش‌ها نشانی سرور شما را در خود دارند. آن‌ها را در جای عمومی منتشر نکنید.</translation>
+    </message>
 </context>
 <context>
     <name>PageSetupWizardCredentials</name>
@@ -6982,6 +6994,9 @@ For more detailed information, you can
         <source> (version 1.5)</source>
         <translation> (نسخه 1.5)</translation>
     </message>
+    <message><source>The server's identity (SSH host key) does not match the one webpack.ir confirmed. The connection was stopped to protect you. Contact webpack support.</source><translation>هویت سرور (کلید میزبان SSH) با آنچه webpack.ir تأیید کرده یکسان نیست. برای حفاظت از شما اتصال متوقف شد. با پشتیبانی وب‌پک تماس بگیرید.</translation></message>
+    <message><source>This server's code (SSH host key) has not been confirmed yet. Confirm it and try again.</source><translation>کد این سرور (کلید میزبان SSH) هنوز تأیید نشده است. آن را تأیید کنید و دوباره تلاش کنید.</translation></message>
+    <message><source>The code of this server (SSH host key) has changed. The connection was stopped before your password or key was sent. Did you reinstall or rebuild this server? Then open its settings, choose Server identity and check the new code. If you did not, do not continue and check with your server provider: another computer may be answering in place of your server.</source><translation>کد این سرور (کلید میزبان SSH) تغییر کرده است. اتصال پیش از فرستادن رمز یا کلید شما متوقف شد. این سرور را دوباره نصب کرده‌اید یا از نو ساخته‌اید؟ پس تنظیمات آن را باز کنید، «هویت سرور» را بزنید و کد تازه را بررسی کنید. اگر این کار را نکرده‌اید، ادامه ندهید و از شرکت ارائه‌دهندهٔ سرور بپرسید؛ ممکن است کامپیوتر دیگری به‌جای سرور شما پاسخ داده باشد.</translation></message>
 </context>
 <context>
     <name>RenameServerDrawer</name>
@@ -7575,5 +7590,33 @@ Remove the server from the app to continue.</source>
     <message><source>The payment could not be started (%1). Try another gateway or top up on the website.</source><translation>پرداخت آغاز نشد (%1). درگاه دیگری را امتحان کنید یا در وب‌سایت کیف پول را شارژ کنید.</translation></message>
     <message><source>Something went wrong (%1).</source><translation>مشکلی پیش آمد (%1).</translation></message>
     <message><source>Support code: %1</source><translation>کد پشتیبانی: %1</translation></message>
+</context>
+<context>
+    <name>HostKeyDrawer</name>
+    <message><source>Is this your server?</source><translation>این سرور شماست؟</translation></message>
+    <message><source>The code of this server has changed</source><translation>کد این سرور تغییر کرده است</translation></message>
+    <message><source>Server identity</source><translation>هویت سرور</translation></message>
+    <message><source>If you just created this server, compare the code below with the one in your provider's panel or console. If they are the same, continue. If you cannot compare them, you continue at your own risk: another computer may be answering in place of your server.</source><translation>اگر این سرور را تازه ساخته‌اید، کد زیر را با کدی که در پنل یا کنسول شرکت ارائه‌دهندهٔ سرور می‌بینید مقایسه کنید. اگر یکی بودند، ادامه دهید. اگر نمی‌توانید مقایسه کنید، مسئولیت ادامه دادن با خودتان است؛ ممکن است کامپیوتر دیگری به‌جای سرور شما پاسخ داده باشد.</translation></message>
+    <message><source>This server is already in the app, but its code has never been checked. Compare the code below with the one in your provider's panel or console. If they are the same, continue. If you cannot compare them, you continue at your own risk: another computer may be answering in place of your server.</source><translation>این سرور از قبل در برنامه هست، اما کد آن هرگز بررسی نشده است. کد زیر را با کدی که در پنل یا کنسول شرکت ارائه‌دهندهٔ سرور می‌بینید مقایسه کنید. اگر یکی بودند، ادامه دهید. اگر نمی‌توانید مقایسه کنید، مسئولیت ادامه دادن با خودتان است؛ ممکن است کامپیوتر دیگری به‌جای سرور شما پاسخ داده باشد.</translation></message>
+    <message><source>Did you reinstall or rebuild this server? Then a new code is normal and you can save it. If you did not, do not continue. Check with your server provider first: another computer may be answering in place of your server.</source><translation>این سرور را دوباره نصب کرده‌اید یا از نو ساخته‌اید؟ پس کد تازه طبیعی است و می‌توانید آن را ذخیره کنید. اگر این کار را نکرده‌اید، ادامه ندهید و اول از شرکت ارائه‌دهندهٔ سرور بپرسید؛ ممکن است کامپیوتر دیگری به‌جای سرور شما پاسخ داده باشد.</translation></message>
+    <message><source>Saved code (SSH host key fingerprint):</source><translation>کد ذخیره‌شده (اثر انگشت کلید میزبان SSH):</translation></message>
+    <message><source>New code (SSH host key fingerprint):</source><translation>کد تازه (اثر انگشت کلید میزبان SSH):</translation></message>
+    <message><source>Code of this server (SSH host key fingerprint):</source><translation>کد این سرور (اثر انگشت کلید میزبان SSH):</translation></message>
+    <message><source>Second way to check: run this command in the server's own console. One of the lines it prints must contain the same code:</source><translation>راه دوم برای بررسی: این دستور را در کنسول خود سرور اجرا کنید. باید همین کد در یکی از خط‌های نتیجه باشد:</translation></message>
+    <message><source>Your password or key has not been sent on this connection.</source><translation>در این اتصال رمز یا کلید شما فرستاده نشده است.</translation></message>
+    <message><source>Confirmed by webpack.ir. The server shows the same code.</source><translation>تأییدشده توسط webpack.ir. سرور همین کد را نشان می‌دهد.</translation></message>
+    <message><source>The server shows the same code.</source><translation>سرور همین کد را نشان می‌دهد.</translation></message>
+    <message><source>CoCo will trust the new code and send your password or key to this server on the next connection. Replace the saved code?</source><translation>برنامه به کد تازه اعتماد می‌کند و در اتصال بعدی رمز یا کلید شما را به این سرور می‌فرستد. کد ذخیره‌شده جایگزین شود؟</translation></message>
+    <message><source>Replace</source><translation>جایگزین شود</translation></message>
+    <message><source>Yes, I reinstalled this server</source><translation>بله، سرور را دوباره نصب کرده‌ام</translation></message>
+    <message><source>Add this server</source><translation>ادامه و افزودن سرور</translation></message>
+    <message><source>Continue with this server</source><translation>ادامه با این سرور</translation></message>
+    <message><source>Cancel</source><translation>انصراف</translation></message>
+    <message><source>Close</source><translation>بستن</translation></message>
+</context>
+<context>
+    <name>SshTrustUiController</name>
+    <message><source>The server showed a different code while you were deciding. Nothing was saved. Try again.</source><translation>هنگام تصمیم‌گیری شما، سرور کد دیگری نشان داد. چیزی ذخیره نشد. دوباره تلاش کنید.</translation></message>
+    <message><source>Server identity saved. If an action was stopped, start it again.</source><translation>هویت سرور ذخیره شد. اگر کاری متوقف شده بود، دوباره آن را شروع کنید.</translation></message>
 </context>
 </TS>

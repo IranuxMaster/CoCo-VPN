@@ -266,7 +266,7 @@ void LocalSocketController::activate(const QJsonObject &rawConfig) {
   write(json);
 }
 
-void LocalSocketController::deactivate() {
+void LocalSocketController::deactivate(bool reconnecting) {
   logger.debug() << "Deactivating";
 
   if (m_daemonState != eReady) {
@@ -277,6 +277,7 @@ void LocalSocketController::deactivate() {
 
   QJsonObject json;
   json.insert("type", "deactivate");
+  json.insert("reconnecting", reconnecting);
   write(json);
   emit disconnected();
 }
@@ -520,7 +521,7 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     return;
   }
 
-  logger.warning() << "Invalid command received:" << command;
+  logger.warning() << "Invalid command received, type:" << type << "bytes:" << command.size();
 }
 
 void LocalSocketController::write(const QJsonObject& json) {

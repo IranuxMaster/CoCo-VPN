@@ -66,6 +66,7 @@ set(HEADERS ${HEADERS}
     ${CLIENT_ROOT_DIR}/core/utils/serialization/serialization.h
     ${CLIENT_ROOT_DIR}/core/utils/serialization/transfer.h
     ${CLIENT_ROOT_DIR}/../common/logger/logger.h
+    ${CLIENT_ROOT_DIR}/../common/logger/logMask.h
     ${CLIENT_ROOT_DIR}/../common/crypto/cryptoUtils.h
     ${CLIENT_ROOT_DIR}/ui/utils/qmlUtils.h
     ${CLIENT_ROOT_DIR}/core/utils/api/apiUtils.h
@@ -252,8 +253,10 @@ file(GLOB UI_CONTROLLERS_CPP CONFIGURE_DEPENDS
 # CoCo: webpack.ir integration (docs/integration/WEBPACK.md)
 file(GLOB WEBPACK_H CONFIGURE_DEPENDS ${CLIENT_ROOT_DIR}/core/controllers/webpack/*.h)
 file(GLOB WEBPACK_CPP CONFIGURE_DEPENDS ${CLIENT_ROOT_DIR}/core/controllers/webpack/*.cpp)
-set(HEADERS ${HEADERS} ${WEBPACK_H} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.h)
-set(SOURCES ${SOURCES} ${WEBPACK_CPP} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.cpp)
+set(HEADERS ${HEADERS} ${WEBPACK_H} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.h
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshTrustStore.h)
+set(SOURCES ${SOURCES} ${WEBPACK_CPP} ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshHostKey.cpp
+    ${CLIENT_ROOT_DIR}/core/utils/selfhosted/sshTrustStore.cpp)
 
 set(HEADERS ${HEADERS}
     ${COMMON_FILES_H}

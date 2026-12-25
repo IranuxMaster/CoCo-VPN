@@ -1,5 +1,6 @@
 #include "sshClient.h"
 #include "sshHostKey.h"
+#include "sshTrustStore.h"
 
 #include <QEventLoop>
 #include <QtConcurrent>
@@ -22,8 +23,11 @@ namespace libssh {
         return 0;
     }
 
-    ErrorCode Client::connectToHost(const ServerCredentials &credentials)
+    // CoCo: connects and checks the server's host key, sending no password or key. On any refusal the
+    // session is closed, so connectToHost can only authenticate to a server that passed the check.
+    ErrorCode Client::openAndVerify(const ServerCredentials &credentials, bool &isNewSession)
     {
+        isNewSession = false;
         if (m_session != nullptr) {
             if (!ssh_is_connected(m_session)) {
                 ssh_free(m_session);
@@ -49,6 +53,12 @@ namespace libssh {
             ssh_options_set(m_session, SSH_OPTIONS_USER, hostUsername.c_str());
             ssh_options_set(m_session, SSH_OPTIONS_LOG_VERBOSITY, &logVerbosity);
 
+            SshTrustStore *trustStore = SshTrustStore::instance();
+            const QString hostPort = sshHostKey::hostPortKey(credentials.hostName, credentials.port);
+            const std::optional<sshHostKey::Entry> trusted = trustStore ? trustStore->trusted(hostPort) : std::nullopt;
+            const bool hasCarriedPin = !credentials.hostKeySha256.isEmpty();
+            sshHostKey::isolateSession(m_session, !hasCarriedPin && trusted ? trusted->keyType : QString());
+
             QFutureWatcher<int> watcher;
             QFuture<int> future = QtConcurrent::run([this]() {
                 return ssh_connect(m_session);
@@ -65,15 +75,57 @@ namespace libssh {
                 return fromLibsshErrorCode();
             }
 
-            // CoCo: refuse a server whose host key differs from the pinned one (webpack.ir servers).
-            if (!sshHostKey::matchesPin(m_session, credentials.hostKeySha256)) {
-                qCritical() << "SSH host key does not match the pinned fingerprint";
-                ssh_disconnect(m_session);
-                ssh_free(m_session);
-                m_session = nullptr;
-                return ErrorCode::SshHostKeyMismatchError;
+            const sshHostKey::Entry presented = sshHostKey::presentedKey(m_session);
+            const sshHostKey::Decision decision = sshHostKey::decide(credentials.hostKeySha256, trusted, presented);
+            if (decision == sshHostKey::Decision::Accept) {
+                isNewSession = true;
+                return ErrorCode::NoError;
             }
 
+            disconnectFromHost();
+            if (decision == sshHostKey::Decision::CarriedMismatch) {
+                qCritical() << "SSH host key does not match the pinned fingerprint";
+                return ErrorCode::SshHostKeyMismatchError;
+            }
+            if (decision == sshHostKey::Decision::Unknown) {
+                qWarning() << "SSH host key is not confirmed yet";
+                if (trustStore) {
+                    trustStore->report(hostPort, presented);
+                    trustStore->requestDecision(hostPort);
+                }
+                return ErrorCode::SshHostKeyUnknownError;
+            }
+            if (decision == sshHostKey::Decision::Changed) {
+                qCritical() << "SSH host key differs from the confirmed one";
+                if (trustStore) {
+                    trustStore->report(hostPort, presented);
+                }
+                return ErrorCode::SshHostKeyChangedError;
+            }
+            qCritical() << "SSH host key could not be read";
+            return ErrorCode::SshInternalError;
+        }
+        return ErrorCode::NoError;
+    }
+
+    ErrorCode Client::checkHostKey(const ServerCredentials &credentials)
+    {
+        disconnectFromHost();
+        bool isNewSession = false;
+        const ErrorCode errorCode = openAndVerify(credentials, isNewSession);
+        disconnectFromHost();
+        return errorCode;
+    }
+
+    ErrorCode Client::connectToHost(const ServerCredentials &credentials)
+    {
+        bool isNewSession = false;
+        const ErrorCode verifyError = openAndVerify(credentials, isNewSession);
+        if (verifyError != ErrorCode::NoError) {
+            return verifyError;
+        }
+
+        if (isNewSession) {
             std::string authUsername = credentials.userName.toStdString();
 
             int authResult = SSH_ERROR;

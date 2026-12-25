@@ -9,7 +9,9 @@
 #include <QSharedPointer>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QTimer>
+#include <utility>
 
 #include <core/configurators/openVpnConfigurator.h>
 #include <core/configurators/wireguardConfigurator.h>
@@ -22,7 +24,6 @@
 
 #ifdef Q_OS_ANDROID
     #include "platforms/android/android_controller.h"
-    #include <QThread>
 
 #endif
 
@@ -36,13 +37,23 @@
 
 using namespace ProtocolUtils;
 
+namespace
+{
+    // How soon to look again whether the wait that holds back a request has ended.
+    constexpr int pendingRetryMsec = 20;
+}
+
 VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureAppSettingsRepository* appSettingsRepository, QObject *parent)
     : QObject(parent),
       m_serversRepository(serversRepository),
       m_appSettingsRepository(appSettingsRepository),
       m_checkTimer(this),
+      m_pendingTimer(this),
       m_connectionState(Vpn::ConnectionState::Disconnected)
 {
+    m_pendingTimer.setSingleShot(true);
+    connect(&m_pendingTimer, &QTimer::timeout, this, &VpnConnection::runPending);
+
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     m_checkTimer.setInterval(1000);
     connect(IosController::Instance(), &IosController::connectionStateChanged, this, &VpnConnection::setConnectionState);
@@ -149,7 +160,11 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                         RouteMode routeMode = m_appSettingsRepository->routeMode();
                         if (routeMode == amnezia::RouteMode::VpnOnlyForwardSites) {
                             QTimer::singleShot(1000, m_vpnProtocol.data(),
-                                               [this, routeMode]() { addSitesRoutes(m_vpnProtocol->vpnGateway(), routeMode); });
+                                               [this, routeMode]() {
+                                                   if (m_vpnProtocol) {
+                                                       addSitesRoutes(m_vpnProtocol->vpnGateway(), routeMode);
+                                                   }
+                                               });
                         } else if (routeMode == amnezia::RouteMode::VpnAllExceptSites) {
                             iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << "0.0.0.0/1");
                             iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << "128.0.0.0/1");
@@ -323,6 +338,67 @@ Vpn::ConnectionState VpnConnection::connectionState() const
 
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    if (isBusy()) {
+        showState(Vpn::ConnectionState::Connecting);
+    }
+    request(Operation::Connect, [this, serverId, container, vpnConfiguration] { doConnect(serverId, container, vpnConfiguration); });
+}
+
+bool VpnConnection::isBusy() const
+{
+    // Above the first loop level someone waits for the service: one of the operations, or a handler of the protocol.
+    return m_operation != Operation::None || m_pendingAction || QThread::currentThread()->loopLevel() > 1;
+}
+
+void VpnConnection::request(Operation operation, const std::function<void()> &action)
+{
+    if (isBusy()) {
+        m_pendingOperation = operation;
+        m_pendingAction = action;
+        m_pendingTimer.start(0);
+        return;
+    }
+    run(operation, action);
+}
+
+void VpnConnection::run(Operation operation, const std::function<void()> &action)
+{
+    m_operation = operation;
+    action();
+    m_operation = Operation::None;
+}
+
+// Called by the event loop, so no function of the protocol is on the stack when the operation releases it.
+void VpnConnection::runPending()
+{
+    if (!m_pendingAction) {
+        return;
+    }
+    if (m_operation != Operation::None || QThread::currentThread()->loopLevel() > 1) {
+        m_pendingTimer.start(pendingRetryMsec);
+        return;
+    }
+    const auto action = std::exchange(m_pendingAction, nullptr);
+    run(m_pendingOperation, action);
+}
+
+void VpnConnection::showState(Vpn::ConnectionState state)
+{
+    if (m_connectionState != state) {
+        m_connectionState = state;
+        emit connectionStateChanged(state);
+    }
+}
+
+void VpnConnection::onProtocolError(ErrorCode error)
+{
+    if (!m_pendingAction) {
+        emit vpnProtocolError(error);
+    }
+}
+
+void VpnConnection::doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
+{
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
         setConnectionState(Vpn::ConnectionState::Error);
@@ -347,14 +423,14 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
         } else {
             setTrafficBlocked(false);
         }
-        disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::vpnProtocolError);
+        disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
         // The end of the old connection must not replace the "Connecting" of the new one; only its clean-up runs.
         disconnect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
         m_vpnProtocol->stop();
         m_vpnProtocol.reset();
         onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
         // The clean-up runs the event loop, so the user may have cancelled meanwhile.
-        if (m_connectionState != Vpn::ConnectionState::Connecting) {
+        if (m_pendingAction) {
             return;
         }
     }
@@ -402,15 +478,18 @@ void VpnConnection::connectToVpn(const QString &serverId, DockerContainer contai
 
     createProtocolConnections();
 
+    if (m_pendingAction) {
+        return;
+    }
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
-        emit vpnProtocolError(err);
+        onProtocolError(err);
     }
 }
 
 void VpnConnection::createProtocolConnections()
 {
-    connect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::vpnProtocolError);
+    connect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficBlockedChanged, this, &VpnConnection::setTrafficBlocked);
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
@@ -590,6 +669,14 @@ void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull())
         return;
 
+    if (isBusy()) {
+        // The network has changed while a handler of the protocol waits: the signal comes only once, so look again.
+        if (m_operation == Operation::None && !m_pendingAction && m_connectionState == Vpn::ConnectionState::Connected) {
+            QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::reconnectToVpn);
+        }
+        return;
+    }
+
     if (m_connectionState != Vpn::ConnectionState::Connected) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
                               .arg(QMetaEnum::fromType<Vpn::ConnectionState>().valueToKey(m_connectionState));
@@ -598,16 +685,37 @@ void VpnConnection::reconnectToVpn() {
 
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
-    setConnectionState(Vpn::ConnectionState::Reconnecting);
+    run(Operation::Reconnect, [this] { doReconnect(); });
+}
 
-    m_vpnProtocol->stop();
+void VpnConnection::doReconnect()
+{
+    m_hasFailed = false;
+    setConnectionState(Vpn::ConnectionState::Reconnecting);
+    m_vpnProtocol->stopForReconnect();
+    if (m_pendingAction || m_hasFailed) {
+        return;
+    }
     if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
         setConnectionState(Vpn::ConnectionState::Error);
-        emit vpnProtocolError(err);
+        onProtocolError(err);
     }
 }
 
 void VpnConnection::disconnectFromVpn()
+{
+    if (isBusy()) {
+        showState(Vpn::ConnectionState::Disconnecting);
+    }
+    if (m_operation == Operation::Disconnect) {
+        // The running one does it. A connection asked for in between is cancelled.
+        m_pendingAction = nullptr;
+        return;
+    }
+    request(Operation::Disconnect, [this] { doDisconnect(); });
+}
+
+void VpnConnection::doDisconnect()
 {
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
@@ -645,8 +753,8 @@ void VpnConnection::disconnectFromVpn()
     setTrafficBlocked(false);
 
 #ifdef AMNEZIA_DESKTOP
-    // While reconnecting, the protocol is already stopped and reports nothing more.
-    if (m_connectionState == Vpn::ConnectionState::Disconnecting) {
+    // A protocol that was already stopped reports nothing more.
+    if (m_connectionState == Vpn::ConnectionState::Disconnecting || m_pendingAction) {
         setConnectionState(Vpn::ConnectionState::Disconnected);
     }
 #endif
@@ -676,13 +784,40 @@ void VpnConnection::setTrafficBlocked(bool blocked)
 }
 
 void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
+    if (m_operation == Operation::None) {
+        // The clean-up below waits for the service too.
+        run(Operation::StateChange, [this, state] { applyConnectionState(state); });
+    } else {
+        applyConnectionState(state);
+    }
+}
+
+void VpnConnection::applyConnectionState(Vpn::ConnectionState state)
+{
+    if (state == Vpn::ConnectionState::Error) {
+        m_hasFailed = true;
+    }
+
+    // The stop in a reconnect is not the end of the connection.
+    const bool isHidden = (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
+            || (m_operation == Operation::Reconnect && (state == Vpn::Disconnecting || state == Vpn::Disconnected));
+    if (!isHidden) {
+        ++m_stateNumber;
+    }
+    const quint64 number = m_stateNumber;
+
     onConnectionStateChanged(state);
 
-    if (state == Vpn::Disconnected && m_connectionState == Vpn::Reconnecting)
+    // A newer state may have arrived meanwhile. An error stays the last word: the page shows its message.
+    if (isHidden || (number != m_stateNumber && state != Vpn::Error))
         return;
 
     if (state == Vpn::Connected)
         setTrafficBlocked(false);
+
+    // A request that waits already shows its own state.
+    if (m_pendingAction)
+        return;
 
     m_connectionState = state;
     emit connectionStateChanged(state);

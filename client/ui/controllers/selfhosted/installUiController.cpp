@@ -29,6 +29,8 @@
 #include "ui/models/services/sftpConfigModel.h"
 #include "ui/models/services/socks5ProxyConfigModel.h"
 #include "ui/models/services/torConfigModel.h"
+#include "core/utils/selfhosted/sshHostKey.h"
+#include "core/utils/selfhosted/sshTrustStore.h"
 #include "core/utils/utilities.h"
 #include "core/models/containerConfig.h"
 #include "core/models/protocols/awgProtocolConfig.h"
@@ -593,10 +595,10 @@ void InstallUiController::clearProcessedServerCredentials()
 
 void InstallUiController::setProcessedServerCredentials(const QString &hostName, const QString &userName, const QString &secretData)
 {
-    m_processedServerCredentials.hostName = hostName;
-    if (m_processedServerCredentials.hostName.contains(":")) {
-        m_processedServerCredentials.port = m_processedServerCredentials.hostName.split(":").at(1).toInt();
-        m_processedServerCredentials.hostName = m_processedServerCredentials.hostName.split(":").at(0);
+    // Start clean: a port or a pinned key left from another server must not apply to this one.
+    m_processedServerCredentials = ServerCredentials();
+    if (!sshHostKey::parseHostInput(hostName, m_processedServerCredentials.hostName, m_processedServerCredentials.port)) {
+        m_processedServerCredentials.hostName = hostName;
     }
     m_processedServerCredentials.userName = userName;
     m_processedServerCredentials.secretData = secretData;
@@ -630,6 +632,22 @@ bool InstallUiController::checkSshConnection()
 
     QString output;
     ErrorCode errorCode = m_installController->checkSshConnection(m_processedServerCredentials, output, passphraseCallback);
+
+    // CoCo: the identity question replaces the error message; the page retries once it is answered.
+    if (errorCode == ErrorCode::SshHostKeyUnknownError) {
+        emit serverIdentityQuestionAsked();
+        return false;
+    }
+    if (errorCode == ErrorCode::SshHostKeyChangedError && SshTrustStore::instance()) {
+        // A server in the list gets a new key only in its own settings, where the error message sends the user.
+        // One that was removed has no settings, so the question is asked here.
+        const QString hostPort = sshHostKey::hostPortKey(m_processedServerCredentials.hostName, m_processedServerCredentials.port);
+        if (!m_serversController->hasServerAt(hostPort)) {
+            SshTrustStore::instance()->requestDecision(hostPort);
+            emit serverIdentityQuestionAsked();
+            return false;
+        }
+    }
 
     if (errorCode != ErrorCode::NoError) {
         emit installationErrorOccurred(errorCode);

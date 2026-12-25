@@ -34,6 +34,8 @@ class Daemon : public QObject {
 
   virtual bool activate(const InterfaceConfig& config);
   virtual bool deactivate(bool emitSignals = true);
+  // CoCo: the client activates again right after this.
+  virtual bool deactivateForReconnect() { return deactivate(); }
   virtual QJsonObject getStatus();
 
   // CoCo: whether traffic is being kept blocked after a failed activation, and

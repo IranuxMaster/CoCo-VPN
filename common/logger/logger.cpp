@@ -223,6 +223,27 @@ void Logger::cleanUp()
     clearLogs(true);
 }
 
+void Logger::removeOldLog(bool isServiceLogger)
+{
+    const QString path = isServiceLogger ? systemLogDir() : userLogsDir();
+    if (path.isEmpty() || !QDir().mkpath(path)) {
+        return;
+    }
+
+    // Raise the number when the logs of earlier versions have to go again.
+    QFile marker(QDir(path).filePath(QStringLiteral(".log-format-2")));
+    if (marker.exists()) {
+        return;
+    }
+
+    const QString logPath = isServiceLogger ? serviceLogsFilePath() : userLogsFilePath();
+    if (QFile::exists(logPath) && !QFile::remove(logPath)) {
+        qWarning() << "Cannot remove the old log file";
+        return; // No marker: the next start tries again.
+    }
+    marker.open(QIODevice::WriteOnly);
+}
+
 Logger::LogStreamer::LogStreamer(Logger *logger, LogLevel logLevel)
     : m_logger(logger), m_logLevel(logLevel), m_data(new Data())
 {
