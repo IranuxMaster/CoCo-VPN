@@ -1,0 +1,40 @@
+# Temporary, never merged: measures how the installed Windows app reacts to quick clicks. It uses an installer that a
+# pull request of this repository has already built.
+name: Quick-click measuring run
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/smoke/**'
+      - '.github/workflows/quick-click-measure.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: quick-click-measure-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  INSTALLER_ARTIFACT: '17870880606'   # from head f43ea8c of pull request 33
+
+jobs:
+  Measure:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$INSTALLER_ARTIFACT/zip" > installer/setup.exe
+          ls -l installer; head -c 2 installer/setup.exe
+      - name: Measure
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1
+          & .\deploy\smoke\quick-click-measure.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\measure"
