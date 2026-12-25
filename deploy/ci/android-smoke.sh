@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the CoCo VPN test APK on the running emulator and checks that it stays up and draws its first page.
+# Starts the CoCo VPN test APK on the running emulator and checks that it stays up and draws its first page
+# in Persian.
 # Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots.
 set -euo pipefail
 
@@ -63,11 +64,11 @@ for _ in $(seq 30); do
     if python3 -I "$HERE/android_screen.py" "$EVIDENCE/screen.raw"; then drawn=yes; break; fi
 done
 rm -f "$EVIDENCE/screen.raw"
-adb exec-out screencap -p > "$EVIDENCE/first-page.png"
 [ -n "$drawn" ] || fail "The app's window stayed blank"
 
 echo "Stays up"
 sleep 20
+adb exec-out screencap -p > "$EVIDENCE/first-page.png"
 [ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted after its first page"
 adb shell dumpsys window > "$EVIDENCE/window-state.txt"
 grep mCurrentFocus "$EVIDENCE/window-state.txt" | tee "$EVIDENCE/focus.txt"
@@ -78,9 +79,18 @@ if grep -q "$PACKAGE" "$EVIDENCE/crash.txt"; then
     fail "The app crashed"
 fi
 
+echo "Persian text on the page"
+tesseract "$EVIDENCE/first-page.png" - -l fas > "$EVIDENCE/first-page.txt" 2> /dev/null
+grep -v '^[[:space:]]*$' "$EVIDENCE/first-page.txt" || true
+LETTERS=$(python3 -I -c 'import re, sys; print(len(re.findall("[\u0600-\u06ff]", open(sys.argv[1], encoding="utf-8").read())))' \
+    "$EVIDENCE/first-page.txt")
+[ "$LETTERS" -ge 10 ] || fail "No Persian text could be read on the first page"
+
 # Not a check: shows whether later tests can find buttons by name instead of by position.
 if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
     adb pull /sdcard/ui.xml "$EVIDENCE/ui.xml" > /dev/null || true
+    echo "What Android's accessibility tree shows:"
+    grep -oE '(text|content-desc|class)="[^"]+"' "$EVIDENCE/ui.xml" | sort | uniq -c | head -40 || true
 fi
 
 echo "The app started, drew its first page and stayed up"
