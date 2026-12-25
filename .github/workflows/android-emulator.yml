@@ -12,7 +12,9 @@ on:
       - 'client/platforms/android/**'
       - 'client/cmake/android.cmake'
       - 'client/core/controllers/selfhosted/importController.*'
+      - 'client/server_scripts/awg/**'
       - 'client/ui/qml/main2.qml'
+      - 'client/ui/qml/Pages2/PageHome.qml'
       - 'client/ui/qml/Pages2/PageStart.qml'
       - 'recipes/amnezia-libxray/**'
       - 'recipes/awg-android/**'
@@ -166,12 +168,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Start an AmneziaWG server on this machine
+        env:
+          FIXTURE: ${{ runner.temp }}/awg-server
+        run: bash deploy/ci/android-awg-server.sh
+
       - name: Test on the emulator
         # v2.38.0
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         env:
           APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
+          FIXTURE: ${{ runner.temp }}/awg-server
         with:
           api-level: 34
           arch: x86_64

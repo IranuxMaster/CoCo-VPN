@@ -86,6 +86,17 @@ namespace
         }
         return script;
     }
+
+    // "Choose another port" helps only where the user can choose one. The install page of TProxy hides the port.
+    ErrorCode portErrorFor(DockerContainer container, ErrorCode error)
+    {
+        const bool canChoosePort = container != DockerContainer::TProxy
+                && ProtocolUtils::defaultPortChangeable(ContainerUtils::defaultProtocol(container));
+        if (error == ErrorCode::ServerPortAlreadyAllocatedError && !canChoosePort) {
+            return ErrorCode::ServerFixedPortBusyError;
+        }
+        return error;
+    }
 }
 
 InstallController::InstallController(SecureServersRepository *serversRepository,
@@ -124,7 +135,7 @@ ErrorCode InstallController::setupContainer(const ServerCredentials &credentials
     if (!isUpdate) {
         e = isServerPortBusy(credentials, container, config, sshSession);
         if (e)
-            return e;
+            return portErrorFor(container, e);
     }
 
     e = prepareHostWorker(credentials, container, sshSession);
@@ -143,7 +154,7 @@ ErrorCode InstallController::setupContainer(const ServerCredentials &credentials
 
     e = runContainerWorker(credentials, container, config, sshSession);
     if (e)
-        return e;
+        return portErrorFor(container, e);
 
     e = configureContainerWorker(credentials, container, config, sshSession);
     if (e)

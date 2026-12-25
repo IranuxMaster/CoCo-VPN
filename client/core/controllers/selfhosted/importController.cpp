@@ -16,6 +16,7 @@
 #include "core/utils/containerEnum.h"
 #include "core/utils/containers/containerUtils.h"
 #include "core/utils/protocolEnum.h"
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/constants/apiKeys.h"
 #include "core/utils/constants/apiConstants.h"
@@ -41,6 +42,31 @@ namespace
         qWarning() << "Config format version" << serverConfigUtils::configFormatVersion(result.config)
                    << "is newer than supported" << serverConfigUtils::currentConfigFormatVersion;
         result.errorCode = ErrorCode::ConfigFormatVersionNotSupportedError;
+        result.config = {};
+        return true;
+    }
+
+    // CoCo: Amnezia's subscriptions: the older format in every build, the current one when Amnezia's services are off.
+    ErrorCode subscriptionError(const QJsonObject &config)
+    {
+        if (serverConfigUtils::isLegacyApiSubscription(serverConfigUtils::configTypeFromJson(config))) {
+            return ErrorCode::LegacyApiV1NotSupportedError;
+        }
+        return amneziaApiPolicy::isBlockedConfig(config) ? ErrorCode::AmneziaApiDisabledError : ErrorCode::NoError;
+    }
+
+    bool isSubscriptionError(ErrorCode errorCode)
+    {
+        return errorCode == ErrorCode::LegacyApiV1NotSupportedError || errorCode == ErrorCode::AmneziaApiDisabledError;
+    }
+
+    bool rejectSubscription(ImportController::ImportResult &result)
+    {
+        const ErrorCode errorCode = subscriptionError(result.config);
+        if (errorCode == ErrorCode::NoError) {
+            return false;
+        }
+        result.errorCode = errorCode;
         result.config = {};
         return true;
     }
@@ -279,9 +305,7 @@ ImportController::ImportResult ImportController::extractConfigFromData(const QSt
             result.config[apiDefs::key::apiConfig] = apiConfig;
         }
 
-        if (serverConfigUtils::isLegacyApiSubscription(serverConfigUtils::configTypeFromJson(result.config))) {
-            result.errorCode = ErrorCode::LegacyApiV1NotSupportedError;
-            result.config = {};
+        if (rejectSubscription(result)) {
             return result;
         }
 
@@ -322,7 +346,9 @@ ImportController::ImportResult ImportController::extractConfigFromQr(const QByte
     if (!dataObj.isEmpty()) {
         result.config = dataObj;
         result.configType = ConfigTypes::Amnezia;
-        rejectUnsupportedFormatVersion(result);
+        if (!rejectUnsupportedFormatVersion(result)) {
+            rejectSubscription(result);
+        }
         return result;
     }
 
@@ -334,7 +360,9 @@ ImportController::ImportResult ImportController::extractConfigFromQr(const QByte
             return result;
         }
         result.configType = ConfigTypes::Amnezia;
-        rejectUnsupportedFormatVersion(result);
+        if (!rejectUnsupportedFormatVersion(result)) {
+            rejectSubscription(result);
+        }
         return result;
     }
 
@@ -352,7 +380,9 @@ ImportController::ImportResult ImportController::extractConfigFromQr(const QByte
             return result;
         }
         result.configType = ConfigTypes::Amnezia;
-        rejectUnsupportedFormatVersion(result);
+        if (!rejectUnsupportedFormatVersion(result)) {
+            rejectSubscription(result);
+        }
         return result;
     }
 
@@ -411,6 +441,8 @@ ImportController::QrParseResult ImportController::parseQrCodeChunk(const QString
                 parseResult.importResult = result;
                 m_isQrCodeProcessed = false;
             } else {
+                parseResult.importResult.errorCode = result.errorCode;
+                m_isQrCodeProcessed = !isSubscriptionError(result.errorCode); // CoCo: scanning on would not help
                 m_qrCodeChunks.clear();
                 m_totalQrCodeChunksCount = 0;
                 m_receivedQrCodeChunksCount = 0;
@@ -418,12 +450,15 @@ ImportController::QrParseResult ImportController::parseQrCodeChunk(const QString
         }
     } else {
         ImportResult result = extractConfigFromQr(code.toUtf8());
-        if (result.errorCode != ErrorCode::NoError) {
+        if (result.errorCode != ErrorCode::NoError && !isSubscriptionError(result.errorCode)) {
             result = extractConfigFromQr(ba);
         }
+        parseResult.importResult.errorCode = result.errorCode;
         if (result.errorCode == ErrorCode::NoError) {
             parseResult.success = true;
             parseResult.importResult = result;
+            m_isQrCodeProcessed = false;
+        } else if (isSubscriptionError(result.errorCode)) { // CoCo
             m_isQrCodeProcessed = false;
         }
     }
@@ -450,6 +485,11 @@ void ImportController::importConfig(const QJsonObject &config)
 {
     if (!serverConfigUtils::isConfigFormatVersionSupported(config)) {
         emit importErrorOccurred(ErrorCode::ConfigFormatVersionNotSupportedError, false);
+        return;
+    }
+
+    if (const ErrorCode errorCode = subscriptionError(config); errorCode != ErrorCode::NoError) { // CoCo
+        emit importErrorOccurred(errorCode, false);
         return;
     }
 
