@@ -6,6 +6,7 @@ WebpackApiTest 20
 WebpackKeysTest 9
 WebpackShopTest 17
 DnsttUtilsTest 24
+DnsttProtocolTest 7
 XraySerializationTest 8
 LogMaskTest 15
 OldLogTest 3

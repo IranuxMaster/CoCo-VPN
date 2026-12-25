@@ -31,12 +31,16 @@ namespace
     Logger logger("DnsttProtocol");
 
     constexpr int clientListenTimeoutMs = 10000;
+    constexpr int clientFailureRetryMs = 20;
 }
 
 using namespace amnezia;
 
 DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent) : VpnProtocol(configuration, parent)
 {
+    m_clientFailureTimer.setSingleShot(true);
+    connect(&m_clientFailureTimer, &QTimer::timeout, this, &DnsttProtocol::handleClientFailure);
+
     m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
     m_vpnGateway = protocols::xray::defaultLocalAddr;
     m_vpnLocalAddress = protocols::xray::defaultLocalAddr;
@@ -66,6 +70,7 @@ DnsttProtocol::~DnsttProtocol()
 ErrorCode DnsttProtocol::start()
 {
     m_stopping = false;
+    m_hasClientFailed = false;
     if (!dnstt::isValidTunnelDomain(m_domain) || !dnstt::isValidPublicKey(m_publicKey)) {
         logger.error() << "DNS tunnel config has no valid domain or public key";
         return ErrorCode::ImportInvalidConfigError;
@@ -115,22 +120,40 @@ ErrorCode DnsttProtocol::start()
                                               QString::fromUtf8(QJsonDocument(xrayConfig).toJson(QJsonDocument::Compact)) } });
     innerConfiguration[configKey::hostName] = resolver.ip;
 
-    m_xray.reset(new XrayProtocol(innerConfiguration));
+    return startInnerProtocol(innerConfiguration);
+}
+
+VpnProtocol *DnsttProtocol::createInnerProtocol(const QJsonObject &configuration)
+{
+    return new XrayProtocol(configuration);
+}
+
+ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
+{
+    m_xray.reset(createInnerProtocol(configuration));
     connect(m_xray.data(), &VpnProtocol::connectionStateChanged, this, &DnsttProtocol::onInnerStateChanged);
     connect(m_xray.data(), &VpnProtocol::bytesChanged, this, &VpnProtocol::setBytesChanged);
     connect(m_xray.data(), &VpnProtocol::protocolError, this, &VpnProtocol::protocolError);
 
-    const ErrorCode e = m_xray->start();
+    // The start waits for the service, which runs the event loop, so dnstt-client can exit in the middle of it.
+    m_isStartingInner = true;
+    ErrorCode e = m_xray->start();
+    m_isStartingInner = false;
+    if (e == ErrorCode::NoError && m_hasClientFailed) {
+        e = ErrorCode::DnsttClientFailed;
+    }
     if (e != ErrorCode::NoError) {
         stop();
-        return e;
+        setLastError(e); // the page reads its message from here
     }
-    return ErrorCode::NoError;
+    return e;
 }
 
 void DnsttProtocol::stop()
 {
     m_stopping = true;
+    m_hasClientFailed = false;
+    m_clientFailureTimer.stop();
     if (m_xray) {
         m_xray->disconnect(this);
         m_xray->stop();
@@ -149,7 +172,37 @@ void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
         setLastError(m_xray->lastError());
         return;
     }
+    if (state == Vpn::ConnectionState::Connected && m_hasClientFailed) {
+        return; // nothing carries the traffic any more; the failure is reported next
+    }
     setConnectionState(state);
+}
+
+void DnsttProtocol::onDnsttClientExited(int exitCode)
+{
+    if (m_stopping) {
+        return;
+    }
+    logger.error() << "dnstt-client exited, code" << exitCode;
+    m_hasClientFailed = true;
+    if (!m_isStartingInner) {
+        m_clientFailureTimer.start(0);
+    }
+}
+
+// Called by the event loop. Above the first loop level a handler of the inner XRay protocol waits for the service, and
+// releasing the protocol under it would crash.
+void DnsttProtocol::handleClientFailure()
+{
+    if (!m_hasClientFailed || m_stopping) {
+        return;
+    }
+    if (m_isStartingInner || QThread::currentThread()->loopLevel() > 1) {
+        m_clientFailureTimer.start(clientFailureRetryMs);
+        return;
+    }
+    stop();
+    setLastError(ErrorCode::DnsttClientFailed);
 }
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
@@ -167,12 +220,7 @@ ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int l
         }
     });
     connect(m_dnsttProcess.data(), &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
-        if (m_stopping) {
-            return;
-        }
-        logger.error() << "dnstt-client exited, code" << exitCode;
-        stop();
-        setLastError(ErrorCode::DnsttClientFailed);
+        onDnsttClientExited(exitCode);
     });
 
     m_dnsttProcess->start();
