@@ -1,12 +1,16 @@
 name: Android build
 
 # CoCo VPN Android test build: one arm64-v8a APK (most phones since 2017), Android 9+.
-# Signed with the CoCo release key when the ANDROID_RELEASE_KEYSTORE_* secrets exist; otherwise with
-# a throwaway key made in this run, which installs fine for testing but cannot update an APK
-# signed with another key (uninstall first).
+# Signed with a throwaway key made in this run, which installs fine for testing but cannot update an APK signed with
+# another key (uninstall first). The CoCo release key is used only by release.yml, which signs this APK again.
 
 on:
   workflow_dispatch:
+  workflow_call: # from release.yml
+    inputs:
+      release:
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -36,7 +40,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-build-${{ github.ref }}
+  group: android-build-${{ inputs.release && 'release-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -116,36 +120,22 @@ jobs:
       - name: Install Conan
         run: pip install "conan==2.28.0"
 
-      - name: Prepare signing key
+      - name: Make a throwaway signing key
         id: keystore
         shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_ALIAS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_ALIAS }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_RELEASE_KEYSTORE_KEY_PASS }}
         run: |
-          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_ALIAS" && -n "$KEYSTORE_PASS" ]]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android.keystore"
-            echo "alias=$KEYSTORE_ALIAS" >> "$GITHUB_OUTPUT"
-            echo "::add-mask::$KEYSTORE_PASS"
-            echo "pass=$KEYSTORE_PASS" >> "$GITHUB_OUTPUT"
-            echo "kind=release" >> "$GITHUB_OUTPUT"
-          else
-            PASS=$(openssl rand -hex 16)
-            echo "::add-mask::$PASS"
-            keytool -genkeypair -keystore "$RUNNER_TEMP/android.keystore" -storepass "$PASS" -keypass "$PASS" \
-              -alias cocovpn-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=CoCo VPN test build"
-            echo "alias=cocovpn-test" >> "$GITHUB_OUTPUT"
-            echo "pass=$PASS" >> "$GITHUB_OUTPUT"
-            echo "kind=test" >> "$GITHUB_OUTPUT"
-          fi
+          PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/android.keystore" -storepass "$PASS" -keypass "$PASS" \
+            -alias cocovpn-test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=CoCo VPN test build"
+          echo "pass=$PASS" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
         shell: bash
         env:
           QT_INSTALL_DIR: ${{ runner.temp }}
           QT_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/android.keystore
-          QT_ANDROID_KEYSTORE_ALIAS: ${{ steps.keystore.outputs.alias }}
+          QT_ANDROID_KEYSTORE_ALIAS: cocovpn-test
           QT_ANDROID_KEYSTORE_STORE_PASS: ${{ steps.keystore.outputs.pass }}
           AMNEZIA_BUILD_TESTS: OFF
         run: |
@@ -153,7 +143,7 @@ jobs:
           VERSION=$(grep CMAKE_PROJECT_VERSION:STATIC deploy/build/CMakeCache.txt | cut -d= -f2)
           mkdir -p deploy/artifacts
           APK=$(ls deploy/build/client/android-build/*.apk | head -1)
-          cp "$APK" "deploy/artifacts/CoCoVPN_${VERSION}_android_arm64-v8a_${{ steps.keystore.outputs.kind }}-signed.apk"
+          cp "$APK" "deploy/artifacts/CoCoVPN_${VERSION}_android_arm64-v8a_test-signed.apk"
           ls -l deploy/artifacts
 
       - name: Upload APK
