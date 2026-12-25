@@ -243,8 +243,10 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         Send-Service $service $silent
         for ($i = 0; $i -lt 40 -and -not (Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'"); $i++) { Start-Sleep -Milliseconds 250 }
         Start-Sleep -Seconds 2
-        Get-CimInstance Win32_Service -Filter $tunnelServiceFilter | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-        $answer = Wait-Service $service @('connected', 'activationFailed') 15
+        $running = @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'")
+        Check ($running.Count -eq 1) "${name}: a tunnel to a silent server is running"
+        $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        $answer = Wait-Service $service @('connected', 'activationFailed') 40
         Check ($answer.trafficBlocked -eq $true) "${name}: a tunnel that ends before it connects is reported, with traffic blocked"
         Check (-not (Test-Internet $internetIp)) "${name}: blocked before the app goes away"
         $service.Pipe.Dispose()

@@ -19,6 +19,8 @@ public:
     Q_PROPERTY(bool isConnectionInProgress READ isConnectionInProgress NOTIFY connectionStateChanged)
     Q_PROPERTY(QString connectionStateText READ connectionStateText NOTIFY connectionStateChanged)
 
+    Q_PROPERTY(bool isTrafficBlocked READ isTrafficBlocked NOTIFY trafficBlockedChanged)
+
     explicit ConnectionUiController(ConnectionController* connectionController,
                                     ServersController* serversController,
                                     QObject *parent = nullptr);
@@ -28,6 +30,7 @@ public:
     bool isConnected() const;
     bool isConnectionInProgress() const;
     QString connectionStateText() const;
+    bool isTrafficBlocked() const;
 
 public slots:
     void toggleConnection();
@@ -44,6 +47,7 @@ public slots:
 
 signals:
     void connectionStateChanged();
+    void trafficBlockedChanged();
 
     void connectionErrorOccurred(ErrorCode errorCode);
 
@@ -62,6 +66,7 @@ private:
 
     bool m_isConnected = false;
     bool m_isConnectionInProgress = false;
+    bool m_isTrafficBlocked = false;
     QString m_connectionStateText = tr("Connect");
 
     Vpn::ConnectionState m_state;

@@ -43,6 +43,15 @@ class WindowsFirewall final : public QObject {
   bool enablePeerTraffic(const InterfaceConfig& config);
   bool disablePeerTraffic(const QString& pubkey);
   bool disableKillSwitch();
+
+  // CoCo: replaces every rule with "block all" in one step, so that nothing gets
+  // out in between. Lasts until endBlock() or allowAllTraffic().
+  // The DNS servers that the user allowed for the kill switch stay reachable.
+  bool blockAll(const QStringList& allowedDnsServers);
+  bool isBlockingAll() const { return m_blockingAll; }
+  // Without removeRules the rules stay until the next allowAllTraffic().
+  void endBlock(bool removeRules = true);
+
   bool allowAllTraffic();
   bool allowTrafficRange(const QStringList& ranges);
 
@@ -51,6 +60,7 @@ class WindowsFirewall final : public QObject {
   WindowsFirewall(HANDLE session, QObject* parent);
   HANDLE m_sessionHandle;
   bool m_init = false;
+  bool m_blockingAll = false;
   QList<uint64_t> m_activeRules;
   QMultiMap<QString, uint64_t> m_peerRules;
 

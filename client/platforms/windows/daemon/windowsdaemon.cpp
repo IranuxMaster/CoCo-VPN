@@ -13,8 +13,10 @@
 #include <QJsonValue>
 #include <QLocalSocket>
 #include <QNetworkInterface>
+#include <QScopedValueRollback>
 #include <QTextStream>
 #include <QtGlobal>
+#include <algorithm>
 
 #include "daemon/daemonerrors.h"
 #include "dnsutilswindows.h"
@@ -41,20 +43,67 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
           &WindowsDaemon::monitorBackendFailure);
-  // A failed activation must not leave a half-configured tunnel behind: the next
-  // activation would reuse it, with the previous key. This also disables the
-  // kill switch.
-  connect(this, &WindowsDaemon::activationFailure, this, [this]() {
-    if (m_splitTunnelManager) {
-      m_splitTunnelManager->stop();
-    }
-    deactivate(false);
-  });
+  connect(this, &WindowsDaemon::activationFailure, this,
+          &WindowsDaemon::handleActivationFailure);
 }
 
 WindowsDaemon::~WindowsDaemon() {
   MZ_COUNT_DTOR(WindowsDaemon);
   logger.debug() << "Daemon released";
+}
+
+bool WindowsDaemon::activate(const InterfaceConfig& config) {
+  if (!config.m_killSwitchEnabled) {
+    m_firewallManager->endBlock();
+  }
+  // A failed retry keeps the block that the failure before it left.
+  m_blockOnFailure =
+      config.m_killSwitchEnabled &&
+      (config.m_blockOnFailure || m_firewallManager->isBlockingAll());
+
+  m_allowedDnsServers = config.m_allowedDnsServers;
+
+  QScopedValueRollback<bool> activating(m_activating, true);
+  if (!Daemon::activate(config)) {
+    return false;
+  }
+  m_firewallManager->endBlock();
+  return true;
+}
+
+bool WindowsDaemon::deactivate(bool emitSignals) {
+  // Only a request from outside ends the block, not the clean-up of a failure.
+  // Its rules go when the kill switch is disabled below.
+  if (!m_activating) {
+    m_firewallManager->endBlock(false);
+  }
+  return Daemon::deactivate(emitSignals);
+}
+
+// A failed activation must not leave a half-configured tunnel behind: the next
+// activation would reuse it, with the previous key. This can run twice for one
+// activation, because Daemon::activate() may call itself.
+void WindowsDaemon::handleActivationFailure() {
+  // Before the clean-up, which would otherwise open the firewall.
+  if (m_blockOnFailure) {
+    m_firewallManager->blockAll(m_allowedDnsServers);
+  }
+  if (m_splitTunnelManager) {
+    m_splitTunnelManager->stop();
+  }
+  deactivate(false);
+}
+
+bool WindowsDaemon::isTrafficBlocked() const {
+  return m_firewallManager->isBlockingAll();
+}
+
+// The app that could show the block and end it has quit or crashed.
+void WindowsDaemon::clientsGone() {
+  if (isTrafficBlocked()) {
+    logger.info() << "No app is connected. Ending the traffic block.";
+    deactivate();
+  }
 }
 
 void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAdapterIndex) {
@@ -146,5 +195,21 @@ void WindowsDaemon::monitorBackendFailure() {
   logger.warning() << "Tunnel service is down";
 
   emit backendFailure();
+
+  // CoCo: activate() returns before the first handshake. Until then the end of
+  // the tunnel is a failed activation as well.
+  const bool isPending =
+      !m_activating && !m_connections.isEmpty() &&
+      std::none_of(m_connections.cbegin(), m_connections.cend(),
+                   [](const ConnectionState& c) { return c.m_date.isValid(); });
+  if (isPending) {
+    {
+      QScopedValueRollback<bool> activating(m_activating, true);
+      handleActivationFailure();
+    }
+    emit activationLost();
+    return;
+  }
+
   deactivate();
 }
