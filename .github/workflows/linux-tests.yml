@@ -6,6 +6,11 @@ name: Linux tests
 
 on:
   workflow_dispatch:
+  workflow_call: # from release.yml
+    inputs:
+      release:
+        type: boolean
+        default: false
   pull_request:
     paths: &paths
       - 'client/**'
@@ -28,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: linux-tests-${{ github.ref }}
+  group: linux-tests-${{ inputs.release && 'release-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 env:
