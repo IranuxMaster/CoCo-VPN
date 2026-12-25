@@ -179,7 +179,8 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash deploy/ci/android-smoke.sh
 
       - name: Upload evidence
