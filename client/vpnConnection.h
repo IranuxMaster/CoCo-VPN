@@ -8,6 +8,8 @@
 #include <QRemoteObjectNode>
 #include <QTimer>
 
+#include <functional>
+
 #include "core/protocols/vpnProtocol.h"
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
@@ -92,6 +94,12 @@ private:
 #endif
 
    Vpn::ConnectionState m_connectionState;
+
+   // Stopping and starting run the event loop, so the user can press a button in the middle of a reconnect. The
+   // request then waits until the protocol's own call has returned; the last one wins.
+   bool m_isReconnecting = false;
+   std::function<void()> m_afterReconnect;
+   bool m_hasFailed = false; // an error was reported since the reconnect began
 
    bool m_trafficBlocked = false;
    void setTrafficBlocked(bool blocked);
