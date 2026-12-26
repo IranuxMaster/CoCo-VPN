@@ -97,6 +97,7 @@ public:
     using VpnConnection::onAmneziaVpnState;
     using VpnConnection::onServerChange;
     using VpnConnection::checkUplink;
+    using VpnConnection::onServiceState;
 
     bool isAmneziaVpnConnected() const override
     {
@@ -106,6 +107,17 @@ public:
         return otherVpnConnected;
     }
     bool isKillSwitchEnabled() const override { return killSwitch; }
+    bool blockTraffic() override
+    {
+        ++blocks;
+        if (const auto action = std::exchange(duringTheBlock, nullptr)) {
+            action();
+        }
+        return canBlock;
+    }
+    int blocks = 0;
+    bool canBlock = true; // not with the strict kill switch, which blocks by itself
+    std::function<void()> duringTheBlock;
     QString uplink() const override { return network; }
 
     QString network = "wifi"; // empty when there is none
@@ -780,6 +792,196 @@ private slots:
         m_connection->disconnectFromVpn(); // the notice's button
         QCOMPARE(beside.count(), 2);
         QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+    }
+
+    void theServiceEndsDuringAConnection_data()
+    {
+        QTest::addColumn<bool>("waitsForServer");
+        QTest::addColumn<bool>("killSwitch");
+        QTest::addColumn<int>("error");
+        QTest::newRow("connected, kill switch off") << false << false << int(ErrorCode::ServiceStopped);
+        QTest::newRow("connected, kill switch on") << false << true << int(ErrorCode::ServiceStoppedKillSwitchOn);
+        QTest::newRow("reconnecting, kill switch on") << true << true << int(ErrorCode::ServiceStoppedKillSwitchOn);
+    }
+
+    void theServiceEndsDuringAConnection()
+    {
+        QFETCH(bool, waitsForServer);
+        QFETCH(bool, killSwitch);
+        QFETCH(int, error);
+        m_connection->killSwitch = killSwitch;
+        if (waitsForServer) {
+            m_protocol->waits = true;
+            m_connection->reconnectToVpn();
+            QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Reconnecting);
+        }
+
+        m_connection->onServiceState(false);
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(int(m_connection->lastError()), error);
+
+        // What the old protocol still reports does not replace the message, and the network change starts nothing.
+        const int starts = m_protocol->starts;
+        m_protocol->setConnectionState(Vpn::ConnectionState::Disconnected);
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_protocol->starts, starts);
+    }
+
+    // WireGuard notices the end by itself, and the end of the service is seen while that is being handled.
+    void theServiceEndsWhileItIsAsked()
+    {
+        m_connection->duringStateChange = [&] { m_connection->onServiceState(false); };
+        m_protocol->setConnectionState(Vpn::ConnectionState::Disconnected);
+
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::ServiceStopped);
+    }
+
+    // A connection or the notice of a block was there; the new service knows of neither.
+    void theServiceIsBack_data()
+    {
+        QTest::addColumn<bool>("killSwitch");
+        QTest::addColumn<bool>("isLost");
+        QTest::addColumn<bool>("canBlock");
+        QTest::addColumn<bool>("isBlocked");
+        QTest::newRow("connected") << true << false << true << true;
+        QTest::newRow("connected, kill switch off") << false << false << true << false;
+        QTest::newRow("connected, strict kill switch") << true << false << false << false;
+        QTest::newRow("a block was shown") << true << true << true << true;
+    }
+
+    void theServiceIsBack()
+    {
+        QFETCH(bool, killSwitch);
+        QFETCH(bool, isLost);
+        QFETCH(bool, canBlock);
+        QFETCH(bool, isBlocked);
+        m_connection->killSwitch = killSwitch;
+        m_connection->canBlock = canBlock;
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        if (isLost) {
+            emit m_protocol->trafficBlockedChanged(true);
+            m_protocol->setConnectionState(Vpn::ConnectionState::Error);
+            m_connection->setConnectionState(Vpn::ConnectionState::Disconnected); // the user interface showed the message
+            blocked.clear();
+        }
+
+        m_connection->onServiceState(false);
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->blocks, 0);
+        QCOMPARE(blocked.count(), isLost ? 1 : 0); // the notice goes, because it is no longer true
+        blocked.clear();
+        m_connection->setConnectionState(Vpn::ConnectionState::Disconnected);
+
+        // The network change that the new service reports comes first and must not connect.
+        m_connection->onServiceState(true);
+        m_connection->reconnectToVpn();
+        QTRY_COMPARE(m_protocol->stops, 1);
+        QCOMPARE(m_connection->blocks, killSwitch ? 1 : 0);
+        QCOMPARE(blocked.count(), isBlocked ? 1 : 0);
+        m_connection->reconnectToVpn();
+        QTest::qWait(50);
+        QCOMPARE(m_protocol->starts, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+
+        m_connection->disconnectFromVpn(); // the notice's button
+        QCOMPARE(blocked.count(), isBlocked ? 2 : 0);
+    }
+
+    // Both happen while the app still waits for an answer of the old service.
+    void theServiceEndsAndIsBackAtOnce()
+    {
+        m_connection->killSwitch = true;
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        m_connection->duringStateChange = [&] {
+            m_connection->onServiceState(false);
+            m_connection->onServiceState(true);
+        };
+        m_protocol->setConnectionState(Vpn::ConnectionState::Disconnected);
+
+        QTRY_COMPARE(blocked.count(), 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::ServiceStoppedKillSwitchOn);
+    }
+
+    void theServiceEndsAgainDuringTheBlock()
+    {
+        m_connection->killSwitch = true;
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        m_connection->duringTheBlock = [&] {
+            m_connection->onServiceState(false);
+            m_connection->canBlock = false;
+        };
+        m_connection->onServiceState(false);
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(m_connection->blocks, 1);
+        QTest::qWait(50);
+        QCOMPARE(blocked.count(), 0);
+
+        m_connection->canBlock = true;
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(blocked.count(), 1);
+        QCOMPARE(m_connection->blocks, 2);
+    }
+
+    // The connection cannot start, but the block still comes when the service is back.
+    void connectBeforeTheServiceIsBack()
+    {
+        m_connection->killSwitch = true;
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        m_connection->onServiceState(false);
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        m_connection->setConnectionState(Vpn::ConnectionState::Disconnected);
+
+        m_connection->connectToVpn("server", DockerContainer::Awg2, QJsonObject());
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::ServiceStoppedKillSwitchOn);
+        QCOMPARE(m_connection->blocks, 0);
+
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(blocked.count(), 1);
+    }
+
+    // The same from a shown block, which has ended with the service, before the app has shown the message.
+    void connectAsTheServiceEnds()
+    {
+        m_connection->killSwitch = true;
+        emit m_protocol->trafficBlockedChanged(true);
+        m_protocol->setConnectionState(Vpn::ConnectionState::Error);
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+
+        m_connection->onServiceState(false);
+        m_connection->connectToVpn("server", DockerContainer::Awg2, QJsonObject());
+        QCOMPARE(m_connection->lastError(), ErrorCode::ServiceStoppedKillSwitchOn);
+        QCOMPARE(blocked.count(), 1);
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(blocked.count(), 2);
+    }
+
+    void disconnectBeforeTheServiceIsBack()
+    {
+        m_connection->killSwitch = true;
+        m_connection->onServiceState(false);
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        m_connection->disconnectFromVpn();
+        m_connection->onServiceState(true);
+        QTest::qWait(100);
+        QCOMPARE(m_connection->blocks, 0);
+    }
+
+    void theServiceEndsWithoutAConnection()
+    {
+        QSignalSpy state(m_connection.data(), &VpnConnection::connectionStateChanged);
+        m_protocol->duringStop = [&] { m_connection->onServiceState(false); };
+        m_connection->disconnectFromVpn();
+        m_connection->onServiceState(false);
+        QTest::qWait(100);
+
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
+        for (const auto &change : state) {
+            QVERIFY(change.first().value<Vpn::ConnectionState>() != Vpn::ConnectionState::Error);
+        }
     }
 };
 

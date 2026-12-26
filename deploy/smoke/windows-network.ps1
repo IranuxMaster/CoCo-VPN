@@ -287,7 +287,7 @@ try {
 
     # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
-    Register-Later $rescueTask 1080 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    Register-Later $rescueTask 1440 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
     $app = Start-App @('--import', $server.Import, '--connect', '0')
     $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
     Check $connected 'the app connected and a page was fetched through the tunnel'
@@ -355,6 +355,59 @@ try {
     Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
     Test-TakeOver $server 'the new app'
 
+    # The service ends while the app is connected and starts again. The app must say so, block the internet again and go
+    # on from there.
+    Start-Sleep -Seconds 2
+    Check (Invoke-AppButton $app 'Connect') 'the app connects before the service ends'
+    Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched before the service ends'
+    Start-Sleep -Seconds 5
+    Restart-ServiceProcess
+    $back = [System.Diagnostics.Stopwatch]::StartNew()
+    Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says that the service stopped'
+    if ($back.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds ([int](10000 - $back.Elapsed.TotalMilliseconds)) }
+    $probes = Start-Probes
+    Start-Sleep -Seconds 15
+    Stop-Probes $probes
+    $tries = Get-Tries $probes
+    $answers = Get-Answers $probes
+    $probes = $null
+    Check ((Get-Least $tries[0..3]) -ge 50 -and $tries[4] -ge 2) 'the probes asked after the service was back'
+    Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes after the service was back'
+    Check (Invoke-AppButton $app 'Close') 'the message can be closed'
+    Start-Sleep -Seconds 2
+    Check (Test-AppText $app 'Disconnect and unblock the internet') 'the notice is shown'
+    Check (Invoke-AppButton $app 'Connect') 'the app offers to connect after the service was back'
+    Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through the connection after that'
+
+    # Once more, and now the notice's button. The leftovers of the tunnel must not hold the internet back.
+    Start-Sleep -Seconds 5
+    Restart-ServiceProcess
+    Check (Invoke-AppButton $app 'Close') 'the second message can be closed'
+    Start-Sleep -Seconds 5
+    Check (Invoke-AppButton $app 'Disconnect and unblock the internet') 'the notice has its button'
+    Test-ProbesSee 'after the button'
+    Test-NothingLeft
+
+    # With the kill switch off there is only the message, and no notice whose button could end what XRay has left.
+    if ($Method -eq 'XRay') {
+        $app.Kill()
+        $app.WaitForExit()
+        Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'false'
+        $app = Start-App @('--connect', '0')
+        Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched with the kill switch off'
+        Start-Sleep -Seconds 5
+        Restart-ServiceProcess
+        Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says it with the kill switch off'
+        Check (Invoke-AppButton $app 'Close') 'the message can be closed with the kill switch off'
+        Test-ProbesSee 'after the message with the kill switch off'
+        Test-NothingLeft
+        $app.Kill()
+        $app.WaitForExit()
+        Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'true'
+        $app = Start-App @()
+        Start-Sleep -Seconds 5
+    }
+
     # The same with another method. The routes of the tunnel that is left would win against those of the new one.
     if ($Method -eq 'XRay') {
         Start-Sleep -Seconds 2
@@ -414,5 +467,6 @@ try {
     foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
     if ($rules) { $rules | Remove-NetFirewallRule }
 }
+Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the job's limit is 35 min, with the download of the installer
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
 Note 'RESULT: PASSED'

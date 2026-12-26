@@ -85,6 +85,8 @@ namespace amnezia
         TunnelNetworkSetupFailed = 712, // CoCo: the address, DNS, routes or firewall of the tunnel could not be set
         ServerAddressNotFound = 713, // CoCo: the server name has no usable address
         OpenVpnConfigNotAllowed = 714, // CoCo: the OpenVPN profile has an option that serviceInput.cpp does not accept
+        ServiceStopped = 715, // CoCo: the background service ended during a connection
+        ServiceStoppedKillSwitchOn = 716, // CoCo: the same, with the kill switch on
 
         // 3rd party utils errors
         OpenSslFailed = 800,

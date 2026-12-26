@@ -478,6 +478,16 @@ Already installed containers were found on the server. All installed containers 
         <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.</translation>
     </message>
     <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again.</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد. ⁦VPN⁩ خاموش است و اینترنت شما الان محافظت نمی‌شود. دوباره وصل شوید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back.</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد و ⁦VPN⁩ خاموش است. تا وقتی «قطع اضطراری اینترنت» دوباره اینترنت را ببندد، اینترنت شما محافظت نمی‌شود. برای برگشتن ⁦VPN⁩ دوباره وصل شوید.</translation>
+    </message>
+    <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
         <location filename="../ui/utils/notificationHandler.cpp" line="64"/>
         <source>CoCo VPN</source>
@@ -6494,6 +6504,16 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The address of the server was not found. Check your internet connection, or try another network</source>
         <translation>آدرس سرور پیدا نشد. اتصال اینترنت خود را بررسی کنید یا شبکهٔ دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد. ⁦VPN⁩ خاموش است و اینترنت شما الان محافظت نمی‌شود. دوباره وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد و ⁦VPN⁩ خاموش است. تا وقتی «قطع اضطراری اینترنت» دوباره اینترنت را ببندد، اینترنت شما محافظت نمی‌شود. برای برگشتن ⁦VPN⁩ دوباره وصل شوید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>

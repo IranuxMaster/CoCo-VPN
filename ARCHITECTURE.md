@@ -124,6 +124,10 @@ flowchart LR
   (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
   connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
   kill switch the internet stays closed without a tunnel, so nothing is asked.
+- On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
+  the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
+  When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, and the user goes on from
+  the block of a lost connection (`blockAfterServiceLoss`). It does not connect by itself.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

@@ -43,6 +43,8 @@ namespace
 {
     // How soon to look again whether the wait that holds back a request has ended.
     constexpr int pendingRetryMsec = 20;
+    // The service may end while it is asked, and then no answer comes.
+    constexpr int serviceAnswerMsec = 5000;
 }
 
 VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureAppSettingsRepository* appSettingsRepository, QObject *parent)
@@ -191,13 +193,13 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
             case Vpn::ConnectionState::Disconnected:
             case Vpn::ConnectionState::Error: {
                 auto flushDns = iface->flushDns();
-                if (flushDns.waitForFinished() && flushDns.returnValue())
+                if (flushDns.waitForFinished(serviceAnswerMsec) && flushDns.returnValue())
                     qDebug() << "VpnConnection::onConnectionStateChanged: Successfully flushed DNS";
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
                 auto clearSavedRoutes = iface->clearSavedRoutes();
-                if (clearSavedRoutes.waitForFinished() && clearSavedRoutes.returnValue())
+                if (clearSavedRoutes.waitForFinished(serviceAnswerMsec) && clearSavedRoutes.returnValue())
                     qDebug() << "VpnConnection::onConnectionStateChanged: Successfully cleared saved routes";
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to clear saved routes";
@@ -434,6 +436,19 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 {
     m_refusal = ErrorCode::NoError;
     showState(Vpn::ConnectionState::Connecting);
+    if (m_serviceLoss != ServiceLoss::None) {
+        // The block comes first, so that a connection which fails now does not end without it.
+        if (m_isServiceRunning) {
+            blockAfterServiceLoss();
+        }
+        if (m_pendingAction) {
+            return;
+        }
+        if (m_serviceLoss != ServiceLoss::None) {
+            showServiceLoss();
+            return;
+        }
+    }
     const bool isRefused = isAmneziaVpnConnected();
     // The question runs the event loop, so the user may have cancelled meanwhile.
     if (m_pendingAction) {
@@ -599,8 +614,93 @@ void VpnConnection::createProtocolConnections()
     IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> rep) {
         connect(rep.data(), &IpcInterfaceReplica::networkChanged, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
         connect(rep.data(), &IpcInterfaceReplica::wakeup, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
+#ifdef Q_OS_WIN
+        // Directly, because the state of the connection counts at that moment. The replica connects again by itself.
+        if (!m_isServiceWatched) {
+            m_isServiceWatched = true;
+            connect(rep.data(), &QRemoteObjectReplica::stateChanged, this,
+                    [this](QRemoteObjectReplica::State state) { onServiceState(state == QRemoteObjectReplica::Valid); });
+        }
+#endif
     });
 #endif
+}
+
+// The service has ended, or this app has found it again. Called in the middle of any wait for it, so the work comes later.
+void VpnConnection::onServiceState(bool isRunning)
+{
+    m_isServiceRunning = isRunning;
+    const bool isUp = m_connectionState == Vpn::ConnectionState::Connected
+            || m_connectionState == Vpn::ConnectionState::Reconnecting || m_trafficBlocked;
+    if (!isRunning && m_serviceLoss == ServiceLoss::Handled) {
+        m_serviceLoss = ServiceLoss::Shown;
+    } else if (!isRunning && m_serviceLoss == ServiceLoss::None && isUp && m_operation != Operation::Disconnect) {
+        m_serviceLoss = ServiceLoss::Seen;
+    }
+    QTimer::singleShot(0, this, &VpnConnection::handleServiceLoss);
+}
+
+void VpnConnection::handleServiceLoss()
+{
+    if (m_serviceLoss == ServiceLoss::None) {
+        return;
+    }
+    if (isBusy()) {
+        QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::handleServiceLoss);
+        return;
+    }
+    if (m_serviceLoss == ServiceLoss::Seen) {
+        showServiceLoss();
+    }
+    if (m_isServiceRunning) {
+        run(Operation::StateChange, [this] { blockAfterServiceLoss(); });
+    }
+}
+
+void VpnConnection::showServiceLoss()
+{
+    qWarning() << "The service has ended during a connection";
+    m_serviceLoss = ServiceLoss::Shown;
+    if (m_vpnProtocol) {
+        m_vpnProtocol->disconnect(this); // the message is the last word on this connection
+    }
+    setTrafficBlocked(false);
+    refuseConnection(serviceLossError());
+}
+
+// The new service knows nothing of the connection or of a block. With the kill switch on it gets the block that also
+// follows a lost connection, and the user goes on from there.
+void VpnConnection::blockAfterServiceLoss()
+{
+    m_serviceLoss = ServiceLoss::Handled;
+    if (m_vpnProtocol) {
+        m_vpnProtocol->disconnect(this);
+        m_vpnProtocol->stop(); // before the block, which it could end
+        m_vpnProtocol.reset();
+    }
+    const bool isBlocked = isKillSwitchEnabled() && blockTraffic();
+    if (m_serviceLoss == ServiceLoss::Handled) { // otherwise the service has ended again, and its return starts this again
+        m_serviceLoss = ServiceLoss::None;
+        setTrafficBlocked(isBlocked);
+    }
+}
+
+bool VpnConnection::blockTraffic()
+{
+#ifdef AMNEZIA_DESKTOP
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        auto reply = iface->blockTraffic(false);
+        // Without a shorter limit: a late block that the app does not show would leave the user without a way out.
+        return reply.waitForFinished() && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
+ErrorCode VpnConnection::serviceLossError() const
+{
+    return isKillSwitchEnabled() ? ErrorCode::ServiceStoppedKillSwitchOn : ErrorCode::ServiceStopped;
 }
 
 void VpnConnection::appendKillSwitchConfig()
@@ -825,7 +925,7 @@ void VpnConnection::checkUplink()
 }
 
 void VpnConnection::reconnectToVpn() {
-    if (m_vpnProtocol.isNull())
+    if (m_vpnProtocol.isNull() || m_serviceLoss != ServiceLoss::None)
         return;
 
     if (isBusy()) {
@@ -1060,6 +1160,7 @@ void VpnConnection::disconnectFromVpn()
 
 void VpnConnection::doDisconnect()
 {
+    m_serviceLoss = ServiceLoss::None;
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
     IosController::Instance()->disconnectVpn();

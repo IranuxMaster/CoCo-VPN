@@ -2,8 +2,8 @@
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
-# itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, and a wake-up
-# (windows-wake.ps1). Not covered: the app's other
+# itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, a wake-up
+# (windows-wake.ps1) and a service that starts again. Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
 
@@ -999,6 +999,110 @@ function Test-OpenVpn([string]$name, [int]$port) {
     }
 }
 
+# Starts the app with one server, in the given language and with the kill switch on or off, and connects.
+function Start-AppForService($config, [string]$localIp, [string]$language, [bool]$killSwitch) {
+    $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN'
+    Remove-Item -LiteralPath "$settings\Servers" -Recurse -Force -ErrorAction SilentlyContinue
+    New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appLanguage' -PropertyType String -Value $language -Force | Out-Null
+    New-ItemProperty -LiteralPath "$settings\Conf" -Name 'killSwitchEnabled' -PropertyType String -Value "$killSwitch".ToLowerInvariant() -Force | Out-Null
+    $lines = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280')
+    $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
+    $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
+        "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
+    $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+    $start.WorkingDirectory = $InstallRoot
+    @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+    return [System.Diagnostics.Process]::Start($start)
+}
+
+# Ends the service's own process, not the one of a tunnel, and waits until the service runs again.
+function Restart-ServiceProcess {
+    $old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
+    Stop-Process -Id $old -Force
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    do {
+        Start-Sleep -Milliseconds 250
+        # Windows does it after 2 s where the installation has asked for that.
+        if ($watch.Elapsed.TotalSeconds -gt 6) { Start-Service -Name $serviceName -ErrorAction SilentlyContinue }
+        $now = Get-CimInstance Win32_Service -Filter "Name = '$serviceName'"
+    } while ($watch.Elapsed.TotalSeconds -lt 40 -and ($now.State -ne 'Running' -or [int]$now.ProcessId -in 0, $old))
+    Note "  the service runs again after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
+}
+
+# The service ends and starts again while the app is connected.
+function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
+    Note "Tunnel round: $name"
+    $internetIp = Get-InternetIp
+    $peer = $null; $app = $null; $watchdog = $null
+    try {
+        $watchdog = Start-Watchdog 300
+        $peer = Start-Peer $peerExe $port $true
+        $config = $peer.Config
+
+        $app = Start-AppForService $config $localIp 'en_US' $false
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected"
+        Start-Sleep -Seconds 3
+        Restart-ServiceProcess
+        Check (Wait-AppText $app 'background service stopped unexpectedly' 20) "${name}: the app says so"
+        $null = Save-Screenshot 'service-restart.png' -InLog
+        Check (Invoke-AppButton $app 'Close') "${name}: the message can be closed"
+        Start-Sleep -Seconds 3 # the app needs a moment to find the service again
+        Check (Test-Internet $internetIp) "${name}: nothing is blocked with the kill switch off"
+        Check (Invoke-AppButton $app 'Connect') "${name}: the app offers to connect"
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connects again"
+        $app.Kill(); $app.WaitForExit()
+
+        # The same with the kill switch on, in Persian.
+        $name = "$name, kill switch"
+        $app = Start-AppForService $config $localIp 'fa_IR' $true
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected"
+        Start-Sleep -Seconds 3
+        Restart-ServiceProcess
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $probe = Start-Probe $internetIp
+        # A moment without a success can be chance, so the tries of the last second count.
+        do {
+            $successes = $probe.State.Successes; $tries = $probe.State.Tries
+            Start-Sleep -Seconds 1
+            $isBlocked = $probe.State.Successes -eq $successes -and $probe.State.Tries -gt $tries
+        } while (-not $isBlocked -and $watch.Elapsed.TotalSeconds -lt 20)
+        $seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
+        $null = Stop-Probe $probe
+        Check ($isBlocked -and $seconds -le 10) "${name}: the internet is blocked within 10 s of the service's return ($seconds s)"
+        Check (-not (Test-Internet $internetIp)) "${name}: no page loads"
+        Check (Wait-AppText $app 'به‌طور غیرمنتظره متوقف شد' 20) "${name}: the app says that the service stopped"
+        $null = Save-Screenshot 'service-restart-message-fa.png' -InLog
+        Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed"
+        Start-Sleep -Seconds 2
+        $null = Save-Screenshot 'service-restart-notice-fa.png' -InLog
+        Check (Test-AppText $app 'قطع اتصال و باز کردن اینترنت') "${name}: the notice is shown"
+        Check (Invoke-AppButton $app 'اتصال') "${name}: the app offers to connect"
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connects from inside the block"
+
+        Restart-ServiceProcess
+        Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed the second time"
+        Start-Sleep -Seconds 5
+        Check (-not (Test-Internet $internetIp)) "${name}: blocked the second time"
+        Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${name}: the notice has its button"
+        Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
+        $app.Kill(); $app.WaitForExit()
+        Check (-not $watchdog.HasExited) "${name}: the watchdog was not needed"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill() }
+        Stop-Peer $peer
+        Remove-ItemProperty -LiteralPath 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf' -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
+        # The last tunnel outlives the app.
+        try { $service = Connect-Service; Send-Service $service @{ type = 'deactivate' }; $null = Wait-TunnelGone; $service.Pipe.Dispose() } catch { Note "  $($_.Exception.Message)" }
+        if (-not (Wait-Internet $internetIp 15)) {
+            Note '  the internet did not come back: ending the service'
+            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+        }
+        if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+    }
+}
+
 # Every tunnel has a process of its own from the service's program. It must end with the tunnel, or one more stays each time.
 function Test-TunnelProcessesEnded([string]$after) {
     for ($i = 0; $i -lt 20; $i++) {
@@ -1029,7 +1133,7 @@ function Test-AllTunnels {
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
     Note "  peer address: $localIp"
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
-    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886', '31887-31891' -Action Allow
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886', '31887-31892' -Action Allow
     $startedAt = Get-Date
     try {
         Test-KeySearch
@@ -1056,6 +1160,8 @@ function Test-AllTunnels {
         Test-OpenVpn 'OpenVPN' 31886
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        # It removes the imported servers.
+        Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
         # It removes the servers of the rounds before and sets the language itself.
         Test-NameIsText
         Test-TunnelProcessesEnded 'all rounds, also those of the app'

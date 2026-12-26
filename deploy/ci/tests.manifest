@@ -24,8 +24,8 @@ WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
 XrayProtocolTest 40
 BlockedConnectTest 29
-ReconnectTest 42
-NoAnswerTest 7
+ReconnectTest 56
+NoAnswerTest 8
 OpenVpnAnswerLimitTest 23
 OpenVpnFixedAddressTest 14
 RetryForTest 7
