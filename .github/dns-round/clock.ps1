@@ -5,7 +5,9 @@ $watch = [Diagnostics.Stopwatch]::StartNew()
 $record = "$env:ProgramData\clock-record.txt"
 $count = if ($AfterRestart) { 90 } else { 0 }
 function Note([string]$text) { Add-Content -LiteralPath $record -Value "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $text" }
-function Test-Url([string]$url, [string[]]$more = @()) { & curl.exe -s -o NUL -m 3 --connect-timeout 3 @more $url 2>$null; $LASTEXITCODE -eq 0 }
+# While connected the test's server answers every address, so what counts is the page itself.
+function Test-Internet { "$(& curl.exe -s -m 3 --connect-timeout 3 http://www.msftconnecttest.com/connecttest.txt 2>$null)" -match 'Microsoft Connect Test' }
+function Test-Url([string]$url) { & curl.exe -s -o NUL -m 3 --connect-timeout 3 $url 2>$null; $LASTEXITCODE -eq 0 }
 function Save {
     $from = "$env:TEMP\progress.txt"; $zip = "$env:TEMP\progress.zip"; $to = "$env:TEMP\progress.pem"; $script:count++
     Set-Content $from (@(Get-Content $record) + @(foreach ($file in 'times.txt', 'watchdog.txt') { "## $file"; Get-Content "$Directory\$file" -ErrorAction SilentlyContinue }) +
@@ -26,13 +28,14 @@ function Save-Look([string]$title) {
     & netsh.exe interface ipv4 show interfaces | ForEach-Object { Note "netsh $_" }
     Get-Process | Where-Object { $_.Name -match 'CoCo|tun2|openvpn|dnstt|asker|xray|Runner' } | ForEach-Object { Note "process $($_.Name) $($_.Id) $($_.Responding)" }
     $file = "$env:TEMP\filters.xml"; $null = & netsh.exe wfp show filters file=$file 2>&1
-    $found = @(Select-String -LiteralPath $file -Pattern '<name>([^<]*(CoCo|Amnezia|VPN|Block|Allow DNS|Kill)[^<]*)</name>' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-    Note "filters by these names: $($found.Count)"; $found | Group-Object | Select-Object -First 40 | ForEach-Object { Note "filter $($_.Count) x $($_.Name)" }
+    $titles = @(Get-ChildItem $env:ProgramData -Recurse -Filter 'CoCoVPN-service*.log' -ErrorAction SilentlyContinue | Select-String -Pattern 'Filter added:\s+(.+?) : ' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+    $found = @(Select-String -LiteralPath $file -Pattern '<name>([^<]*)</name>' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { [Net.WebUtility]::HtmlDecode($_.Groups[1].Value) } | Where-Object { $_ -in $titles })
+    Note "CoCo's filters: $($found.Count)"; $found | Group-Object | ForEach-Object { Note "filter $($_.Count) x $($_.Name)" }
     foreach ($url in 'http://1.1.1.1/', 'http://www.msftconnecttest.com/connecttest.txt', 'https://api.github.com/') { Note "$url answered: $(Test-Url $url)" }
 }
 if ($AfterRestart) {
     Start-Sleep -Seconds 5; Save-Look 'after a restart'
-    while ($watch.Elapsed.TotalSeconds -lt 300) { if (Test-Url 'http://www.msftconnecttest.com/connecttest.txt') { Save; break }; Start-Sleep -Seconds 2 }
+    while ($watch.Elapsed.TotalSeconds -lt 300) { if (Test-Internet) { Save; break }; Start-Sleep -Seconds 2 }
     return
 }
 Set-Content $record "started $([DateTime]::UtcNow.ToString('HH:mm:ss')), planned: less than 90 s offline at a time"
@@ -53,7 +56,7 @@ $next = 0; $saved = 0.0; $looked = 0.0
 $last = 0.0; $lastTime = [DateTime]::UtcNow; $isOffline = $false
 Save
 while ($watch.Elapsed.TotalSeconds -lt 1000) {
-    $online = Test-Url 'http://www.msftconnecttest.com/connecttest.txt'
+    $online = Test-Internet
     $now = $watch.Elapsed.TotalSeconds
     if ($online) {
         if ($isOffline) {

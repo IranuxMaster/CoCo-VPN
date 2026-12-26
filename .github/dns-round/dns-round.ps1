@@ -24,21 +24,39 @@ function Save-State([string]$when) {
         Get-DnsClientServerAddress | Format-Table InterfaceIndex, InterfaceAlias, AddressFamily, ServerAddresses | Out-String -Width 200
         Get-NetRoute -AddressFamily IPv4 | Format-Table ifIndex, DestinationPrefix, NextHop, RouteMetric | Out-String -Width 200
         Get-DnsClientGlobalSetting | Out-String
-        $events = Join-Path $env:TEMP 'netevents.xml'
-        & netsh.exe wfp show netevents file="$events" timewindow=90 | Out-Null
+        & netsh.exe wfp show netevents file="$env:TEMP\events-$when.xml" timewindow=90 | Out-Null
+        & netsh.exe wfp show filters file="$env:TEMP\filters-$when.xml" | Out-Null
+    } *>&1 | Out-File -LiteralPath $file -Encoding utf8
+}
+# Reading them takes half a minute, so it waits until the machine is online again.
+function Read-State([string]$when) {
+    $file = Join-Path $OutputDirectory "state-$when.txt"; $events = "$env:TEMP\events-$when.xml"; $rules = "$env:TEMP\filters-$when.xml"
+    & {
         $drops = ([xml](Get-Content -LiteralPath $events -Raw)).SelectNodes('//item[header/remotePort="53"]')
         "drops on port 53: $($drops.Count)"
         $drops | ForEach-Object { "$($_.type) $($_.header.ipProtocol) $($_.header.localAddrV4)->$($_.header.remoteAddrV4) $(Split-Path -Leaf "$($_.header.appId.asString)") filter $($_.classifyDrop.filterId) layer $($_.classifyDrop.layerId)" } |
             Group-Object | Sort-Object Count -Descending | Select-Object -First 40 | ForEach-Object { "$($_.Count) x $($_.Name)" }
         $drops | Select-Object -First 2 | ForEach-Object { $_.OuterXml }
         Remove-Item -LiteralPath $events
-        $rules = Join-Path $env:TEMP 'filters2.xml'
-        & netsh.exe wfp show filters file="$rules" | Out-Null
         $ids = @($drops | ForEach-Object { $_.classifyDrop.filterId } | Sort-Object -Unique)
         ([xml](Get-Content -LiteralPath $rules -Raw)).SelectNodes('//filters/item') | Where-Object { $_.filterId -in $ids -or $_.displayData.name -like 'Allow DNS-Server*' } |
             ForEach-Object { "rule $($_.filterId) $($_.displayData.name) | $($_.layerKey) | $(@($_.filterCondition.item | ForEach-Object { "$($_.fieldKey)=$($_.conditionValue.InnerText)" }) -join '; ')" }
         Remove-Item -LiteralPath $rules
-    } *>&1 | Out-File -LiteralPath $file -Encoding utf8
+    } *>&1 | Out-File -LiteralPath $file -Encoding utf8 -Append
+}
+# What CoCo could leave behind: its filters by the names in its log, a rule for port 53, routes, DNS servers of the cards.
+function Get-Left {
+    $rules = "$env:TEMP\filters-left.xml"; & netsh.exe wfp show filters file="$rules" | Out-Null
+    $titles = @(Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | Select-String -Pattern 'Filter added:\s+(.+?) : ' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+    $items = @(([xml](Get-Content -LiteralPath $rules -Raw)).SelectNodes('//filters/item'))
+    Remove-Item -LiteralPath $rules
+    [pscustomobject]@{
+        Titles  = $titles.Count
+        Filters = @($items | Where-Object { "$($_.displayData.name)".Trim() -in $titles } | ForEach-Object { "filter $($_.displayData.name)" })
+        Port53  = @($items | Where-Object { @($_.filterCondition.item | Where-Object { $_.fieldKey -eq 'FWPM_CONDITION_IP_REMOTE_PORT' -and $_.conditionValue.InnerText -match '(^|\D)53$' }).Count } | ForEach-Object { "port 53 $($_.displayData.name)" } | Sort-Object)
+        Routes  = @(Get-NetRoute | Where-Object { $_.DestinationPrefix -notmatch '^(127\.|224\.|255\.|fe80|ff00|::1)' -and $_.InterfaceAlias -notlike 'vEthernet*' } | ForEach-Object { "route $($_.DestinationPrefix) $($_.InterfaceAlias) $($_.NextHop) $($_.RouteMetric)" } | Sort-Object -Unique)
+        Dns     = @(Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses -and $_.InterfaceAlias -notlike 'vEthernet*' -and $_.InterfaceAlias -notlike 'Loopback*' } | ForEach-Object { "dns $($_.InterfaceAlias) $($_.AddressFamily) $($_.ServerAddresses -join ',')" } | Sort-Object)
+    }
 }
 foreach ($file in 'windows-logs.ps1', 'windows-tunnel.ps1', 'windows-wake.ps1') { . (Join-Path $PSScriptRoot "..\..\deploy\smoke\$file") }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -379,7 +397,7 @@ try {
     # GitHub gives up a machine that is offline for about two and a half minutes.
     Set-Content "$env:TEMP\watchdog.ps1" @"
 `$watch = [Diagnostics.Stopwatch]::StartNew(); `$online = 0
-while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 300) {
+while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 85) {
     try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { `$online = `$watch.Elapsed.TotalSeconds } } catch { }
     Start-Sleep -Seconds 2
 }
@@ -398,6 +416,7 @@ Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm
     foreach ($kind in $kinds) { Check ($counts[$kind].other -gt 0) "before the connection: '$kind' is answered" }
 
     & netsh.exe wfp set options netevents=on | Out-Null
+    $leftBefore = Get-Left
     & pktmon.exe comp list | Set-Content "$OutputDirectory\cards.txt"
     & pktmon.exe filter add names -p 53 | Out-Null
     & pktmon.exe filter add tls -p 853 | Out-Null
@@ -467,6 +486,14 @@ while ((Get-Date) -lt `$end) {
     $asker.Process.Kill()
     Stop-Recording 'first'
     Check (Wait-Internet $internetIp 15) 'the internet is there after that'
+    $left = Get-Left
+    Check ($left.Titles -gt 5) "the log names the filters that CoCo adds: $($left.Titles)"
+    foreach ($kind in 'Filters', 'Port53', 'Routes', 'Dns') {
+        $more = @($left.$kind | Where-Object { $_ -notin $leftBefore.$kind }); $gone = @($leftBefore.$kind | Where-Object { $_ -notin $left.$kind })
+        $more | ForEach-Object { Mark "left behind: $_" }; $gone | ForEach-Object { Mark "missing: $_" }
+        Check (-not $more.Count -and -not $gone.Count) "after the disconnect as before the connection: $kind, $(@($left.$kind).Count)"
+    }
+    Read-State 'connected'
     Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'Local Area Connection*' | ForEach-Object { Mark "after the disconnect, metric IPv4 $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric)" }
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
