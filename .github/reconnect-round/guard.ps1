@@ -6,11 +6,11 @@ $dns = Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.Server
 $child = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -NoNewWindow -ArgumentList (@('-NoProfile', '-File', "`"$PSScriptRoot\round.ps1`"",
     '-InstallerPath', "`"$InstallerPath`"", '-OutputDirectory', "`"$OutputDirectory`"", '-Method', $Method, '-KillSwitch', $KillSwitch, '-Part', $Part) + @(if ($AllowServer) { '-AllowServer' }))
 $null = $child.Handle
-# GitHub gives up a machine that is offline for about two and a half minutes, so the guard steps in before that.
+# GitHub gives up a machine that is offline for about 100 s, so the guard steps in before that.
 $watch = [System.Diagnostics.Stopwatch]::StartNew(); $online = 0; $why = ''
 while (-not $child.WaitForExit(2000)) {
     try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { $online = $watch.Elapsed.TotalSeconds } } catch { }
-    if ($watch.Elapsed.TotalSeconds - $online -gt 125) { $why = 'offline for 125 s'; break }
+    if ($watch.Elapsed.TotalSeconds - $online -gt 95) { $why = 'offline for 95 s'; break }
     if ($watch.Elapsed.TotalSeconds -gt $Seconds) { $why = "not finished in $Seconds s"; break }
 }
 if (-not $why) { exit $child.ExitCode }

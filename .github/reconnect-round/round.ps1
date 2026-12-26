@@ -294,12 +294,13 @@ try {
     }
     $index = if ($Part -eq 'question') { '1' } else { '0' }
 
+    if ($Part -eq 'closed') { Start-Sleep -Seconds 75 } # online first: GitHub's program reports about once a minute
     $asker = Start-Asker 'before'; Mark 'before'; Start-Sleep -Seconds 4; $asker.Process.Kill()
     $app = Start-App @('--import', $data, '--connect', $index)
     $button = Find-Button $app $states 60
     $isConnected = (Watch-Button $button 'Connected' 60) -gt 0
     if ($Part -eq 'again') { Mark "first connection $isConnected" } else { Check $isConnected 'the app is connected' }
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds $(if ($Part -eq 'closed') { 1 } else { 3 }) # GitHub gives up a machine that is offline for about 100 s
 
     if ($Part -eq 'reconnect') {
         foreach ($round in 1..$(if ($KillSwitch -eq 'strict') { 2 } else { 3 })) {
@@ -427,12 +428,12 @@ try {
     if ($Part -eq 'closed') {
         # The app was ended, its server went away, and the app is opened again: is there a way out for the user?
         $asker = Start-Asker 'closed'; $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
-        Start-Sleep -Seconds 2
+        Start-Sleep -Seconds 1
         $app.Kill(); $app.WaitForExit(); Mark 'app ended'
         Stop-Server
-        Start-Sleep -Seconds 5
+        Start-Sleep -Seconds 1
         $app = Start-App @(); $button = Find-Button $app $states 60
-        Start-Sleep -Seconds 5; $app.Refresh()
+        Start-Sleep -Seconds 2; $app.Refresh()
         Save-Picture 'opened-again'
         Check ($null -ne $button -and $app.Responding) "opened again: the app's window answers, the button says '$($button.Current.Name)'"
         $from = Get-Now; Press $button
@@ -601,7 +602,7 @@ try {
     $servers | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
     # The service must never end by itself (7031 and 7034: unexpected end), and neither it nor the app may crash.
-    $ends = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' }) +
+    $ends = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7023, 7024, 7031, 7034; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' }) +
         @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCoVPN|tun2socks|dnstt' })
     Check ($ends.Count -eq 0) "no unexpected end of the service and no crash ($($ends.Count))"
     $ends | ForEach-Object { Mark "event $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')) $($_.Id): $(($_.Message -split "`n")[0..3] -join ' ')" }
