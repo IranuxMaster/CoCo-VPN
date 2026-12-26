@@ -375,9 +375,7 @@ function Test-AppText([System.Diagnostics.Process]$app, [string]$text) {
     return $false
 }
 
-# Clicks in the app's window, whose content is always 600 x 800 on Windows. For what has no name that Invoke-AppButton
-# could use. The window is taller than the runner's screen, so it is moved until its lower end is above the taskbar.
-function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y) {
+function Add-MouseType {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     if (-not ('Smoke.Mouse' -as [type])) {
         Add-Type -Namespace Smoke -Name Mouse -MemberDefinition @'
@@ -389,6 +387,12 @@ public struct Point { public int X; public int Y; }
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, System.UIntPtr extra);
 '@
     }
+}
+
+# Clicks in the app's window, whose content is always 600 x 800 on Windows. For what has no name that Invoke-AppButton
+# could use. The window is taller than the runner's screen, so it is moved until its lower end is above the taskbar.
+function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y) {
+    Add-MouseType
     $app.Refresh()
     $window = $app.MainWindowHandle
     $title = New-Object Smoke.Mouse+Point
@@ -405,6 +409,14 @@ public struct Point { public int X; public int Y; }
     [Smoke.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     [Smoke.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 1300
+}
+
+# Makes the app's window as small as it can be. The app keeps it at its smallest size, 360 x 640.
+function Set-AppSmallest([System.Diagnostics.Process]$app) {
+    Add-MouseType
+    $app.Refresh()
+    $null = [Smoke.Mouse]::SetWindowPos($app.MainWindowHandle, [IntPtr](-1), 0, 0, 100, 100, 0)
+    Start-Sleep -Seconds 1
 }
 
 # A server's name is shown as text, whatever it holds: the app must not contact the address of an image in it. Then the
@@ -459,6 +471,28 @@ function Test-NameIsText {
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
         $listener.Stop()
+    }
+}
+
+# The KillSwitch page in both languages, for someone to look at. The app has only the server that Test-NameIsText left.
+function Show-KillSwitchPage {
+    Start-Round 'pictures of the KillSwitch page'
+    $app = $null
+    try {
+        foreach ($language in 'en_US', 'fa_IR') {
+            Set-ItemProperty -Path 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf' -Name 'appLanguage' -Value $language
+            $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
+            Start-Sleep -Seconds 8
+            # Settings (on the other side in Persian), Connection, KillSwitch. The heights fit both languages.
+            foreach ($place in @($(if ($language -eq 'fa_IR') { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
+            $null = Save-Screenshot "killswitch-$language.png" -InLog
+            $app.Kill()
+            Wait-Exit $app
+        }
+    } catch {
+        Note "  no picture: $($_.Exception.Message)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill() }
     }
 }
 
@@ -852,7 +886,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 780
+        $watchdog = Start-Watchdog 900
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
@@ -937,6 +971,21 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         Check ((Wait-OpenVpnGone) -and (Get-OpenVpnCopyCount) -eq 0) "${name}: the configuration is gone after disconnecting"
         $app.Kill(); Wait-Exit $app
+
+        # The server is gone for a while. The kill switch is on: the page says why there is no internet, also in the smallest
+        # window, and disconnecting opens it.
+        Reset-OpenVpnAddress $address
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check (Wait-AppText $app 'متصل' 60) "${name}: connected before the server is gone"
+        $server.Kill(); Wait-Exit $server
+        Check (Wait-AppText $app 'تا برگشتن' 60) "${name}: a long reconnect says that the internet is blocked until the VPN is back"
+        Set-AppSmallest $app
+        $null = Save-Screenshot 'openvpn-reconnecting-small.png' -InLog
+        Check (Invoke-AppButton $app 'در حال اتصال دوباره…') "${name}: the button disconnects during a reconnect"
+        Check (Wait-Internet $internetIp 20) "${name}: the internet works after that"
+        Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended after that"
+        $app.Kill(); Wait-Exit $app
+        $server = Start-OpenVpnServer $directory $serverConfig
 
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -1152,6 +1201,7 @@ function Test-AllTunnels {
         Test-SilentServer 'a server that does not answer' $peerExe $localIp 31892 10
         # It removes the servers of the rounds before and sets the language itself.
         Test-NameIsText
+        Show-KillSwitchPage
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Test-Logs
     } finally {
