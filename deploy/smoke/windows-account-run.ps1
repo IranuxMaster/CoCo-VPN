@@ -6,21 +6,23 @@ $ErrorActionPreference = 'Stop'
 $result = @{}
 $name = if ($Elevated) { 'elevated' } else { 'result' }
 try {
-    # These names can still lead to the folders of the account that started this one.
-    $local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
-    $env:LOCALAPPDATA = $local
-    $env:APPDATA = [Environment]::GetFolderPath('ApplicationData', 'Create')
-    $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile', 'Create')
-    $env:TEMP = $env:TMP = Join-Path $local 'Temp'
-    $null = New-Item -ItemType Directory -Force -Path $env:TEMP
-    $null = [Environment]::GetFolderPath('Desktop', 'Create')
+    # These names still lead to the folders of the account that started this one, and Windows itself follows them. The folder
+    # of this account stands in the list of profiles.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $list = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+    $env:USERPROFILE = (Get-ItemProperty -LiteralPath "$list\$($identity.User.Value)").ProfileImagePath
+    $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+    $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+    $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+    $env:USERNAME = $identity.Name.Split('\')[-1]
+    $env:HOMEPATH = $env:USERPROFILE.Substring(2)
+    foreach ($folder in $env:APPDATA, $env:TEMP, (Join-Path $env:USERPROFILE 'Desktop')) { $null = New-Item -ItemType Directory -Force -Path $folder }
 
     Add-Type -Namespace Smoke -Name Token -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("advapi32.dll")]
 static extern bool GetTokenInformation(System.IntPtr token, int kind, out int value, int size, out int needed);
 public static int GetElevationType(System.IntPtr token) { int value, needed; return GetTokenInformation(token, 18, out value, 4, out needed) ? value : 0; }
 '@
-    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $result.elevation = [Smoke.Token]::GetElevationType($identity.Token) # 1: Windows makes no difference, 2: elevated, 3: limited
     $result.isAdministrator = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $result.owner = $identity.Owner.Value
