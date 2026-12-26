@@ -37,8 +37,9 @@ Never taken from upstream: its paid and free services, gateway, news, update fee
 - **On request only:** upstream features. The default is no.
 - **Never as it is:** work on an unmerged upstream branch. It is a reference for our own change, with our own review.
 
-**Rhythm.** A review every two weeks and at every upstream release. It gives a verdict per item (take, later, not
-ours) in a private list, and ends at once when nothing is new. **Immediate** (looked at within two days, a fixed
+**Rhythm.** No schedule (the owner's decision, 2026-12-27). A review is done by hand before a release of ours, or when
+the owner asks for one. It gives a verdict per item (take, later, not ours) in a private list, and ends at once when
+nothing is new. **Immediate** (looked at within two days, a fixed
 build within a week): a security fix rated high for a shipped platform or for users' servers, a flaw in a core
 library that our use reaches, or a connection method that stops working in Iran while a fix exists.
 
@@ -78,6 +79,7 @@ library that our use reaches, or a connection method that stops working in Iran 
 | Date | Upstream `dev` reviewed up to | Size since the base, outside `client/3rd/` and `client/translations/` |
 |---|---|---|
 | 2026-12-24 | `e99f13bf` (2026-12-22) | 71 commits in total, 513 files, +35.3k / -24.4k lines |
+| 2026-12-26 | `e99f13bf`, unchanged | as above |
 
 **Ports taken.** A port is listed here once a build that contains it is released.
 

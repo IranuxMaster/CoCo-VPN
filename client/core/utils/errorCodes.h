@@ -87,6 +87,7 @@ namespace amnezia
         OpenVpnConfigNotAllowed = 714, // CoCo: the OpenVPN profile has an option that serviceInput.cpp does not accept
         ServiceStopped = 715, // CoCo: the background service ended during a connection
         ServiceStoppedKillSwitchOn = 716, // CoCo: the same, with the kill switch on
+        TunnelNoAnswerStillTrying = 717, // CoCo: the VPN is on and keeps trying (Android DNS tunnel)
 
         // 3rd party utils errors
         OpenSslFailed = 800,

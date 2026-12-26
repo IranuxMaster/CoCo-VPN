@@ -400,10 +400,16 @@ check_lost_server() {
     sudo docker pause coco-ci-dnstt > /dev/null
     adb shell svc wifi enable
     sleep 100
-    # "server" and "answer", from the message of error 707
+    # "server" and "answer", from the message of error 717
     wait_for_text "$1-no-answer" 'سرور' 'پاسخ'
     says_reconnecting
     in_vpn 2000 "$RESOLVER" || fail "The shell has another route than expected after the message"
+    # The longest message of this test must fit a small phone too: 360 x 640 points. "try", its last word but one, must be there.
+    adb shell wm size 720x1280
+    adb shell wm density 320
+    wait_for_text "$1-no-answer-small" 'سرور' 'پاسخ' 'امتحان'
+    adb shell wm size reset
+    adb shell wm density reset
     sudo docker unpause coco-ci-dnstt > /dev/null
     wait_for_data "after the message"
     # Closes the message
