@@ -78,6 +78,8 @@ public:
     QString routeGateway() const;
     QString vpnGateway() const;
     QString vpnLocalAddress() const;
+    // CoCo: the DNS servers of this connection, "dns1" and "dns2" of its configuration.
+    QStringList dnsServers() const;
 
     static VpnProtocol* factory(amnezia::DockerContainer container, const QJsonObject &configuration);
 
