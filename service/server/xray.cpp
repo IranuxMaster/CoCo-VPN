@@ -1,6 +1,8 @@
 #include "xray.h"
 #include "core/utils/networkUtilities.h"
+#include "core/utils/utilities.h"
 #include "logMask.h"
+#include "router.h"
 #ifdef Q_OS_MAC
 #include "router_mac.h"
 #endif
@@ -65,6 +67,8 @@ namespace
 bool Xray::startXray(const QString &cfg)
 {
     qDebug() << "Xray::startXray()";
+    endLeftTunnel();
+
     const auto gatewayAndIface = NetworkUtilities::getGatewayAndIface();
     const QString defaultGateway = gatewayAndIface.first;
     const QNetworkInterface defaultIface = gatewayAndIface.second;
@@ -103,15 +107,6 @@ bool Xray::startXray(const QString &cfg)
 
     amnezia_xray_setloghandler(ctxLogHandler, this);
 
-    // An app that ended while connected has not stopped its XRay. A new configuration would replace that one without
-    // closing it, and its connections would stay for as long as the service runs.
-    if (m_isConfigured) {
-        qDebug() << "[xray] stopping the one of an earlier connection";
-        if (auto err = amnezia_xray_stop(); err != nullptr) {
-            amnezia_xray_free(err);
-        }
-        m_isConfigured = false;
-    }
 
     QByteArray bytes = cfg.toUtf8();
     if (auto err = amnezia_xray_configure(bytes.data()); err != nullptr) {
@@ -129,6 +124,20 @@ bool Xray::startXray(const QString &cfg)
     }
 
     return true;
+}
+
+void Xray::endLeftTunnel()
+{
+#ifdef Q_OS_WIN
+    // First, because its routes lead to that XRay. A start that fails after this leaves the internet working.
+    if (Utils::killProcessByName(Utils::tun2socksPath())) {
+        Router::StartRoutingIpv6();
+    }
+#endif
+    if (m_isConfigured) {
+        qDebug() << "[xray] ending the one of an earlier connection";
+        stopXray();
+    }
 }
 
 bool Xray::stopXray()

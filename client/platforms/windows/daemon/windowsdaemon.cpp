@@ -26,6 +26,7 @@
 #include "platforms/windows/daemon/windowsfirewall.h"
 #include "platforms/windows/daemon/windowssplittunnel.h"
 #include "windowsfirewall.h"
+#include "xray.h"
 
 #include "core/utils/networkUtilities.h"
 
@@ -62,6 +63,7 @@ WindowsDaemon::~WindowsDaemon() {
 }
 
 bool WindowsDaemon::activate(const InterfaceConfig& config) {
+  Xray::getInstance().endLeftTunnel();
   if (!config.m_killSwitchEnabled) {
     m_firewallManager->endBlock();
   }

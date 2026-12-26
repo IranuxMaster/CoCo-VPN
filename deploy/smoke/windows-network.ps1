@@ -226,7 +226,27 @@ function Test-AppRuns([string]$when) {
         Where-Object { $_.Message -match $appName } | Select-Object -First 3 | ForEach-Object { Note "  crash record: $(($_.Message -split "`r?`n")[0..4] -join ' | ')" }
 }
 
+# After Connect in an app that was started beside the tunnel of the one before, with the probes running since before that:
+# the new tunnel works, and Disconnect leaves nothing.
+function Test-TakeOver($server, [string]$who) {
+    Start-Sleep -Seconds 15
+    Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) "a page was fetched through the connection of $who"
+    Stop-Probes $script:probes
+    $tries = Get-Tries $script:probes
+    $answers = Get-Answers $script:probes
+    $script:probes = $null
+    Note "  questions to the internet: $($tries -join ', ')"
+    Check ((Get-Least $tries[0..3]) -ge 100 -and $tries[4] -ge 3) 'the probes asked all the time'
+    Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
+    Check (Invoke-AppButton $app 'Connected') "$who shows that it is connected, and can be disconnected"
+    Test-ProbesSee "after $who disconnected"
+    Check (Wait-For { -not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Where-Object Id -ne $foreign.Id) -and (Get-TunnelServiceCount) -eq 0 } 10) 'no tunnel is left behind'
+    Check (Wait-For { -not (Get-NetAdapter -Name 'tun2*' -ErrorAction SilentlyContinue) } 10) 'no network adapter is left behind'
+    Check (Wait-For { -not (Get-NetRoute -DestinationPrefix '2000::/4', '3000::/4' -ErrorAction SilentlyContinue) } 10) 'no route is left behind'
+}
+
 $server = $null
+$other = $null
 $app = $null
 $probes = $null
 $rules = @()
@@ -251,7 +271,7 @@ try {
 
     # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
-    Register-Later $rescueTask 600 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    Register-Later $rescueTask 780 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
     $app = Start-App @('--import', $server.Import, '--connect', '0')
     $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
     Check $connected 'the app connected and a page was fetched through the tunnel'
@@ -312,16 +332,27 @@ try {
     go build -o "$foreignDirectory\tun2socks.exe" "$foreignDirectory\main.go"
     if ($LASTEXITCODE -ne 0) { throw 'the stand-in program was not built' }
     $foreign = Start-Process -FilePath "$foreignDirectory\tun2socks.exe" -WindowStyle Hidden -PassThru
+    $probes = Start-Probes
+    Start-Sleep -Seconds 3
     $app = Start-App @()
     Start-Sleep -Seconds 5
     Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
-    Start-Sleep -Seconds 15
-    Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) 'a page was fetched through the connection of the new app'
-    Check (Invoke-AppButton $app 'Connected') 'the new app shows that it is connected, and can be disconnected'
-    Test-ProbesSee 'after the new app disconnected'
-    Check (Wait-For { -not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Where-Object Id -ne $foreign.Id) -and (Get-TunnelServiceCount) -eq 0 } 10) 'no tunnel is left behind'
-    Check (Wait-For { -not (Get-NetAdapter -Name 'tun2*' -ErrorAction SilentlyContinue) } 10) 'no network adapter is left behind'
-    Check (Wait-For { -not (Get-NetRoute -DestinationPrefix '2000::/4', '3000::/4' -ErrorAction SilentlyContinue) } 10) 'no route is left behind'
+    Test-TakeOver $server 'the new app'
+
+    # The same with another method. The routes of the tunnel that is left would win against those of the new one.
+    if ($Method -eq 'XRay') {
+        $other = Start-AwgServer
+        Start-Sleep -Seconds 2
+        Check (Invoke-AppButton $app 'Connect') 'the app connects with XRay again'
+        Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay again'
+        Start-Sleep -Seconds 8
+        $app.Kill()
+        $app.WaitForExit()
+        $probes = Start-Probes
+        Start-Sleep -Seconds 3
+        $app = Start-App @('--import', $other.Import, '--connect', '1')
+        Test-TakeOver $other 'the app with AmneziaWG'
+    }
     Check (-not $foreign.HasExited) 'a program of the same name in another folder is still running'
     Check (-not (Test-Path -LiteralPath $rescueMark)) 'the app, not the rescue task, ended the connection'
 } catch {
@@ -333,7 +364,7 @@ try {
     if ($app -and -not $app.HasExited) { $app.Kill() }
     if ($foreign -and -not $foreign.HasExited) { $foreign.Kill() }
     if ($failures.Count) { Get-Process -Name $serviceName, 'tun2socks' -ErrorAction SilentlyContinue | Stop-Process -Force }
-    if ($server) { $server.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
+    foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
     if ($rules) { $rules | Remove-NetFirewallRule }
 }
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }

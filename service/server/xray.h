@@ -15,6 +15,10 @@ public:
     bool startXray(const QString& cfg);
     bool stopXray();
 
+    // Every connection calls this first. An app that ended while connected with XRay or the DNS tunnel has left tun2socks
+    // (Windows) and XRay running, and their routes would win against those of the new tunnel. The firewall stays as it is.
+    void endLeftTunnel();
+
 private:
     static void ctxSockCallback(uintptr_t fd, void* ctx) {
         reinterpret_cast<Xray*>(ctx)->sockCallback(fd);

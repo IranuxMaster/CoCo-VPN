@@ -321,12 +321,6 @@ bool IpcServer::xrayStart(const QString& cfg)
     qDebug() << "IpcServer::xrayStart";
 #endif
 
-#ifdef Q_OS_WIN
-    // The tunnel of an app that ended while connected is still there. Its routes lead to the XRay that is replaced now,
-    // so it ends first, and a start that fails leaves the internet working.
-    Utils::killProcessByName(amnezia::permittedProcessPath(amnezia::PermittedProcess::Tun2Socks));
-#endif
-
     return Xray::getInstance().startXray(cfg);
 }
 

@@ -580,6 +580,10 @@ bool RouterWin::StartRoutingIpv6()
         [](bool &result, bool success) {
             result = result && success;
         }, true);
+
+        // Otherwise it could remove a route that the next connection has just added.
+        res.waitForFinished();
+        return res.result();
     }
 
     return false;
