@@ -68,6 +68,7 @@ const val MSG_VPN_CONFIG = "VPN_CONFIG"
 const val MSG_ERROR = "ERROR"
 const val MSG_ERROR_CODE = "ERROR_CODE"
 // keep synchronized with amnezia::ErrorCode in errorCodes.h
+const val ERROR_CODE_NO_ANSWER = 706
 const val ERROR_CODE_VPN = 1000
 const val ERROR_CODE_LIBRARY = 1001
 const val MSG_SAVE_LOGS = "SAVE_LOGS"
@@ -116,6 +117,11 @@ open class AmneziaVpnService : VpnService() {
 
     // The activity starts the service first and connects to it after, so a quick failure can come before it listens.
     private var undeliveredError: Message? = null
+
+    // Started by Android and not by a person, or "always-on VPN" is chosen for CoCo in Android's settings: it keeps
+    // trying, because nobody would notice that the VPN is off.
+    private var isAutomaticStart = false
+    private var connectionNumber = 0
 
     private val isActivityConnected
         get() = clientMessengers.any { it.value.name == ACTIVITY_MESSENGER_NAME }
@@ -232,17 +238,19 @@ open class AmneziaVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val isAlwaysOn = intent != null && intent.action == SERVICE_INTERFACE
+        val isAlwaysOnStart = intent != null && intent.action == SERVICE_INTERFACE
+        // Android starts the service again by itself when its process was stopped while the VPN was in use.
+        val isRestart = flags and START_FLAG_REDELIVERY != 0
 
-        if (isAlwaysOn) {
+        if (isAlwaysOnStart) {
             Log.d(TAG, "Start service via Always-on")
-            connect()
+            connect(isAutomatic = true)
         } else if (intent?.getBooleanExtra(AFTER_PERMISSION_CHECK, false) == true) {
             Log.d(TAG, "Start service after permission check")
-            connect()
+            connect(isAutomatic = isRestart)
         } else {
-            Log.d(TAG, "Start service")
-            connect(intent?.getStringExtra(MSG_VPN_CONFIG))
+            Log.d(TAG, if (isRestart) "Start service again" else "Start service")
+            connect(intent?.getStringExtra(MSG_VPN_CONFIG), isAutomatic = isRestart)
         }
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID,
@@ -496,17 +504,17 @@ open class AmneziaVpnService : VpnService() {
     }
 
     @MainThread
-    private fun connect(vpnConfig: String? = null) {
+    private fun connect(vpnConfig: String? = null, isAutomatic: Boolean = false) {
         if (vpnConfig == null) {
-            connectToVpn(Prefs.load(PREFS_CONFIG_KEY))
+            connectToVpn(Prefs.load(PREFS_CONFIG_KEY), isAutomatic)
         } else {
             Prefs.save(PREFS_CONFIG_KEY, vpnConfig)
-            connectToVpn(vpnConfig)
+            connectToVpn(vpnConfig, isAutomatic)
         }
     }
 
     @MainThread
-    private fun connectToVpn(vpnConfig: String) {
+    private fun connectToVpn(vpnConfig: String, isAutomatic: Boolean) {
         // A reconnection may wait for the server for long; a second start would only get in its way.
         if (isConnected || protocolState.value in setOf(CONNECTING, RECONNECTING)) return
 
@@ -537,6 +545,9 @@ open class AmneziaVpnService : VpnService() {
         }
 
         undeliveredError = null
+        serviceNotification.cancelNoAnswer()
+        isAutomaticStart = isAutomatic || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isAlwaysOn)
+        val number = ++connectionNumber
         protocolState.value = CONNECTING
 
         if (!checkPermission()) {
@@ -549,7 +560,7 @@ open class AmneziaVpnService : VpnService() {
             disconnectionJob = null
 
             vpnProto?.protocol?.let { protocol ->
-                protocol.initialize(applicationContext, protocolState, ::onError, ::onNoAnswer)
+                protocol.initialize(applicationContext, protocolState, ::onError) { onNoAnswer(number) }
                 protocol.startVpn(config, Builder(), ::protect)
             }
         }
@@ -594,6 +605,29 @@ open class AmneziaVpnService : VpnService() {
         }
     }
 
+    private fun onNoAnswer(number: Int) {
+        mainScope.launch {
+            if (number != connectionNumber || protocolState.value !in setOf(CONNECTING, RECONNECTING)) return@launch
+            if (isAutomaticStart || protocolState.value == RECONNECTING) {
+                // The VPN stays on and keeps trying; the app shows a message.
+                Log.w(TAG, "The server does not answer, keep trying")
+                clientMessengers.send(ServiceEvent.NO_ANSWER)
+                return@launch
+            }
+            Log.w(TAG, "The server did not answer")
+            // A person who has left the app gets a notification. It comes first, because the service may stop itself after
+            // the disconnection. The app's message waits until the phone has its internet back.
+            val isNotified = !isActivityConnected
+            if (isNotified) serviceNotification.showNoAnswer(serverName)
+            disconnect()
+            disconnectionJob?.join()
+            if (number == connectionNumber && !isNotified && !isActivityConnected) {
+                serviceNotification.showNoAnswer(serverName)
+            }
+            if (number == connectionNumber) onError("The server did not answer", ERROR_CODE_NO_ANSWER)
+        }
+    }
+
     /**
      * Utils methods
      */
@@ -610,13 +644,6 @@ open class AmneziaVpnService : VpnService() {
             }
             if (!isActivityConnected) undeliveredError = packError()
             clientMessengers.send(packError)
-        }
-    }
-
-    // The VPN stays on and keeps trying; the app shows a message.
-    private fun onNoAnswer() {
-        mainScope.launch {
-            if (protocolState.value == RECONNECTING) clientMessengers.send(ServiceEvent.NO_ANSWER)
         }
     }
 
