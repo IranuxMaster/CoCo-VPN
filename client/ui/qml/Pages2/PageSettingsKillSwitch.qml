@@ -100,6 +100,9 @@ PageType {
 
                 text: qsTr("You can rely on it only while CoCo VPN is running. If your internet does not work after CoCo VPN was closed, open CoCo VPN again.")
                 color: AmneziaStyle.color.mutedGray
+
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
 
             ParagraphTextType {
