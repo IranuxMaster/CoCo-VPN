@@ -13,13 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  Close:
+  Tray:
     runs-on: windows-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        round: [ends, install]
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -29,10 +25,10 @@ jobs:
       - name: Get the installer
         uses: actions/download-artifact@v8
         with:
-          pattern: 'CoCoVPN_*_windows_x64.exe'
+          artifact-ids: 17908747671 # commit d042f4c
           path: installer
           merge-multiple: true
-          run-id: 51931694766 # the same product code
+          run-id: 51938982620
           github-token: ${{ github.token }}
 
       - name: Measure
@@ -40,10 +36,10 @@ jobs:
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          & .\deploy\smoke\windows-close-${{ matrix.round }}.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\close"
+          & .\deploy\smoke\windows-tray-trial.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\tray"
 
       - name: Where it stood
         if: always()
         timeout-minutes: 10
         shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\close" -Finish'
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\tray" -Finish'
