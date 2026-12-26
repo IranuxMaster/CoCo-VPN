@@ -192,6 +192,7 @@ function Save-Picture([string]$name) {
     [System.Drawing.Graphics]::FromImage($full).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
     $stream = New-Object System.IO.MemoryStream
     $full.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    [System.IO.File]::WriteAllBytes((Join-Path $OutputDirectory "$name.jpg"), $stream.ToArray())
     Add-Content -LiteralPath (Join-Path $OutputDirectory 'zpictures.txt') -Value "PIC $name $([Convert]::ToBase64String($stream.ToArray()))"
 }
 # --- the other program
@@ -445,7 +446,8 @@ try {
         if (Wait-AppText $app 'ErrorCode' 1) { $close = Find-Button $app @('Close') 5; if ($close) { Press $close; Start-Sleep -Seconds 1; Save-Picture 'message-closed' } }
         $leave = Find-Button $app @($unblock) 10
         Check ($null -ne $leave) 'no server: the notice with its button is there'
-        Mark "blocked: $((Get-Answers $asker $failed (Get-Now)).Other.Count) answers from outside"
+        $during = Get-Answers $asker $from (Get-Now)
+        Check ($during.Asked -gt 0 -and $during.Other.Count -eq 0) "no server: nothing from outside reached the other program from the press on ($($during.Asked) questions)"
         $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
         Check ($service.State -eq 'Running' -and $service.ProcessId -eq $servicePid) 'no server: the service runs, as the same process'
         $length = (Get-Item -LiteralPath $serviceLog).Length; $pressed = Get-Now

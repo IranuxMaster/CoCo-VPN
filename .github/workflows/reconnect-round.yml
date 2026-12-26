@@ -65,3 +65,11 @@ jobs:
         shell: pwsh
         run: |
           & .\.github\reconnect-round\guard.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }} ${{ matrix.allow }}
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures-${{ matrix.method }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/round/*.jpg
+          if-no-files-found: warn
+          retention-days: 7

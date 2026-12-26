@@ -25,6 +25,7 @@ function Save-Picture([string]$name) {
     $full = New-Object System.Drawing.Bitmap $all.Width, $all.Height
     [System.Drawing.Graphics]::FromImage($full).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
     $stream = New-Object System.IO.MemoryStream; $full.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    [System.IO.File]::WriteAllBytes("$OutputDirectory\$name.jpg", $stream.ToArray())
     Add-Content "$OutputDirectory\zpictures.txt" "PIC $name $([Convert]::ToBase64String($stream.ToArray()))"
 }
 Save-Picture 'guard-as-it-is'
