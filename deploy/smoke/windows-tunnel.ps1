@@ -791,6 +791,25 @@ function Test-OpenVpn([string]$name, [int]$port) {
     }
 }
 
+# Every tunnel has a process of its own from the service's program. It must end with the tunnel, or one more stays each time.
+function Test-TunnelProcessesEnded([string]$after) {
+    for ($i = 0; $i -lt 20; $i++) {
+        $count = @(Get-Process -Name $serviceName -ErrorAction SilentlyContinue).Count
+        if ($count -eq 1) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    Check ($count -eq 1) "after ${after}: only the service's own process is left (processes: $count)"
+}
+
+# When the service's processes ended unexpectedly during the rounds, by Windows' own record. The rounds end some themselves.
+function Show-ServiceEnds([DateTime]$since) {
+    $filters = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $since },
+        @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since }
+    $filters | ForEach-Object { Get-WinEvent -FilterHashtable $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Message -match 'CoCo' } |
+        Sort-Object TimeCreated | ForEach-Object {
+            Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($_.ProviderName) $($_.Id): $((($_.Message -split "`r?`n")[0..3]) -join ' | ')" }
+}
+
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -803,17 +822,21 @@ function Test-AllTunnels {
     Note "  peer address: $localIp"
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886' -Action Allow
+    $startedAt = Get-Date
     try {
         Start-LogCheck
         Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 31879 $true $false
+        Test-TunnelProcessesEnded 'two connections and a refused server'
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        Test-TunnelProcessesEnded 'all rounds, also those of the app'
+        Show-ServiceEnds $startedAt
         Test-Logs
     } finally {
         Stop-LogCheck
