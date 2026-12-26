@@ -53,6 +53,9 @@ env:
 
 jobs:
   Build-Windows:
+    permissions:
+      contents: read
+      statuses: write
     runs-on: windows-latest
     timeout-minutes: 180
     env:
@@ -122,7 +125,11 @@ jobs:
       - name: Smoke test (install, open, uninstall)
         timeout-minutes: 60
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', 'deploy\smoke\heartbeat.ps1', "$env:RUNNER_TEMP\smoke", $PID
+          $env:GH_TOKEN = ''
           $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
           try {
             & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
