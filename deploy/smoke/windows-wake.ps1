@@ -33,7 +33,6 @@ function Get-WakeUpLogLineCount([int]$wanted) {
     return $lines
 }
 
-# After the round of the app, which imported the first server.
 function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
     Note "Tunnel round: $name"
     $peer = $null
@@ -48,15 +47,16 @@ function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
         $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
             "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
-        # An earlier round leaves the app in Persian; the texts below are English.
+        # Earlier rounds leave their servers, and the app in Persian; the texts below are English.
         $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+        Remove-Item -LiteralPath 'HKCU:\Software\CoCoVPN\CoCoVPN\Servers' -Recurse -Force -ErrorAction SilentlyContinue
         if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
         @{ appLanguage = 'en_US'; saveLogs = 'true'; logEnableDate = (Get-Date -Format s) }.GetEnumerator() |
             ForEach-Object { New-ItemProperty -LiteralPath $settings -Name $_.Key -PropertyType String -Value $_.Value -Force | Out-Null }
         $logged = Get-WakeUpLogLineCount 1
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
-        @('--import', ($lines -join "`n"), '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
+        @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected"
         Check ((Get-WakeUpLogLineCount ($logged + 1)) -gt $logged) "${name}: the service's log says that the notice is registered"
