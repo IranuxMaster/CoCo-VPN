@@ -23,13 +23,13 @@ PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
-XrayProtocolTest 40
+XrayProtocolTest 42
 BlockedConnectTest 30
 StrictOptionOffTest 7
 KillSwitchQuestionTest 16
 AllowedDnsRestoreTest 7
 AllowedDnsPageTest 4
-ReconnectTest 56
+ReconnectTest 59
 NoAnswerTest 8
 OpenVpnAnswerLimitTest 23
 OpenVpnFixedAddressTest 27
