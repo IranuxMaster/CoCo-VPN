@@ -517,9 +517,8 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     // The kill switch of an app that ended while connected still protects the user. This start replaces that tunnel, so
     // it begins like a retry: if it fails, the traffic stays blocked until the user disconnects.
     const bool isFirstStart = std::exchange(m_isFirstStart, false);
-    const bool isTakeOver = isFirstStart && !m_trafficBlocked && isKillSwitchEnabled() && canStartBlocked(container)
-            && isTunnelLeft();
-    if (m_trafficBlocked || isTakeOver) {
+    const bool isTakeOver = isFirstStart && !m_trafficBlocked && isKillSwitchEnabled() && isTunnelLeft();
+    if (m_trafficBlocked || (isTakeOver && canStartBlocked(container))) {
         setServerAddress(hostName, m_remoteAddress);
     }
     appendKillSwitchConfig();
@@ -531,14 +530,20 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     // The service itself replaces a tunnel when WireGuard starts. The other methods read the gateway and the DNS servers of
     // this computer first, and those must not be the ones of the old tunnel.
     if (isFirstStart && container != DockerContainer::WireGuard && !ContainerUtils::isAwgContainer(container)) {
-        if (isTakeOver && !XrayProtocol::holdTraffic(m_vpnConfiguration, false)
-            && !m_appSettingsRepository->isStrictKillSwitchEnabled()) {
+        const bool isBlockNeeded = isTakeOver && !m_appSettingsRepository->isStrictKillSwitchEnabled();
+        if (isBlockNeeded && !holdTraffic()) {
             // Without the block, the end of the old tunnel would open the internet.
             m_isFirstStart = true;
             refuseConnection(ErrorCode::TunnelNetworkSetupFailed);
             return;
         }
         endLeftTunnel();
+        if (isBlockNeeded && !canStartBlocked(container)) {
+            // From here on it is like a lost connection: the next Connect asks the user before it opens the internet.
+            setTrafficBlocked(true);
+            refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+            return;
+        }
     }
 #endif
 
@@ -557,7 +562,7 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         }
         endTrafficBlock();
     }
-    if (isTakeOver && XrayProtocol::holdTraffic(m_vpnConfiguration, false)) {
+    if (isTakeOver && canStartBlocked(container) && holdTraffic()) {
         m_vpnProtocol->takeTrafficBlock();
     }
 #elif defined Q_OS_ANDROID
@@ -928,7 +933,7 @@ bool VpnConnection::isTunnelLeft() const
 }
 
 // The service does what it is asked in order, so without an answer in time the old tunnel still ends before the new one starts.
-void VpnConnection::endLeftTunnel() const
+void VpnConnection::endLeftTunnel()
 {
 #ifdef Q_OS_WIN
     IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
@@ -937,6 +942,15 @@ void VpnConnection::endLeftTunnel() const
             qWarning() << "VpnConnection::endLeftTunnel: no answer yet, or a tunnel is still there";
         }
     });
+#endif
+}
+
+bool VpnConnection::holdTraffic()
+{
+#ifdef AMNEZIA_DESKTOP
+    return XrayProtocol::holdTraffic(m_vpnConfiguration, false);
+#else
+    return false;
 #endif
 }
 

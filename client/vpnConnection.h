@@ -89,8 +89,9 @@ protected:
     // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
     virtual bool isAmneziaVpnConnected() const;
     virtual bool isKillSwitchEnabled() const;
-    bool isTunnelLeft() const;
-    void endLeftTunnel() const;
+    virtual bool isTunnelLeft() const;
+    virtual void endLeftTunnel();
+    virtual bool holdTraffic();
     bool m_isFirstStart = true; // since the app was started
     void onAmneziaVpnState(bool isConnected);
     // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.

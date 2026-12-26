@@ -21,7 +21,7 @@ AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
 XrayProtocolTest 40
-BlockedConnectTest 27
+BlockedConnectTest 29
 ReconnectTest 42
 NoAnswerTest 7
 OpenVpnAnswerLimitTest 23
