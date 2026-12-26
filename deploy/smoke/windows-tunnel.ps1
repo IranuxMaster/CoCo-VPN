@@ -996,14 +996,13 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $tunnelAddress = @(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue)
         Check ($tunnelAddress.Count -eq 1) "${name}: the tunnel has its address"
         Check ($tunnelAddress.Count -eq 1 -and $tunnelAddress[0].PrefixOrigin -eq 'Manual') "${name}: OpenVPN set the address itself, without DHCP"
         $tunnelDns = @($tunnelAddress | ForEach-Object { (Get-DnsClientServerAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).ServerAddresses })
         Check ($tunnelDns -contains '10.77.0.1') "${name}: the tunnel has the profile's DNS server"
         $null = Save-Screenshot 'openvpn-connected.png' -InLog
-        Start-Sleep -Seconds 70
-        Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
         Check ((Get-OpenVpnCopyCount) -eq 1) "${name}: the service wrote one configuration"
         $run = Join-Path $InstallRoot 'run'
         $readers = @((Get-Acl -LiteralPath $run).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
@@ -1012,6 +1011,9 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $line = "$((Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'").CommandLine)"
         Check ($line.Contains($run) -and $line.Contains('--script-security 1')) "${name}: OpenVPN was started from it by the service"
         Test-OpenSslProcess 'openvpn'
+        # The app gives a server 60 s, so this looks 62 s after "Connected". The machine is offline here: no longer than that.
+        while ($watch.Elapsed.TotalSeconds -lt 62) { Start-Sleep -Milliseconds 200 }
+        Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
         Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         Check ((Wait-OpenVpnGone) -and (Get-OpenVpnCopyCount) -eq 0) "${name}: the configuration is gone after disconnecting"

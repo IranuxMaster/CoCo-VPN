@@ -52,7 +52,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
     $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
     $next = 0
     $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
-    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 60; $try++) {
+    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 20; $try++) {
         $icons = @(Find-OnTaskbar $isIcon)
         if ($icons.Count -eq 0) {
             $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
@@ -251,7 +251,9 @@ function Test-CommandLineWhileBlocked([System.Diagnostics.Process]$app, [string]
         Check ($exit -notin 0, -1) "${name}, ${run} on the command line: it refuses and ends by itself (exit code $exit, $([int]$watch.Elapsed.TotalSeconds) s)"
         Check (-not $app.HasExited -and (Test-Path -LiteralPath $appExe)) "${name}, ${run} on the command line: the app is still there and runs"
         Check (-not (Test-Internet $internetIp)) "${name}, ${run} on the command line: the internet is still blocked"
+        $watch.Restart()
         Test-FolderRights $cocoDir "${name}, after ${run}"
+        Note "  the reading took $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
     }
 }
 
@@ -278,11 +280,20 @@ function Test-InstallWhileBlocked {
             Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
             Wait-OnlineBreak
 
-            $watchdog = Start-Watchdog 420
+            $watchdog = Start-Watchdog 600
             $peer = Start-Peer $peerExe 31892 $true
             $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
             $window = Get-AppWindow $app
-            if ($step -eq 'installing again') { Test-CommandLineWhileBlocked $app $internetIp $name }
+            if ($step -eq 'installing again') {
+                Test-CommandLineWhileBlocked $app $internetIp $name
+                # A break before the windows of the installer, so that the machine is not offline for too long in a row.
+                Clear-BlockedApp $app $peer $internetIp
+                $peer = $null
+                Wait-OnlineBreak
+                $peer = Start-Peer $peerExe 31892 $true
+                $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
+                $window = Get-AppWindow $app
+            }
             $file = if ($step -eq 'uninstalling') { Join-Path $cocoDir 'maintenancetool.exe' } else { $InstallerPath }
             $setup = Start-Process -FilePath $file -PassThru
             $state = Invoke-SetupPages $setup 180 {
