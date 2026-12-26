@@ -249,6 +249,7 @@ class Walk:
         """No picture is taken from here until the page is left."""
         screen = self.screen
         screen.wait("Configure your server")
+        assert not screen.shows("Don't have a server"), "A link to the website is offered, but it is off in this build"
         for label, value in (("Server IP address", f"127.0.0.1:{PORT}"), ("SSH Username", self.server.user),
                              ("Password or SSH private key", self.password)):
             screen.click(label, alone=False)
@@ -271,7 +272,8 @@ class Walk:
         screen.save("start")
         screen.click("Let's get started")
         screen.wait("Self-hosted VPN")
-        assert not screen.shows("Buy a server from webpack"), "Buying a server is offered, but it is off in this build"
+        for text in ("Buy a server from webpack", "I have nothing"):
+            assert not screen.shows(text), f"\"{text}\" is offered, but it is off in this build"
         screen.save("ways-to-connect")
         screen.click("Self-hosted VPN")
         self.enter_credentials()

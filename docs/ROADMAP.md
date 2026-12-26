@@ -77,7 +77,7 @@ CoCo's users share accounts with other people, so the account tools are the prod
 |---|---|---|
 | C1 | Android build with the CoCo identity: package id, icons, account tools and CI APK done; release key, phone test and store listing open | KI-09 |
 | C2 | macOS and Linux builds with the CoCo identity | KI-09 |
-| C3 | Persian onboarding and in-app help that matches the share-page guides | |
+| C3 | Persian onboarding and in-app help that matches the share-page guides | Bring back the links to the CoCo website ("I have nothing", "Site CoCo VPN", "Don't have a server?", "How to run your VPN server", "Visit Website" in the tray): not part of 0.1, `CLIENT_ENABLE_WEBSITE_LINKS` is 0 in `client/cmake/branding/common.cmake`; set it to 1 when the pages behind them are ready, and adapt `WebsiteLinksOffTest` |
 | C4 | Diagnostics bundle (logs without secrets) to send to support | logger already exists |
 
 ## 4. Owner decisions

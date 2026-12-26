@@ -97,3 +97,9 @@ if(NOT DEFINED CLIENT_ENABLE_WEBPACK_SHOP)
     # "Buy a server from webpack" (core/controllers/webpack/webpackShopPolicy.h). Not part of 0.1, see docs/ROADMAP.md 3.1.
     set(CLIENT_ENABLE_WEBPACK_SHOP 0)
 endif()
+
+if(NOT DEFINED CLIENT_ENABLE_WEBSITE_LINKS)
+    # Links to the CoCo website on the pages for adding a connection and in the tray menu (core/utils/websiteLinksPolicy.h).
+    # Not part of 0.1, see docs/ROADMAP.md 3.5.
+    set(CLIENT_ENABLE_WEBSITE_LINKS 0)
+endif()

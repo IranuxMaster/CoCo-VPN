@@ -42,13 +42,14 @@ ctest --test-dir deploy/build -R XraySerializationTest       # one
 | `LogMaskTest` (`client/tests/testLogMask.cpp`) | The function that text from other programs goes through before it is logged (`common/logger/logMask.h`). |
 | `OldLogTest` (`client/tests/testOldLog.cpp`) | The log file of an earlier version is removed once, on the first start (`Logger::removeOldLog`). |
 | `AmneziaApiOffTest` (`client/tests/testAmneziaApiOff.cpp`) | Amnezia's services are off: gateway requests are refused before anything is sent, subscriptions are refused as key, file, QR data and scanned code, a saved one does not connect, shows no gateway pages and can be removed, also after a backup is restored. The refusals in `AmneziaVpnService.kt` and in the phone part of `ImportUiController` have no test. That the gateway address is not in the programs: `windows-smoke.ps1`, `android-smoke.sh`. |
+| `WebsiteLinksOffTest` | The links to the CoCo website are off in this build: the property the pages follow is false, and the tray menu keeps its four other entries but hides "Visit Website". `deploy/ci/ui_add_server.py` looks for "I have nothing" and "Don't have a server?" in the real app, in English; the two links further down those pages have no test. |
 | `SshHostKeyTrustTest` (`client/tests/ssh/`) | Server identity: the rule that decides whether sign-in may start, host input and lookup keys, the store of confirmed keys (restart, backup, threads), and real connections to a local `sshd` with new, confirmed and changed keys (skipped when `sshd` or `ssh-keygen` is missing). `HostKeyDrawer.qml` and `SshTrustUiController`: `deploy/ci/ui_add_server.py`. |
 | Android (`run_android_tests.sh`) | OpenSSL and backup restore on a device or emulator; not registered with CTest |
 
 Without their variables most of these tests skip their cases and still count as passed in CTest. For real results use
 the `linux-tests.yml` workflow, whose `deploy/ci/run_tests.py` supplies the data and fails on any skip.
 
-**Blind spots.** No test covers the webpack pages and `WebpackUiController`, or the share code: batch account creation, account groups, share
+**Blind spots.** No test covers the webpack pages and `WebpackUiController` (beyond its `shopEnabled` property), or the share code: batch account creation, account groups, share
 templates and their rendering (`ExportUiController`). The tag-replacement and file-name logic is pure
 and is the first candidate for a test once it moves out of the UI controller (KNOWN_ISSUES KI-04).
 

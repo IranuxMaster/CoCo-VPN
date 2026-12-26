@@ -14,6 +14,7 @@ XraySerializationTest 8
 LogMaskTest 15
 OldLogTest 3
 AmneziaApiOffTest 14
+WebsiteLinksOffTest 4
 ConfigFormatVersionTest 8
 ReconnectTest 31
 NoAnswerTest 7
