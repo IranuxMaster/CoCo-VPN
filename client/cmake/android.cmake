@@ -75,6 +75,10 @@ file(COPY ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH}
     ${_ovpn_lib_dir}/libovpn3.so ${_ovpn_lib_dir}/libovpnutil.so ${_ovpn_lib_dir}/librsapss.so
     DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/openvpn/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
 
+# CoCo: the licence texts travel in the APK, as assets/licenses (git-ignored here)
+file(COPY ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md ${CMAKE_SOURCE_DIR}/deploy/licenses/GO-LICENSES.txt
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/assets/licenses)
+
 set(APP_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
 
 if(APP_ANDROID_MAX_SDK)

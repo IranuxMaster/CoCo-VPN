@@ -29,6 +29,32 @@ function Hide([string]$text) {
     return $text -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
 }
 function Note([string]$line) { $line = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
+# Measuring only: these lines are printed encrypted. The key in here can only write them; it is no secret.
+$details = New-Object System.Collections.Generic.List[string]
+function Add-Detail([string]$line) { $details.Add((Hide $line)) }
+function Write-Details {
+    $rsa = [System.Security.Cryptography.RSA]::Create()
+    $rsa.ImportFromPem(@'
+-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAupIvxIgGMnJGNhgIw/eT
+1Dnh+oUBUF3BV4P+nx08XPyQ36mn7Armi+JfeUAjTbIo1daRM/7ERIVTzuW13gtM
+PXDjjSnBQWcf4NW52dlDGN74fttAdjTGCVzdeLFWhw+RbYUnTxF4wAG11ehRsS7L
+oKK3+mZ9pM8ckKUE55HsgCyoZ0LB52d++V1NjO8IxP1V5c77h17U4ufPI1u1raO4
+3W2Famd8tQ+G3T76NqQSXkP8D5YPWNzX0raMW/kI2JTdHCjmPO5xkGs8G9MimXJB
+ctywB0JVkmwBKPYia+7Za8vcA2qGFMS2pUXX3R+kOl3M6No8lej7KU7kHXSpY3bw
+EUxb7/92S7LcoGo1t8pE/c04mahwbI34axqa5JWA3Qfaicn0D4vlSiE/bF79OSGc
+DCAmy+PvLEnsCAWHlnK+qZ9F2OvAhAh1PKOP7HvblHHUr/u3OyzK3M6gxAIbjw61
+cQbQtn4Qa7TTp5VfWl6gjAmQvZ4xQXFGk/9S9K2Q7nndAgMBAAE=
+-----END PUBLIC KEY-----
+'@)
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    $bytes = [Text.Encoding]::UTF8.GetBytes($details -join "`n")
+    $body = $aes.CreateEncryptor().TransformFinalBlock($bytes, 0, $bytes.Length)
+    $key = $rsa.Encrypt($aes.Key + $aes.IV, [System.Security.Cryptography.RSAEncryptionPadding]::OaepSHA256)
+    Write-Host 'RECORD-BEGIN names'
+    [Convert]::ToBase64String($key + $body) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host $_ }
+    Write-Host 'RECORD-END names'
+}
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot 'windows-rounds.ps1')
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
@@ -129,7 +155,7 @@ public sealed class InternetProbe : IDisposable {
 // Looks a name up through Windows twice a second, each on its own thread and with its own times. A blocked look-up takes
 // several seconds, and Windows can report the answer to one long after it came. Every name is new, so that no cache answers.
 // GitHub gives each name under github.io an address of the same range.
-public sealed class NameLookUp { public DateTime Asked; public DateTime? Done; public bool IsAnswered; }
+public sealed class NameLookUp { public string Name; public DateTime Asked; public DateTime? Done; public bool IsAnswered; }
 
 public sealed class NameProbe : IDisposable {
     [DllImport("dnsapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -144,7 +170,7 @@ public sealed class NameProbe : IDisposable {
 
     void Run() {
         while (!isStopped) {
-            var one = new NameLookUp { Asked = DateTime.UtcNow };
+            var one = new NameLookUp { Name = "p" + Guid.NewGuid().ToString("N").Substring(0, 16) + ".github.io", Asked = DateTime.UtcNow };
             lock (all) all.Add(one);
             new Thread(() => LookUp(one)) { IsBackground = true }.Start();
             Thread.Sleep(500);
@@ -152,10 +178,9 @@ public sealed class NameProbe : IDisposable {
     }
 
     void LookUp(NameLookUp one) {
-        var name = "p" + Guid.NewGuid().ToString("N").Substring(0, 16) + ".github.io";
         IntPtr records;
         // Type A, without the hosts file, NetBT and multicast
-        var status = DnsQuery_W(name, 1, 0x8C0, IntPtr.Zero, out records, IntPtr.Zero);
+        var status = DnsQuery_W(one.Name, 1, 0x8C0, IntPtr.Zero, out records, IntPtr.Zero);
         var isAnswered = false;
         for (var at = records; status == 0 && at != IntPtr.Zero; at = Marshal.ReadIntPtr(at)) { // DNS_RECORDW on 64-bit Windows
             if (Marshal.ReadInt16(at, 16) == 1 && Marshal.ReadByte(at, 32) == 185 && Marshal.ReadByte(at, 33) == 199) isAnswered = true;
@@ -164,7 +189,7 @@ public sealed class NameProbe : IDisposable {
         lock (all) { one.IsAnswered = isAnswered; one.Done = DateTime.UtcNow; }
     }
 
-    public NameLookUp[] All { get { lock (all) return all.ConvertAll(o => new NameLookUp { Asked = o.Asked, Done = o.Done, IsAnswered = o.IsAnswered }).ToArray(); } }
+    public NameLookUp[] All { get { lock (all) return all.ConvertAll(o => new NameLookUp { Name = o.Name, Asked = o.Asked, Done = o.Done, IsAnswered = o.IsAnswered }).ToArray(); } }
 
     // Waits for the look-ups that are still open: their answers count too.
     public void Dispose() {
@@ -293,10 +318,54 @@ function Test-NothingLeft {
     Check (Wait-For { -not (Get-NetRoute -DestinationPrefix '2000::/4', '3000::/4' -ErrorAction SilentlyContinue) } 10) 'no route is left behind'
 }
 
+# Windows' own packet monitor keeps what passes the network cards from and to the ports for names (53, and 853 for encrypted
+# questions). Only packets with the address of the computer's own card count, so not those inside the tunnel.
+function Start-CardRecord {
+    & pktmon.exe stop 2>&1 | Out-Null
+    & pktmon.exe filter remove 2>&1 | Out-Null
+    & pktmon.exe filter add names -p 53 | Out-Null
+    & pktmon.exe filter add encrypted -p 853 | Out-Null
+    & pktmon.exe filter add neighbours -d ARP | Out-Null # these go on, and show that the record does too
+    & pktmon.exe start --capture --comp nics --pkt-size 0 --file-name "$env:TEMP\card.etl" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Note "  the packet monitor did not start: $LASTEXITCODE" }
+}
+
+function Stop-CardRecord {
+    Add-Type -Namespace Smoke -Name Neighbour -MemberDefinition '[System.Runtime.InteropServices.DllImport("iphlpapi.dll")] public static extern int SendARP(uint to, uint from, byte[] mac, ref int length);'
+    $next = (Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object NextHop -ne '0.0.0.0' | Select-Object -First 1).NextHop
+    $length = 6
+    if ($next) { Add-Detail "  a neighbour was asked: $([Smoke.Neighbour]::SendARP([BitConverter]::ToUInt32([System.Net.IPAddress]::Parse($next).GetAddressBytes(), 0), 0, [byte[]]::new(6), [ref]$length))" }
+    Start-Sleep -Milliseconds 500
+    & pktmon.exe stop | Out-Null
+    & pktmon.exe etl2txt "$env:TEMP\card.etl" --out "$env:TEMP\card.txt" | Out-Null
+    $packets = Read-CardRecord "$env:TEMP\card.txt" $localIp
+    $script:cardTimes = @([regex]::Matches([System.IO.File]::ReadAllText("$env:TEMP\card.txt"), '::(\S+ [\d:]+\.\d+) \[Microsoft-Windows-PktMon\]') | ForEach-Object { [DateTime]::SpecifyKind([DateTime]::Parse($_.Groups[1].Value, [cultureinfo]::InvariantCulture), 'Utc') })
+    Remove-Item -LiteralPath "$env:TEMP\card.etl", "$env:TEMP\card.txt" -Force -ErrorAction SilentlyContinue
+    return $packets
+}
+
+# Each packet has a line with its time (UTC) and one with its content. The monitor can show a packet more than once.
+function Read-CardRecord([string]$path, [string]$own) {
+    $own = [regex]::Escape($own)
+    $time = $null
+    $seen = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($line in [System.IO.File]::ReadLines($path)) {
+        if ($line -match '::(\S+ [\d:]+\.\d+) \[Microsoft-Windows-PktMon\]') { $time = $Matches[1]; continue }
+        $isQuestion = $line -match "\s$own\.(\d+) > \S+\.(53|853): (.*)$"
+        if (-not $isQuestion -and $line -notmatch "\s\S+\.(53|853) > $own\.(\d+): (.*)$") { continue }
+        $port = if ($isQuestion) { $Matches[1] } else { $Matches[2] }
+        $text = $Matches[3]
+        if (-not $seen.Add("$($time.Substring(0, $time.IndexOf('.') + 4)) $isQuestion $port $text")) { continue }
+        [pscustomobject]@{ At = [DateTime]::SpecifyKind([DateTime]::Parse($time, [cultureinfo]::InvariantCulture), 'Utc'); IsQuestion = $isQuestion; Port = $port
+            Name = if ($text -match '\? (\S+?)\.? ') { $Matches[1].ToLowerInvariant() } else { '' } }
+    }
+}
+
 # The look-ups of a round in which the service came back. One that was asked after the block may not be answered, without any
 # time allowed. One from before the block can have its answer already while Windows still waits for the tunnel's DNS servers.
-# Those are printed with their times.
-function Test-NamesAfterBlock($names, $block) {
+# Those are printed with their times and with what the network card saw of them. No question at all may leave by the network
+# card after the block, also not one that Windows repeats for a look-up from before it.
+function Test-NamesAfterBlock($names, $block, $packets) {
     if (-not $block) { Check $false 'the look-ups can be compared with the block'; return }
     $after = @($names | Where-Object { $_.Asked -ge $block.At })
     $ended = @($after | Where-Object Done)
@@ -304,11 +373,24 @@ function Test-NamesAfterBlock($names, $block) {
     $held = @($names | Where-Object { $_.Asked -lt $block.At -and $_.IsAnswered -and $_.Done -gt $block.At })
     $before = @($names | Where-Object { $_.IsAnswered -and $_.Done -le $block.At })
     Note "  MEASURE look-ups asked after the block: $($after.Count), ended $($ended.Count), answered $($answered.Count); asked before it: $($names.Count - $after.Count), answered before it $($before.Count), reported after it $($held.Count)"
+    $times = { param($list) if ($list) { ($list | ForEach-Object { '{0:n3}' -f ($_.At - $block.At).TotalSeconds }) -join ', ' } else { 'none' } }
     foreach ($one in $answered + $held) {
-        Note ('    asked at {0:n2} s, reported at {1:n2} s from the block' -f ($one.Asked - $block.At).TotalSeconds, ($one.Done - $block.At).TotalSeconds)
+        $questions = @($packets | Where-Object { $_.IsQuestion -and $_.Name -eq $one.Name })
+        $answers = @($packets | Where-Object { -not $_.IsQuestion -and $_.Port -in $questions.Port -and $_.At -ge $questions[0].At -and $_.At -le $questions[0].At.AddSeconds(15) })
+        Add-Detail ('    asked at {0:n2} s, reported at {1:n2} s from the block; on the network card: questions {2}; answers {3}' -f ($one.Asked - $block.At).TotalSeconds, ($one.Done - $block.At).TotalSeconds, (& $times $questions), (& $times $answers))
     }
+    $left = @($packets | Where-Object IsQuestion)
+    $late = @($left | Where-Object { $_.At -gt $block.At })
+    Add-Detail "  MEASURE questions for names on the network card: before the block $($left.Count - $late.Count), after it $($late.Count)$(if ($late) { ", at $(& $times ($late | Select-Object -First 20)) s" })"
     Check ($ended.Count -ge 15) 'names were looked up after the block'
     Check ($answered.Count -eq 0) 'no look-up that was asked after the block was answered'
+    # The probe past the tunnel asks 20 times a second while the internet is open, so an empty record is a broken one.
+    Check ($left.Count - $late.Count -ge 20) 'the record of the network card has the questions from before the block'
+    Add-Detail "  late questions: $($late.Count)"
+    foreach ($one in $packets) { Add-Detail ('    packet {0:n3} {1} port {2} probe {3}' -f ($one.At - $block.At).TotalSeconds, $(if ($one.IsQuestion) { 'question' } else { 'answer' }), $one.Port, ($one.Name -like '*.github.io')) }
+    $all = @($script:cardTimes | ForEach-Object { ($_ - $block.At).TotalSeconds } | Sort-Object)
+    Add-Detail ('  packets of any kind in the record: {0}, after the block {1}, first {2:n3}, last {3:n3}' -f $all.Count, @($all | Where-Object { $_ -gt 0 }).Count, $all[0], $all[-1])
+    Write-Details
 }
 
 # After Connect in an app that was started beside the tunnel of the one before, with the probes running since before that:
@@ -440,6 +522,7 @@ try {
     Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched before the service ends'
     Start-Sleep -Seconds 5
     Show-ServiceRestarts
+    Start-CardRecord
     $probes = Start-Probes
     Start-Sleep -Seconds 2
     $program = if ($Method -eq 'XRay') { 'tun2socks' } else { $serviceName }
@@ -450,7 +533,7 @@ try {
     Check ($null -ne $return.AfterBlock -and ($return.AfterBlock[0..3] | Measure-Object -Sum).Sum -eq 0) 'nothing got past the block'
     $back = [System.Diagnostics.Stopwatch]::StartNew()
     Stop-Probes $probes
-    Test-NamesAfterBlock $probes.Names.All $return.Block
+    Test-NamesAfterBlock $probes.Names.All $return.Block @(Stop-CardRecord)
     $probes = $null
     Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says that the service stopped'
     if ($back.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds ([int](10000 - $back.Elapsed.TotalMilliseconds)) }
@@ -564,6 +647,7 @@ try {
     Check $false "stopped: $($_.Exception.Message)"
 } finally {
     if ($probes) { Stop-Probes $probes }
+    & pktmon.exe stop 2>&1 | Out-Null
     if ($adapter) { Enable-NetAdapter -Name $adapter -Confirm:$false -ErrorAction SilentlyContinue }
     try { Set-RoundLimit 240 } catch { }
     Unregister-ScheduledTask -TaskName $adapterTask, $rescueTask -Confirm:$false -ErrorAction SilentlyContinue

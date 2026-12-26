@@ -96,6 +96,8 @@ deploy/data/macos/pf/amn.400.allowPIA.conf
 client/android/openvpn/src/main/jniLibs/
 client/android/wireguard/src/main/jniLibs/
 client/android/xray/src/main/jniLibs/
+# CoCo: licence texts copied in by the same file
+client/android/assets/licenses/
 *.ap_
 *.aab
 

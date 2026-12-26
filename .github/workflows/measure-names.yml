@@ -1,0 +1,50 @@
+name: Measuring run
+
+# Measuring only, never merged: with the installer of an earlier measuring run.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: measure-close-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  Network:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [AmneziaWG, XRay]
+        pass: [1, 2, 3]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 17939902976 # commit d356516
+          path: installer
+          merge-multiple: true
+          run-id: 52016129590
+          github-token: ${{ github.token }}
+
+      - name: Measure
+        timeout-minutes: 55
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-network.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\names" -Method ${{ matrix.method }}
+
+      - name: Where it stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\names" -Finish'
