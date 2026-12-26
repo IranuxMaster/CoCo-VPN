@@ -31,12 +31,12 @@ if (-not $isLaterPart) { Set-Content -LiteralPath $report -Value "Windows smoke 
 $failures = New-Object System.Collections.Generic.List[string]
 
 # GitHub stores the log of a running step in pieces of about 2.1 MB. With FILL_LOG set, lines without a meaning make a piece full
-# about once a minute.
+# whenever that many seconds have passed.
 $fillClock = [System.Diagnostics.Stopwatch]::StartNew()
 $fillBytes = [byte[]]::new(3000)
 function Note([string]$line) {
     Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8
-    if (-not $env:FILL_LOG -or $fillClock.Elapsed.TotalSeconds -lt 50) { return }
+    if (-not $env:FILL_LOG -or $fillClock.Elapsed.TotalSeconds -lt [int]$env:FILL_LOG) { return }
     for ($i = 0; $i -lt 560; $i++) { [Random]::Shared.NextBytes($fillBytes); Write-Host ([Convert]::ToBase64String($fillBytes)) }
     $fillClock.Restart()
 }

@@ -38,7 +38,7 @@ function Invoke-Part {
         'upgrade' { Test-BesideUpgrade }
         # Installing again and uninstalling with the app in the tray and the internet blocked
         'blocked' {
-            if ($env:REPEAT_SETTINGS -eq 'D') { . (Join-Path $PSScriptRoot 'repeat-connected.ps1'); Test-InstallWhileConnected; break }
+            if ($env:REPEAT_SETTINGS -in 'D', 'E') { . (Join-Path $PSScriptRoot 'repeat-connected.ps1'); Test-InstallWhileConnected; break }
             Test-InstallWhileBlocked
             Test-ServiceEnds 'from the tunnel rounds to the end'
         }

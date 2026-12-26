@@ -23,13 +23,70 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { settings: D, copy: 1, passes: 8 }
-          - { settings: D, copy: 2, passes: 8 }
-          - { settings: D, copy: 3, passes: 8 }
+          - { settings: D, copy: 1, passes: 1 }
+          - { settings: E, copy: 1, passes: 1 }
+          - { settings: D, copy: 2, passes: 1 }
+          - { settings: E, copy: 2, passes: 1 }
+          - { settings: D, copy: 3, passes: 1 }
+          - { settings: E, copy: 3, passes: 1 }
+          - { settings: D, copy: 4, passes: 1 }
+          - { settings: E, copy: 4, passes: 1 }
+          - { settings: D, copy: 5, passes: 1 }
+          - { settings: E, copy: 5, passes: 1 }
+          - { settings: D, copy: 6, passes: 1 }
+          - { settings: E, copy: 6, passes: 1 }
+          - { settings: D, copy: 7, passes: 1 }
+          - { settings: E, copy: 7, passes: 1 }
+          - { settings: D, copy: 8, passes: 1 }
+          - { settings: E, copy: 8, passes: 1 }
+          - { settings: D, copy: 9, passes: 1 }
+          - { settings: E, copy: 9, passes: 1 }
+          - { settings: D, copy: 10, passes: 1 }
+          - { settings: E, copy: 10, passes: 1 }
+          - { settings: D, copy: 11, passes: 1 }
+          - { settings: E, copy: 11, passes: 1 }
+          - { settings: D, copy: 12, passes: 1 }
+          - { settings: E, copy: 12, passes: 1 }
+          - { settings: D, copy: 13, passes: 1 }
+          - { settings: E, copy: 13, passes: 1 }
+          - { settings: D, copy: 14, passes: 1 }
+          - { settings: E, copy: 14, passes: 1 }
+          - { settings: D, copy: 15, passes: 1 }
+          - { settings: E, copy: 15, passes: 1 }
+          - { settings: D, copy: 16, passes: 1 }
+          - { settings: E, copy: 16, passes: 1 }
+          - { settings: D, copy: 17, passes: 1 }
+          - { settings: E, copy: 17, passes: 1 }
+          - { settings: D, copy: 18, passes: 1 }
+          - { settings: E, copy: 18, passes: 1 }
+          - { settings: D, copy: 19, passes: 1 }
+          - { settings: E, copy: 19, passes: 1 }
+          - { settings: D, copy: 20, passes: 1 }
+          - { settings: E, copy: 20, passes: 1 }
+          - { settings: D, copy: 21, passes: 1 }
+          - { settings: E, copy: 21, passes: 1 }
+          - { settings: D, copy: 22, passes: 1 }
+          - { settings: E, copy: 22, passes: 1 }
+          - { settings: D, copy: 23, passes: 1 }
+          - { settings: E, copy: 23, passes: 1 }
+          - { settings: D, copy: 24, passes: 1 }
+          - { settings: E, copy: 24, passes: 1 }
+          - { settings: D, copy: 25, passes: 1 }
+          - { settings: E, copy: 25, passes: 1 }
+          - { settings: D, copy: 26, passes: 1 }
+          - { settings: E, copy: 26, passes: 1 }
+          - { settings: D, copy: 27, passes: 1 }
+          - { settings: E, copy: 27, passes: 1 }
+          - { settings: D, copy: 28, passes: 1 }
+          - { settings: E, copy: 28, passes: 1 }
+          - { settings: D, copy: 29, passes: 1 }
+          - { settings: E, copy: 29, passes: 1 }
+          - { settings: D, copy: 30, passes: 1 }
+          - { settings: E, copy: 30, passes: 1 }
     name: Repeat (${{ matrix.settings }}, ${{ matrix.copy }})
     env:
-      # On every second machine the log is filled up about once a minute, so that GitHub stores it up to there.
-      FILL_LOG: ${{ contains(fromJSON('[2, 4, 6]'), matrix.copy) && '1' || '' }}
+      # The log is filled up every few seconds, so that GitHub stores it up to there.
+      FILL_LOG: '4'
       REPEAT_SETTINGS: ${{ matrix.settings }}
     steps:
       - name: Checkout sources
@@ -65,129 +122,3 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Finish'
-
-      - name: Pass 2, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 2 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 2, the last part
-        if: ${{ !cancelled() && matrix.passes >= 2 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 2, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 2 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Finish'
-
-      - name: Pass 3, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 3 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 3, the last part
-        if: ${{ !cancelled() && matrix.passes >= 3 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 3, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 3 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Finish'
-
-      - name: Pass 4, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 4 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 4, the last part
-        if: ${{ !cancelled() && matrix.passes >= 4 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 4, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 4 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Finish'
-
-      - name: Pass 5, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 5 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 5, the last part
-        if: ${{ !cancelled() && matrix.passes >= 5 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 5, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 5 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Finish'
-
-      - name: Pass 6, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 6 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 6, the last part
-        if: ${{ !cancelled() && matrix.passes >= 6 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 6, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 6 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Finish'
-
-      - name: Pass 7, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 7 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 7, the last part
-        if: ${{ !cancelled() && matrix.passes >= 7 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 7, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 7 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Finish'
-
-      - name: Pass 8, a clean start
-        if: ${{ !cancelled() && matrix.passes >= 8 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Settings ${{ matrix.settings }}'
-
-      - name: Pass 8, the last part
-        if: ${{ !cancelled() && matrix.passes >= 8 }}
-        timeout-minutes: 35
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Part blocked -SecondsOffline 85'
-
-      - name: Pass 8, where it stood
-        if: ${{ !cancelled() && matrix.passes >= 8 }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Finish'

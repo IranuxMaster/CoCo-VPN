@@ -1,5 +1,5 @@
 # For windows-repeat.yml: what the first part of windows-smoke.ps1 leaves behind for the later ones, without that part itself.
-param([Parameter(Mandatory)] [string]$OutputDirectory, [ValidateSet('', 'A', 'B', 'C', 'D')] [string]$Settings = '')
+param([Parameter(Mandatory)] [string]$OutputDirectory, [ValidateSet('', 'A', 'B', 'C', 'D', 'E')] [string]$Settings = '')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Set-Content -LiteralPath (Join-Path $OutputDirectory 'smoke.txt') -Value "Repeated parts, $(Get-Date -Format s)" -Encoding utf8
@@ -31,7 +31,7 @@ if ($env:STATUS_TOKEN -and -not (Test-Path -LiteralPath $folder)) {
 $done = @('app')
 if ($Settings) {
     # Only the last part runs. A: the settings that the parts before leave. B: the usual ones. C: the usual ones beside AmneziaVPN's service.
-    # D: those of A, installing again and uninstalling while connected (repeat-connected.ps1).
+    # D: those of A, installing again and uninstalling while connected (repeat-connected.ps1). E: the same with those of B.
     $done += 'beside', 'beside-app', 'upgrade'
     $conf = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
     $null = New-Item -Path $conf -Force
