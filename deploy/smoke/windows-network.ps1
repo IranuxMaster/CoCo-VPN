@@ -5,8 +5,7 @@
 # or with a page of their own, so an answer from the real internet is told by its content.
 # Not covered: Wi-Fi (the app reconnects when it changes, but this machine has none), IPv6, a remote server, a real sleep.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
-    [Parameter(Mandatory)] [ValidateSet('AmneziaWG', 'XRay')] [string]$Method, [string]$InstallRoot = 'C:\CoCo VPN smoke',
-    [switch]$KeepNetwork)   # the same round without switching the network off, to tell its effect from that of the traffic
+    [Parameter(Mandatory)] [ValidateSet('AmneziaWG', 'XRay')] [string]$Method, [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
 
 $secondsOff = 10
@@ -264,8 +263,8 @@ try {
     Start-Sleep -Seconds 5
     Test-AppRuns 'before the network goes off'
     Register-Later $adapterTask 45 $switchOn
-    if (-not $KeepNetwork) { Disable-NetAdapter -Name $adapter -Confirm:$false }
-    Check ($KeepNetwork -or (Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Disabled' } 15)) 'the network is off'
+    Disable-NetAdapter -Name $adapter -Confirm:$false
+    Check (Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Disabled' } 15) 'the network is off'
     Start-Sleep -Seconds $secondsOff
     Test-AppRuns 'while the network is off'
     Enable-NetAdapter -Name $adapter -Confirm:$false

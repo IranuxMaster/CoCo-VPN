@@ -30,6 +30,8 @@ struct World
     std::atomic<bool> isXrayBroken { false };
     std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
     std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
+    std::atomic<int> logLines { 0 }; // that tun2socks writes at once after its start
+    std::atomic<int> logReads { 0 };
     std::atomic<bool> isAdapterBusy { false }; // the same, but another try may help
 
     void note(const QString &call)
@@ -50,6 +52,7 @@ struct World
     {
         isServerThere = true;
         isAnsweredAround = false;
+        logLines = logReads = 0;
         isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
         QMutexLocker lock(&m_mutex);
         m_calls.clear();
@@ -73,10 +76,17 @@ public:
                 emit finished(1, QProcess::NormalExit);
             } else {
                 emit readyReadStandardError();
+                for (int i = 0; i < m_world.logLines; ++i) {
+                    emit readyReadStandardError();
+                }
             }
         });
     }
-    QByteArray readAllStandardError() override { return "[STACK] tun://tun2 <-> socks5://127.0.0.1\n"; }
+    QByteArray readAllStandardError() override
+    {
+        ++m_world.logReads;
+        return m_reads++ == 0 ? "[STACK] tun://tun2 <-> socks5://127.0.0.1\n" : "[TCP] a connection\n";
+    }
     QByteArray readAllStandardOutput() override { return m_world.isAdapterBusy ? "resource busy" : ""; }
     QByteArray readAll() override { return {}; }
     void terminate() override { }
@@ -95,6 +105,7 @@ public:
 
 private:
     World &m_world;
+    int m_reads = 0;
 };
 
 // Stands in for the background service, with XRay's local port inside. That port reports success for every connection
@@ -444,6 +455,27 @@ private slots:
         m_world.isServerThere = true;
         QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
         QCOMPARE(m_world.count("tun2socks"), 2);
+    }
+
+    // tun2socks writes a line for each connection of the user. A wait for each of them, one inside the other, would use
+    // up the stack.
+    void manyLinesOfTheAdapterAtOnce()
+    {
+        m_world.logLines = 300;
+        XrayProtocol xray(configuration("site.example"));
+        int deepest = 0;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&deepest]() { deepest = qMax(deepest, QThread::currentThread()->loopLevel()); });
+        watch.start(0);
+
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QTest::qWait(1000);
+
+        QVERIFY(xray.isConnected());
+        QVERIFY(m_world.logReads >= 2); // the lines after the first one are read too
+        QVERIFY2(deepest <= 5, qPrintable(QString("%1 event loops inside each other").arg(deepest)));
+        xray.stop();
     }
 
     // Before the tunnel is up, the strict kill switch blocks everything else.

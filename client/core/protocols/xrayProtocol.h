@@ -36,6 +36,8 @@ private:
     void checkServer(int limitMs);
     ErrorCode setupRouting();
     ErrorCode startTun2Socks();
+    void readTun2SocksLog();
+    void handleTun2SocksLog(const QString &text);
 
     QJsonObject m_xrayConfig;
     amnezia::RouteMode m_routeMode;
@@ -54,6 +56,8 @@ private:
 
     QSharedPointer<IpcProcessInterfaceReplica> m_tun2socksProcess;
     int m_tun2socksRetryCount = 0;
+    bool m_isLogReadRunning = false;
+    bool m_isLogReadDue = false;
     quint64 m_tunnelNumber = 0; // tells a late signal or retry that its tunnel has been stopped or replaced
     static constexpr int maxTun2SocksRetries = 5;
     static constexpr int tun2socksRetryDelayMs = 400;

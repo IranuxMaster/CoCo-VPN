@@ -200,6 +200,8 @@ void XrayProtocol::cleanUp()
     m_isReconnecting = false;
     ++m_tunnelNumber;
     m_tun2socksRetryCount = 0;
+    m_isLogReadRunning = false;
+    m_isLogReadDue = false;
     if (m_serverCheck) {
         m_serverCheck->stop();
     }
@@ -326,37 +328,8 @@ ErrorCode XrayProtocol::startTun2Socks()
     connect(
             m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardError, this, 
             [this, number]() {
-                // The signal is queued, so it can arrive after the stop. The wait below runs the event loop.
-                const auto process = m_tun2socksProcess;
-                if (number != m_tunnelNumber || !process) {
-                    return;
-                }
-                auto readAllStandardError = process->readAllStandardError();
-                if (!readAllStandardError.waitForFinished()) {
-                    qWarning() << "Failed to read output from tun2socks";
-                    return;
-                }
-                if (number != m_tunnelNumber) {
-                    return;
-                }
-
-                const QString line = readAllStandardError.returnValue();
-
-                if (!line.contains("[TCP]") && !line.contains("[UDP]"))
-                    qDebug() << "[tun2socks]:" << logMask::maskAccessData(line);
-
-                if (line.contains("[STACK] tun://") && line.contains("<-> socks5://")) {
-                    disconnect(m_tun2socksProcess.data(), &IpcProcessInterfaceReplica::readyReadStandardOutput, this, nullptr);
-
-                    const ErrorCode res = setupRouting();
-                    if (number != m_tunnelNumber) {
-                        cleanUp(); // tun2socks ended meanwhile, which has been reported, but some routes came after that
-                    } else if (res != ErrorCode::NoError) {
-                        stop();
-                        setLastError(res);
-                    } else {
-                        onRoutingReady();
-                    }
+                if (number == m_tunnelNumber) { // the signal is queued, so it can arrive after the stop
+                    readTun2SocksLog();
                 }
             },
             Qt::QueuedConnection);
@@ -412,6 +385,60 @@ ErrorCode XrayProtocol::startTun2Socks()
 
     m_tun2socksProcess->start();
     return ErrorCode::NoError;
+}
+
+// tun2socks writes a line for each connection. Waiting here for the reply would run the event loop, in which the next
+// line would wait again, and under heavy traffic the stack would overflow. So there is one read at a time, without a
+// wait; lines that come meanwhile are read together after it.
+void XrayProtocol::readTun2SocksLog()
+{
+    if (m_isLogReadRunning) {
+        m_isLogReadDue = true;
+        return;
+    }
+    m_isLogReadRunning = true;
+    m_isLogReadDue = false;
+
+    const quint64 number = m_tunnelNumber;
+    auto *const watcher = new QRemoteObjectPendingCallWatcher(m_tun2socksProcess->readAllStandardError(), this);
+    connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this, [this, number](QRemoteObjectPendingCallWatcher *call) {
+        call->deleteLater();
+        if (number != m_tunnelNumber) {
+            return;
+        }
+        if (call->error() == QRemoteObjectPendingCall::NoError) {
+            handleTun2SocksLog(call->returnValue().toByteArray());
+        } else {
+            qWarning() << "Failed to read output from tun2socks";
+        }
+        if (number != m_tunnelNumber) {
+            return; // stopped while the routes were set up
+        }
+        m_isLogReadRunning = false;
+        if (m_isLogReadDue) {
+            readTun2SocksLog();
+        }
+    });
+}
+
+void XrayProtocol::handleTun2SocksLog(const QString &text)
+{
+    if (!text.contains("[TCP]") && !text.contains("[UDP]"))
+        qDebug() << "[tun2socks]:" << logMask::maskAccessData(text);
+
+    if (!text.contains("[STACK] tun://") || !text.contains("<-> socks5://")) {
+        return;
+    }
+    const quint64 number = m_tunnelNumber;
+    const ErrorCode res = setupRouting();
+    if (number != m_tunnelNumber) {
+        cleanUp(); // tun2socks ended meanwhile, which has been reported, but some routes came after that
+    } else if (res != ErrorCode::NoError) {
+        stop();
+        setLastError(res);
+    } else {
+        onRoutingReady();
+    }
 }
 
 ErrorCode XrayProtocol::setupRouting()
