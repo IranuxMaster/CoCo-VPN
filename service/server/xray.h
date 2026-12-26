@@ -26,6 +26,8 @@ private:
     void sockCallback(uintptr_t fd);
     void logHandler(char* str);
 
+    bool m_isConfigured = false;
+
 #ifdef Q_OS_LINUX
     QByteArray m_defaultIfaceName;
 #else

@@ -103,12 +103,24 @@ bool Xray::startXray(const QString &cfg)
 
     amnezia_xray_setloghandler(ctxLogHandler, this);
 
+    // An app that ended while connected has not stopped its XRay. A new configuration would replace that one without
+    // closing it, and its connections would stay for as long as the service runs.
+    if (m_isConfigured) {
+        qDebug() << "[xray] stopping the one of an earlier connection";
+        if (auto err = amnezia_xray_stop(); err != nullptr) {
+            amnezia_xray_free(err);
+        }
+        m_isConfigured = false;
+    }
+
     QByteArray bytes = cfg.toUtf8();
     if (auto err = amnezia_xray_configure(bytes.data()); err != nullptr) {
         qDebug() << "[xray] configuration failed: " << logMask::maskAccessData(QString::fromUtf8(err));
         amnezia_xray_free(err);
         return false;
     }
+
+    m_isConfigured = true;
 
     if (auto err = amnezia_xray_start(); err != nullptr) {
         qDebug() << "[xray] failed to start: " << logMask::maskAccessData(QString::fromUtf8(err));
@@ -123,6 +135,7 @@ bool Xray::stopXray()
 {
     qDebug() << "Xray::stopXray()";
     bool success = true;
+    m_isConfigured = false;
     if (auto err = amnezia_xray_stop(); err != nullptr) {
         qDebug() << "[xray] failed to stop: " << err;
         amnezia_xray_free(err);

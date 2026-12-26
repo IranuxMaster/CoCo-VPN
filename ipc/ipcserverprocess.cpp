@@ -33,7 +33,10 @@ void IpcServerProcess::start()
         qDebug() << "IpcServerProcess failed to start, program is empty";
     }
 
-    Utils::killProcessByName(m_process->program());
+    // One that was left, for example by an app that ended while connected, still holds the network adapter.
+    if (m_program == amnezia::PermittedProcess::OpenVPN || m_program == amnezia::PermittedProcess::Tun2Socks) {
+        Utils::killProcessByName(m_process->program());
+    }
     m_process->start();
     qDebug() << "IpcServerProcess started, " << m_process->program();
 
