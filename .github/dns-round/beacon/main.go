@@ -125,11 +125,11 @@ func main() {
 			continue
 		}
 		now := len(step.FindAllString(times, -1))
-		every := 8 * time.Second
+		every := 12 * time.Second
 		if strings.Contains(times, "PASS the network card's metric is as before") {
-			every = 30 * time.Second
+			every = 60 * time.Second
 		}
-		if now == steps && time.Since(sent) < every || time.Since(sent) < 2*time.Second {
+		if now == steps && time.Since(sent) < every || time.Since(sent) < 3*time.Second {
 			continue
 		}
 		steps, sent = now, time.Now()

@@ -3,9 +3,13 @@
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('wireguard', 'awg', 'xray', 'xray-name', 'dnstt', 'openvpn')] [string]$Method,
     [ValidateSet('public', 'router')] [string]$Dns = 'public',
-    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer, [ValidateSet('profile', 'server', 'none', 'export')] [string]$DnsFrom = 'profile',
+    [int]$CardMetric = 0, <# 0: as Windows set it #> [switch]$ProfileAsOwnServer, [ValidateSet('profile', 'server', 'none', 'export')] [string]$DnsFrom = 'profile',
     [string]$AllowedDns = '',   # an entry in the kill switch's list of allowed DNS servers
-    [ValidateSet('all', 'open', 'open-slow', 'sites', 'same', 'other')] [string]$Case = 'all')   # 0: as Windows set it
+    [ValidateSet('all', 'open', 'open-slow', 'sites', 'same', 'other')] [string]$Case = 'all',
+    # 'short': all of it, the connection for less than a minute. 'long': as the first rounds, where the recordings are read
+    # while connected. Then this in parts: 'questions', 'adapter' and 'reading', each with a connection of its own, and
+    # 'network', the second connection. 'control': without the app, Windows' firewall holds everything back.
+    [ValidateSet('short', 'long', 'questions', 'adapter', 'reading', 'network', 'control')] [string]$Part = 'short')
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -397,7 +401,7 @@ try {
     # GitHub gives up a machine that is offline for about two and a half minutes.
     Set-Content "$env:TEMP\watchdog.ps1" @"
 `$watch = [Diagnostics.Stopwatch]::StartNew(); `$online = 0
-while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 85) {
+while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 320) {
     try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { `$online = `$watch.Elapsed.TotalSeconds } } catch { }
     Start-Sleep -Seconds 2
 }
@@ -441,6 +445,35 @@ while ((Get-Date) -lt `$end) {
 "@
     $watcher = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$env:TEMP\address.ps1`""
     Start-Sleep -Seconds 3
+    if ($Part -eq 'control') {
+        $port = if ($Method -eq 'openvpn') { 31886 } else { 53 }
+        Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True | Disable-NetFirewallRule
+        New-NetFirewallRule -DisplayName 'test server' -Direction Outbound -RemoteAddress $address -Action Allow | Out-Null
+        if (Test-Path "$env:RUNNER_TEMP\beacon.exe") { New-NetFirewallRule -DisplayName 'test beacon' -Direction Outbound -Program "$((Get-Item "$env:RUNNER_TEMP\beacon.exe").FullName)" -Action Allow | Out-Null }
+        $sender = Start-ThreadJob -ArgumentList $address, $port -ScriptBlock {
+            param($to, $port)
+            $client = New-Object System.Net.Sockets.UdpClient; $client.Connect($to, $port); $packet = [byte[]]::new(600); $sent = 0
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ($watch.Elapsed.TotalSeconds -lt 80) { try { $null = $client.Send($packet, 600); $sent++ } catch { }; Start-Sleep -Milliseconds 4 }
+            $sent
+        }
+        Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Block
+        Mark 'the network is held back'
+        $asker = Start-Asker 'round' -Names
+        Start-Sleep -Seconds 30
+        Save-State 'connected'; Read-State 'connected'
+        $second = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -like 'vEthernet*nat*' } | Select-Object -First 1
+        if ($second) { Set-DnsClientServerAddress -InterfaceIndex $second.ifIndex -ServerAddresses $cardDns; Mark 'the second adapter goes off'; Disable-NetAdapter -Name $second.Name -Confirm:$false; Start-Sleep -Seconds 3; Enable-NetAdapter -Name $second.Name -Confirm:$false; Mark 'the second adapter is back' } else { Mark 'no second adapter' }
+        $rest = 78 - $sender.PSBeginTime.Subtract((Get-Date)).Negate().TotalSeconds
+        if ($rest -gt 0) { Start-Sleep -Seconds $rest }
+        Set-NetFirewallProfile -All -DefaultOutboundAction Allow
+        Mark 'the network is let through'
+        $asker.Process.Kill()
+        Check (Wait-Internet $internetIp 15) 'the internet is there after that'
+        Mark "packets to the test server: $(Receive-Job (Wait-Job $sender -Timeout 20))"
+        Stop-Recording 'first'
+        return
+    }
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
     $at = Watch-Button $button 'Connected' 90
@@ -454,9 +487,12 @@ while ((Get-Date) -lt `$end) {
     if ($own) { Check ($own.Metric -eq '0') "the metric of $($own.Name), adapter $($own.Index), is 0: $($own.Metric)" }
     & netsh.exe interface ipv6 show interfaces | Where-Object { $_ -match '(CoCoVPN|tun2)\s*$' } | ForEach-Object { Mark "IPv6, index and metric first: $($_.Trim())" }
     # Nothing else asks meanwhile.
-    $asker = Start-Asker 'spot' -Spot
-    $null = $asker.Process.WaitForExit(40000)
-    Save-State 'connected'
+    if ($Part -in 'short', 'long', 'questions') {
+        $asker = Start-Asker 'spot' -Spot
+        $null = $asker.Process.WaitForExit(40000)
+    }
+    if ($Part -ne 'network') { Save-State 'connected' }
+    if ($Part -in 'long', 'reading') { Mark 'the recordings are read'; Read-State 'connected'; Mark 'the recordings are read, done' }
     # The adapter that the firewall's rule for the DNS servers names, and the tunnel's own.
     $rule = Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue |
         ForEach-Object { Get-Content -LiteralPath $_.FullName } | ForEach-Object { if ($_ -match 'Adapter for the DNS servers:\s*(-?\d+)') { $Matches[1] } } | Select-Object -Last 1
@@ -472,7 +508,7 @@ while ((Get-Date) -lt `$end) {
     # The names go on over the disconnect. GitHub ends a job whose machine is away for too long, so the parts are short.
     $asker = Start-Asker 'round' -Names
     Start-Sleep -Seconds 6
-    if ($Case -in 'same', 'other') {
+    if ($Case -in 'same', 'other' -and $Part -in 'short', 'long', 'adapter') {
         # Another adapter with a DNS server of its own goes and comes back.
         $second = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -like 'vEthernet*nat*' } | Select-Object -First 1
         if ($second) {
@@ -484,7 +520,7 @@ while ((Get-Date) -lt `$end) {
             Mark 'the second adapter is back'
             Start-Sleep -Seconds 6
         } else { Mark 'no second adapter' }
-    } else { Start-Sleep -Seconds 4 }
+    } elseif ($Part -in 'short', 'long') { Start-Sleep -Seconds 4 }
     Press $button
     Check ((Watch-Button $button 'Connect' 30) -gt 0) 'the app disconnects'
     Mark 'disconnected'
@@ -499,11 +535,11 @@ while ((Get-Date) -lt `$end) {
         $more | ForEach-Object { Mark "left behind: $_" }; $gone | ForEach-Object { Mark "missing: $_" }
         Check (-not $more.Count -and -not $gone.Count) "after the disconnect as before the connection: $kind, $(@($left.$kind).Count)"
     }
-    Read-State 'connected'
+    if ($Part -notin 'long', 'reading', 'network') { Read-State 'connected' }
     Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'Local Area Connection*' | ForEach-Object { Mark "after the disconnect, metric IPv4 $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric)" }
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
-    if ($Case -in 'all', 'same', 'other') {
+    if ($Case -in 'all', 'same', 'other' -and $Part -in 'short', 'long', 'network') {
         Start-Sleep -Seconds 90   # the machine talks to GitHub, about once a minute
         # For information: a second connection, and the network gone for some seconds in it.
         Start-Recording 'second'

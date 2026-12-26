@@ -1,6 +1,6 @@
 # How long this machine is offline, by a clock of its own, and what it looks like when it does not come back. It runs beside
 # the round and outlives it. Its records are encrypted, because the branch is public.
-param([string]$Name, [string]$Directory, [switch]$AfterRestart)
+param([string]$Name, [string]$Directory, [int]$From = 60, [switch]$AfterRestart)
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $record = "$env:ProgramData\clock-record.txt"
 $count = if ($AfterRestart) { 90 } else { 0 }
@@ -40,13 +40,20 @@ if ($AfterRestart) {
 }
 Set-Content $record "started $([DateTime]::UtcNow.ToString('HH:mm:ss')), planned: less than 90 s offline at a time"
 # One step after another, until one of them brings the internet back.
+$routes = @(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore | Where-Object DestinationPrefix -NotMatch '^(127|224|255)')
+$card = (Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).InterfaceIndex
 $steps = @(
-    @{ After = 88; What = 'the app and its programs are ended'; Do = { foreach ($name in 'CoCoVPN', 'tun2socks', 'dnstt-client', 'openvpn') { & taskkill.exe /F /IM "$name.exe" 2>&1 | Out-Null } } }
-    @{ After = 105; What = 'the service is stopped'; Do = { & sc.exe config CoCoVPN-service start= disabled | Out-Null; & taskkill.exe /F /IM CoCoVPN-service.exe 2>&1 | Out-Null } }
-    @{ After = 122; What = 'every card has its own DNS servers again'; Do = { Get-NetAdapter | Set-DnsClientServerAddress -ResetServerAddresses; Clear-DnsClientCache } }
-    @{ After = 139; What = 'the machine of the test server is stopped'; Do = { & wsl.exe --shutdown 2>&1 | Out-Null } }
-    @{ After = 156; What = 'the physical cards are started again'; Do = { Get-NetAdapter -Physical | Restart-NetAdapter -Confirm:$false } }
-    @{ After = 190; What = 'Windows is started again'; Do = {
+    @{ After = $From; What = 'the app and its programs are ended'; Do = { foreach ($name in 'CoCoVPN', 'tun2socks', 'dnstt-client', 'openvpn') { & taskkill.exe /F /IM "$name.exe" 2>&1 | Out-Null } } }
+    @{ After = $From + 14; What = 'the service is stopped'; Do = { & sc.exe config CoCoVPN-service start= disabled | Out-Null; & taskkill.exe /F /IM CoCoVPN-service.exe 2>&1 | Out-Null; Set-NetFirewallProfile -All -DefaultOutboundAction Allow } }
+    @{ After = $From + 28; What = 'the machine of the test server is stopped'; Do = { & wsl.exe --shutdown 2>&1 | Out-Null } }
+    @{ After = $From + 42; What = 'the routes are as before'; Do = {
+        $now = @(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore | Where-Object DestinationPrefix -NotMatch '^(127|224|255)')
+        $key = { "$($args[0].DestinationPrefix) $($args[0].ifIndex) $($args[0].NextHop)" }; $before = @($routes | ForEach-Object { & $key $_ }); $after = @($now | ForEach-Object { & $key $_ })
+        $now | Where-Object { (& $key $_) -notin $before } | ForEach-Object { Note "route away: $(& $key $_)"; Remove-NetRoute -InputObject $_ -Confirm:$false }
+        $routes | Where-Object { (& $key $_) -notin $after } | ForEach-Object { Note "route back: $(& $key $_)"; New-NetRoute -DestinationPrefix $_.DestinationPrefix -InterfaceIndex $_.ifIndex -NextHop $_.NextHop -RouteMetric $_.RouteMetric -PolicyStore ActiveStore | Out-Null } } }
+    @{ After = $From + 56; What = "the card has its own DNS servers again"; Do = { Set-DnsClientServerAddress -InterfaceIndex $card -ResetServerAddresses; Clear-DnsClientCache } }
+    @{ After = $From + 70; What = 'the card goes off and on'; Do = { Get-NetAdapter -InterfaceIndex $card | Restart-NetAdapter -Confirm:$false } }
+    @{ After = $From + 100; What = 'Windows is started again'; Do = {
         $script = "$env:ProgramData\after.ps1"
         Set-Content $script "`$env:GITHUB_REPOSITORY = '$env:GITHUB_REPOSITORY'; `$env:REPORT_TOKEN = '$env:REPORT_TOKEN'; & '$PSCommandPath' -Name '$Name' -Directory '$Directory' -AfterRestart"
         Register-ScheduledTask -TaskName 'clock after restart' -User 'SYSTEM' -RunLevel Highest -Trigger (New-ScheduledTaskTrigger -AtStartup) -Action (New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument "-NoProfile -File $script") | Out-Null
@@ -66,7 +73,7 @@ while ($watch.Elapsed.TotalSeconds -lt 1000) {
         $last = $now; $lastTime = [DateTime]::UtcNow
     } else {
         if ($now - $last -gt 6) { $isOffline = $true }
-        if ($now - $last -gt 40 -and $now - $looked -gt 25 -and $next -eq 0) { Save-Look "offline for $([int]($now - $last)) s"; $looked = $watch.Elapsed.TotalSeconds }
+        if ($now - $last -gt 35 -and $now - $looked -gt 60 -and $next -eq 0) { Save-Look "offline for $([int]($now - $last)) s"; $looked = $watch.Elapsed.TotalSeconds }
         if ($next -lt $steps.Count -and $now - $last -gt $steps[$next].After) {
             Save-Look "offline for $([int]($now - $last)) s, before this step: $($steps[$next].What)"
             try { & $steps[$next].Do } catch { Note "the step failed: $($_.Exception.Message)" }
