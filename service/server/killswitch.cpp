@@ -46,6 +46,11 @@ static bool isValidIpOrCidr(const QString &value) {
 
 KillSwitch* s_instance = nullptr;
 
+KillSwitch::KillSwitch(QObject* parent)
+{
+    Q_UNUSED(parent)
+}
+
 KillSwitch* KillSwitch::instance()
 {
     if (s_instance == nullptr) {
@@ -88,9 +93,25 @@ bool KillSwitch::refresh(bool enabled)
             return true;
         }
 #endif
+        if (m_isBlockedAfterFailure) {
+            return true;
+        }
         return disableKillSwitch();
     }
 
+}
+
+// CoCo: the app asks for this when a connection has failed. The block ends with disableKillSwitch().
+bool KillSwitch::blockAfterFailure()
+{
+    m_isBlockedAfterFailure = disableAllTraffic();
+#ifdef Q_OS_WIN
+    if (m_isBlockedAfterFailure) {
+        // The rules of the ended tunnel also let its DNS servers through.
+        WindowsFirewall::create(this)->disablePeerTraffic("openvpn");
+    }
+#endif
+    return m_isBlockedAfterFailure;
 }
 
 bool KillSwitch::isStrictKillSwitchEnabled()
@@ -104,6 +125,8 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
+    m_isBlockedForTunnel = false;
+    m_isBlockedAfterFailure = false;
     m_allowedRanges.clear();
 #ifdef Q_OS_LINUX
     if (isStrictKillSwitchEnabled()) {
@@ -166,7 +189,11 @@ bool KillSwitch::disableKillSwitch() {
 
 bool KillSwitch::disableAllTraffic() {
 #ifdef Q_OS_WIN
-    WindowsFirewall::create(this)->enableInterface(-1);
+    // CoCo: the app tells the user that traffic is blocked, so a failure must not be reported as done.
+    WindowsFirewall *firewall = WindowsFirewall::create(this);
+    if (!firewall || !firewall->enableInterface(-1)) {
+        return false;
+    }
 #endif
 #ifdef Q_OS_LINUX
     if (!LinuxFirewall::isInstalled()) {
@@ -242,6 +269,37 @@ bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #endif
 }
 
+bool KillSwitch::blockTraffic() {
+#ifdef Q_OS_WIN
+    if (isStrictKillSwitchEnabled() || !WindowsFirewall::create(this)->blockAll({})) {
+        return false;
+    }
+    m_isBlockedAfterFailure = false; // replaced
+    m_isBlockedForTunnel = true;
+    return true;
+#else
+    return false;
+#endif
+}
+
+void KillSwitch::handOverBlock() {
+    m_isBlockedForTunnel = false;
+}
+
+void KillSwitch::clientsGone() {
+    if (m_isBlockedForTunnel || m_isBlockedAfterFailure) {
+        qInfo() << "No app is connected. Ending the traffic block";
+        disableKillSwitch();
+    }
+}
+
+void KillSwitch::endTunnelBlock() {
+    handOverBlock();
+#ifdef Q_OS_WIN
+    WindowsFirewall::create(this)->endBlock();
+#endif
+}
+
 bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 #ifdef Q_OS_WIN
     InterfaceConfig config;
@@ -307,7 +365,21 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
     // killSwitch toggle
     if (QVariant(configStr.value(amnezia::configKey::killSwitchOption).toString()).toBool()) {
-        WindowsFirewall::create(this)->enablePeerTraffic(config);
+        const bool isEnabled = WindowsFirewall::create(this)->enablePeerTraffic(config);
+        // CoCo: the block of a lost connection has the weight of the tunnel's own rules. It goes when those are in place.
+        if (!isEnabled) {
+            return false; // the firewall is open now, so the app must not say that the tunnel is up
+        }
+        if (m_isBlockedAfterFailure && WindowsFirewall::create(this)->disablePeerTraffic("killswitch")) {
+            m_isBlockedAfterFailure = false;
+        }
+    }
+    if (m_isBlockedForTunnel) {
+        endTunnelBlock(); // the rules of the new tunnel are in
+    }
+    if (inetAdapterIndex < 0) {
+        qInfo() << "No network yet. Apps are kept out of the VPN when it is back"; // the app then reconnects
+        return true;
     }
 
     WindowsDaemon::instance()->prepareActivation(config, inetAdapterIndex);
@@ -318,7 +390,8 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
 bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex) {
 #ifdef Q_OS_WIN
-    if (configStr.value("splitTunnelType").toInt() != 0) {
+    // A block for the next tunnel has replaced the rules of the connection before.
+    if (configStr.value("splitTunnelType").toInt() != 0 && !m_isBlockedForTunnel) {
         WindowsFirewall::create(this)->allowAllTraffic();
         if (configStr.value("isDnsTunnel").toBool()) {
             WindowsFirewall::create(this)->allowDnsTunnelClient();
@@ -450,5 +523,6 @@ bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIn
     MacOSFirewall::setAnchorTable(QStringLiteral("310.blockDNS"), true, QStringLiteral("dnsaddr"), dnsServers);
     MacOSFirewall::setAnchorEnabled(QStringLiteral("400.allowPIA"), true);
 #endif
+    m_isBlockedAfterFailure = false;
     return true;
 }
