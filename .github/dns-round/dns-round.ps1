@@ -340,6 +340,12 @@ try {
     }
     Set-Option $appKey 'primaryDns' $dns1      # for a profile without DNS servers
     Set-Option $appKey 'secondaryDns' $dns2
+    # For a machine that may never come back: its state gets out while the app blocks the internet.
+    if (Test-Path "$env:RUNNER_TEMP\beacon.exe") {
+        $beacon = Start-Process "$env:RUNNER_TEMP\beacon.exe" -PassThru -WindowStyle Hidden -RedirectStandardError "$OutputDirectory\beacon-errors.txt" -ArgumentList '-card', $route.InterfaceIndex, '-address', $localIp, '-directory', "`"$OutputDirectory`"", '-key', "`"$PSScriptRoot\report.pem`"", '-name', "beacon-$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:COPY-$env:GITHUB_RUN_ID", '-branch', $env:BEACON_BRANCH
+        Start-Sleep -Seconds 1
+        Check (-not $beacon.HasExited) 'the record of each step is on'
+    }
     if ($Method -in 'xray', 'xray-name') {
         $id = [guid]::NewGuid().ToString()
         $xrayDir = Join-Path $env:RUNNER_TEMP 'xray-server'
@@ -429,12 +435,6 @@ Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm
     & pktmon.exe comp list | Set-Content "$OutputDirectory\cards.txt"
     & pktmon.exe filter add names -p 53 | Out-Null
     & pktmon.exe filter add tls -p 853 | Out-Null
-    # For a machine that may never come back: its state gets out while the app blocks the internet.
-    if (Test-Path "$env:RUNNER_TEMP\beacon.exe") {
-        $beacon = Start-Process "$env:RUNNER_TEMP\beacon.exe" -PassThru -WindowStyle Hidden -RedirectStandardError "$OutputDirectory\beacon-errors.txt" -ArgumentList '-card', $route.InterfaceIndex, '-address', $localIp, '-directory', "`"$OutputDirectory`"", '-key', "`"$PSScriptRoot\report.pem`"", '-name', "beacon-$Method-$Case-$env:COPY-$env:GITHUB_RUN_ID", '-branch', $env:BEACON_BRANCH
-        Start-Sleep -Seconds 1
-        Check (-not $beacon.HasExited) 'the record of each step is on'
-    }
     Start-Recording 'first'
     # Before the connection, so that the recording is seen to see each kind.
     $asker = Start-Asker 'control' -Names; Start-Sleep -Seconds 3; $asker.Process.Kill()

@@ -114,18 +114,18 @@ func main() {
 
 	var session *wf.Session
 	var history strings.Builder
-	step := regexp.MustCompile(`(?m) (press|disconnected|button \S+|.*second adapter.*|recording .*|the network .*|PASS after .*)\s*$`)
+	step := regexp.MustCompile(`(?m) (press|disconnected|Linux .*|PASS the test server runs|button \S+|.*second adapter.*|recording .*|the network .*|PASS after .*)\s*$`)
 	filterName := regexp.MustCompile(`<name>([^<]*(?:Allow|Block|Permit)[^<]*)</name>`)
 	steps, count := 0, 0
 	sent := time.Time{}
 	for time.Since(began) < 13*time.Minute {
 		time.Sleep(300 * time.Millisecond)
 		times := read(filepath.Join(*directory, "times.txt"), 1<<20)
-		if !strings.Contains(times, "recording first starts") {
+		if !strings.Contains(times, "card metric before") {
 			continue
 		}
 		now := len(step.FindAllString(times, -1))
-		every := 12 * time.Second
+		every := 15 * time.Second
 		if strings.Contains(times, "PASS the network card's metric is as before") {
 			every = 60 * time.Second
 		}

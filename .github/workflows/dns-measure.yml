@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dns-linux
+  group: dns-batch-final
   cancel-in-progress: true
 
 env:
@@ -21,36 +21,31 @@ env:
 
 jobs:
   Round:
-    name: Round (${{ matrix.part }}, ${{ matrix.copy }})
+    name: Round (${{ matrix.method }}, ${{ matrix.card }}, ${{ matrix.case }}${{ matrix.allowed && ', allowed' }}${{ matrix.own && ', own' }})
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 15
       matrix:
         include:
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 1 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 2 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 3 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 4 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 5 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 6 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 7 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 8 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 9 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 10 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 11 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 12 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 13 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 14 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 15 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 16 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 17 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 18 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 19 }
-          - { method: dnstt, card: 25, case: other, part: linux, copy: 20 }
+          - { method: wireguard, card: 25, case: same, copy: 1 }
+          - { method: awg, card: 25, case: same, copy: 1 }
+          - { method: xray, card: 25, case: same, copy: 1 }
+          - { method: dnstt, card: 25, case: same, copy: 1, records: claude/measure-smoke-once }
+          - { method: wireguard, card: 25, case: other, copy: 1 }
+          - { method: awg, card: 25, case: other, copy: 1 }
+          - { method: xray, card: 25, case: other, copy: 1 }
+          - { method: dnstt, card: 25, case: other, copy: 1, records: claude/measure-installer }
+          - { method: openvpn, card: 25, case: same, copy: 1, records: claude/measure-breaks }
+          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9, copy: 1, records: claude/measure-control }
+          - { method: openvpn, card: 25, case: same, own: 'true', copy: 1, records: claude/measure-lost }
+          - { method: openvpn, card: 25, case: other, copy: 1, records: claude/measure-smoke-once }
+          - { method: awg, card: 5, case: all, copy: 1 }
+          - { method: awg, card: 25, case: all, copy: 1 }
+          - { method: dnstt, card: 5, case: all, copy: 1, records: claude/measure-installer }
     env:
-      INSTALLER_ARTIFACT: '17897627465'
+      INSTALLER_ARTIFACT: '17900567340'
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -92,7 +87,7 @@ jobs:
           BEACON_BRANCH: ${{ matrix.records }}
         run: |
           $env:RUNNER_TRACKING_ID = ''
-          $null = Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', '.github\dns-round\clock.ps1', '-Name', "clock-${{ matrix.method }}-${{ matrix.case }}${{ matrix.own && '-own' }}${{ matrix.allowed && '-allowed' }}-${{ matrix.part || 'short' }}-${{ matrix.copy }}-$env:GITHUB_RUN_ID", '-Directory', "$env:RUNNER_TEMP\round", '-From', '${{ matrix.from || 60 }}'
+          $null = Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', '.github\dns-round\clock.ps1', '-Name', "clock-${{ matrix.method }}-${{ matrix.card }}-${{ matrix.case }}${{ matrix.own && '-own' }}${{ matrix.allowed && '-allowed' }}-${{ matrix.part || 'short' }}-${{ matrix.copy }}-$env:GITHUB_RUN_ID", '-Directory', "$env:RUNNER_TEMP\round", '-From', '${{ matrix.from || 60 }}'
           & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -CardMetric ${{ matrix.card }} -Case ${{ matrix.case }} -ProfileAsOwnServer:$${{ matrix.own || 'false' }} -AllowedDns '${{ matrix.allowed }}' -Part ${{ matrix.part || 'short' }}
       # Also when GitHub has ended the round.
       - name: What is left of it
