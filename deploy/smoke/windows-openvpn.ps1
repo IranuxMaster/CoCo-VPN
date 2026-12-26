@@ -165,6 +165,12 @@ function Add-OtherRoutes {
         'half of all traffic on the network adapter' = '128.0.0.0/1', $route.InterfaceIndex, $route.NextHop }
 }
 
+# What the service wrote about old routes. Its log holds no address there except the fixed ones of this test.
+function Get-RouteLog {
+    @(Select-String -LiteralPath (Join-Path $env:ProgramData "$appName\log\$serviceName.log") -SimpleMatch 'OpenVpnLeftovers:' -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Line })
+}
+
 # GitHub ends a machine that it cannot hear for about 100 s, and it listens only now and then. So no stretch in which the
 # internet can be blocked may last longer than 80 s, and a break of more than a minute with the internet open follows.
 # When a stretch lasts too long all the same, a process of its own ends the app and the connection.
@@ -198,6 +204,8 @@ try {
     Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
     if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
     New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value "$($Without -ne 'kill switch')".ToLowerInvariant() -Force | Out-Null
+    New-ItemProperty -LiteralPath $settings -Name 'saveLogs' -PropertyType String -Value 'true' -Force | Out-Null
+    New-ItemProperty -LiteralPath $settings -Name 'logEnableDate' -PropertyType String -Value (Get-Date -Format s) -Force | Out-Null
 
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $adapterAddress = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
@@ -306,6 +314,13 @@ try {
         Check (-not $ofOthers.HasExited) "after the forced ends: another app's program with the same name still runs"
         $ofOthers | Stop-Process -Force
         foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check ([bool](Get-Route @other)) "after the forced ends: still there is $kind" }
+        # The service removes a route only when netsh's list of active routes names it.
+        $routeLog = Get-RouteLog
+        $routeLog | ForEach-Object { Note "  the service's log: $_" }
+        foreach ($old in '0.0.0.0/1', '128.0.0.0/1', 'to the server') {
+            $times = @($routeLog -match "old route $([regex]::Escape($old)) removed").Count
+            Check ($times -ge 6) "after the forced ends: by its log the service removed the old route $old after each of them ($times)"
+        }
         Show-Routes
         Test-WaysShut 'connected again'
     }
@@ -330,6 +345,7 @@ try {
     if ($failures.Count -and $guest) {
         if ($app -and -not $app.HasExited) { $null = Invoke-AppButton $app '(what does the app show?)' }
         Show-Routes
+        Get-RouteLog | ForEach-Object { Note "  the service's log: $_" }
         & wsl.exe -d $guestName --exec tail -n 15 /root/coco/openvpn.log /root/coco/start.log | ForEach-Object { Note "  guest: $_" }
     }
     if ($app -and -not $app.HasExited) { $app.Kill() }
