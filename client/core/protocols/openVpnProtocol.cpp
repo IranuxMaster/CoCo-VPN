@@ -412,6 +412,12 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 if (!m_hasTunnelRules && !address.isEmpty()) {
                     m_vpnLocalAddress = address;
                 }
+                if (m_vpnGateway.isEmpty()
+                    && m_configData.value(configKey::splitTunnelType).toInt() == RouteMode::VpnAllExceptSites) {
+                    // The app sets the routes into the tunnel itself in this mode, and there is no gateway for them.
+                    endLater(ErrorCode::TunnelNetworkSetupFailed);
+                    continue;
+                }
                 if (!m_hasTunnelRules && !applyTunnelRules() && isKillSwitchOn()) {
                     // Without them the kill switch is either open or still closed for the tunnel too.
                     endLater(ErrorCode::TunnelNetworkSetupFailed);

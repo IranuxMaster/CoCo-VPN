@@ -701,11 +701,14 @@ function Test-OpenVpn([string]$name, [int]$port) {
         for ($i = 0; $i -lt 60 -and (Get-OpenVpnCount) -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
         Start-Sleep -Seconds 5
         $before = @(Get-Process -Name 'openvpn')
+        # Read now: Windows does not give the start time of a process that has ended.
+        $seen = @($before | ForEach-Object { "$($_.Id) since $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss.fff'))" }) -join ', '
         $endedAt = [DateTime]::UtcNow
         $before | Stop-Process -Force
         $hasReason = Wait-AppText $app 'راه‌اندازی نشد' 30
         if (-not $hasReason) {
-            Note "  OpenVPN before the end: $(($before | ForEach-Object { "$($_.Id) since $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss.fff'))" }) -join ', '); running now: $(@(Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue).Id -join ', ')"
+            $now = @(Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) -join ', '
+            Note "  OpenVPN before the end: $seen; running now: $now"
             Show-OpenVpnSteps $endedAt.AddSeconds(-10)
         }
         Check $hasReason "${name}: it gives a reason when OpenVPN ends before it is connected"
