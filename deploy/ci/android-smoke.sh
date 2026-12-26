@@ -272,7 +272,20 @@ for inbound in json.load(sys.stdin)["inbounds"]:
     done
     [ -z "$connected" ] || fail "The tunnel still works after disconnecting"
     wait_for_ring "$name-disconnected-page" off
+    check_stop_time
     check_app
+}
+
+# The app's own times for the last disconnection, from the tap's arrival in the VPN service to its end
+check_stop_time() {
+    local time
+    time=$(adb logcat -d -v epoch -s AmneziaVpnService:D | tr -d '\r' | awk '
+        /Stop VPN connection/ { start = $1; end = "" }
+        /Protocol state changed: DISCONNECTED/ && start { end = $1 }
+        END { if (end) printf "%d", (end - start) * 1000 }')
+    [ -n "$time" ] || fail "The log does not show how long disconnecting took"
+    echo "Disconnected after $time ms"
+    [ "$time" -lt 5000 ] || fail "Disconnecting took too long"
 }
 
 # asked_from: the address from which a question of the shell reaches the machine of the DNS tunnel's server.
@@ -396,6 +409,9 @@ check_lost_server() {
     # Closes the message
     adb shell input keyevent KEYCODE_BACK
     wait_for_ring "$1-after-message-page" on
+
+    # The server stays silent from here on, so the disconnection that follows shows that it does not wait for it.
+    sudo docker pause coco-ci-dnstt > /dev/null
 }
 
 # Everything the app and Android logged since the start of the test.
