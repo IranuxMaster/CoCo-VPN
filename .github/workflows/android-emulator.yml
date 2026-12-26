@@ -28,7 +28,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-emulator-${{ github.ref }}
+  # A new push to a pull request replaces its older run. Runs on main, by hand and for a release each have a group of
+  # their own: in a shared one GitHub would also drop a run that is still waiting.
+  group: android-emulator-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
