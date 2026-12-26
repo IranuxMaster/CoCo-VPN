@@ -26,12 +26,20 @@ abstract class Protocol {
     protected lateinit var context: Context
     protected lateinit var state: MutableStateFlow<ProtocolState>
     protected lateinit var onError: (String) -> Unit
+    // CoCo: the server has not answered for a while; the protocol keeps trying
+    protected var onNoAnswer: () -> Unit = {}
     protected var isInitialized: Boolean = false
 
-    fun initialize(context: Context, state: MutableStateFlow<ProtocolState>, onError: (String) -> Unit) {
+    fun initialize(
+        context: Context,
+        state: MutableStateFlow<ProtocolState>,
+        onError: (String) -> Unit,
+        onNoAnswer: () -> Unit = {}
+    ) {
         this.context = context
         this.state = state
         this.onError = onError
+        this.onNoAnswer = onNoAnswer
         internalInit()
         isInitialized = true
     }
