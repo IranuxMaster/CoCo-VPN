@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'client/android/**'
+      - 'client/3rd/qrcodegen/**'
       - 'client/platforms/android/**'
       - 'client/cmake/android.cmake'
       - 'client/core/controllers/selfhosted/importController.*'
@@ -24,6 +25,7 @@ on:
       - 'recipes/openvpn-pt-android/**'
       - 'deploy/ci/android-*'
       - 'deploy/ci/android_*'
+      - 'deploy/ci/qr_codes*'
       - '.github/workflows/android-emulator.yml'
 
 permissions:
@@ -171,6 +173,14 @@ jobs:
       - name: Install Persian text recognition
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-fas > /dev/null
 
+      - name: Read the app's own QR codes with the scanner's library
+        # 3.0.0: PyPI has no 3.0.2, the version in client/android/gradle/libs.versions.toml
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qr" && "$RUNNER_TEMP/qr/bin/pip" install -q zxing-cpp==3.0.0 'numpy==2.*'
+          g++ -std=c++17 -I client/3rd/qrcodegen deploy/ci/qr_codes.cpp client/3rd/qrcodegen/qrcodegen.cpp -o "$RUNNER_TEMP/qr/codes"
+          "$RUNNER_TEMP/qr/codes" > "$RUNNER_TEMP/qr/codes.tsv"
+          "$RUNNER_TEMP/qr/bin/python" deploy/ci/qr_codes_test.py "$RUNNER_TEMP/qr/codes.tsv"
+
       - name: Let the runner's user use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
@@ -202,7 +212,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: bash deploy/ci/android-smoke.sh
 
       - name: Upload evidence

@@ -234,7 +234,7 @@ CoCo's source code is this repository at the tag of the release; our changes to 
 recipes and patch files under `recipes/`.
 
 <!-- other-parts: begin -->
-<!-- list f70682adcf9b154c -->
+<!-- list 6172ba755254351c -->
 | Part | Licence | In | Source |
 |---|---|---|---|
 | Qt 6.10.1 | LGPL-3.0 and GPL-3.0 | Windows, Android | https://code.qt.io/cgit/qt/qt5.git/tag/?h=v6.10.1 |
@@ -281,11 +281,11 @@ recipes and patch files under `recipes/`.
 ## Android libraries
 
 The libraries that Gradle adds to the APK. The list is `deploy/licenses/gradle-modules.tsv`; CI compares it with what
-Gradle used. Libraries with Apache-2.0 have their text in `deploy/licenses/OTHER-LICENSES.txt`. The barcode scanner
-(`com.google.mlkit`) comes under its own terms: https://developers.google.com/ml-kit/terms
+Gradle used. Libraries with Apache-2.0 have their text in `deploy/licenses/OTHER-LICENSES.txt`. The QR code
+scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-made from Maven Central).
 
 <!-- gradle-modules: begin -->
-<!-- list f70682adcf9b154c -->
+<!-- list 6172ba755254351c -->
 | Library | Version | Licence |
 |---|---|---|
 | androidx.activity:activity | 1.9.1 | Apache-2.0 |
@@ -356,33 +356,16 @@ Gradle used. Libraries with Apache-2.0 have their text in `deploy/licenses/OTHER
 | androidx.vectordrawable:vectordrawable-animated | 1.1.0 | Apache-2.0 |
 | androidx.versionedparcelable:versionedparcelable | 1.1.1 | Apache-2.0 |
 | androidx.viewpager:viewpager | 1.0.0 | Apache-2.0 |
-| com.google.android.datatransport:transport-api | 2.2.1 | Apache-2.0 |
-| com.google.android.datatransport:transport-backend-cct | 2.3.3 | Apache-2.0 |
-| com.google.android.datatransport:transport-runtime | 2.2.6 | Apache-2.0 |
-| com.google.android.gms:play-services-base | 18.5.0 | Android Software Development Kit License |
-| com.google.android.gms:play-services-basement | 18.4.0 | Android Software Development Kit License |
-| com.google.android.gms:play-services-mlkit-barcode-scanning | 18.3.1 | ML Kit Terms of Service |
-| com.google.android.gms:play-services-tasks | 18.2.0 | Android Software Development Kit License |
-| com.google.android.odml:image | 1.0.0-beta1 | Android Software Development Kit License |
 | com.google.auto.value:auto-value-annotations | 1.6.3 | Apache-2.0 |
 | com.google.code.gson:gson | 2.8.9 | Apache-2.0 |
 | com.google.crypto.tink:tink-android | 1.8.0 | Apache-2.0 |
-| com.google.firebase:firebase-annotations | 16.0.0 | Apache-2.0 |
-| com.google.firebase:firebase-components | 16.1.0 | Apache-2.0 |
-| com.google.firebase:firebase-encoders | 16.1.0 | Apache-2.0 |
-| com.google.firebase:firebase-encoders-json | 17.1.0 | Apache-2.0 |
 | com.google.guava:listenablefuture | 1.0 | Apache-2.0 |
-| com.google.mlkit:barcode-scanning | 17.3.0 | ML Kit Terms of Service |
-| com.google.mlkit:barcode-scanning-common | 17.0.0 | ML Kit Terms of Service |
-| com.google.mlkit:common | 18.11.0 | ML Kit Terms of Service |
-| com.google.mlkit:vision-common | 17.3.0 | ML Kit Terms of Service |
-| com.google.mlkit:vision-interfaces | 16.3.0 | ML Kit Terms of Service |
 | com.squareup.okio:okio | 3.4.0 | Apache-2.0 |
 | com.squareup.okio:okio-jvm | 3.4.0 | Apache-2.0 |
-| javax.inject:javax.inject | 1 | Apache-2.0 |
+| io.github.zxing-cpp:android | 3.0.2 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-android-extensions-runtime | 1.9.22 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-parcelize-runtime | 1.9.22 | Apache-2.0 |
-| org.jetbrains.kotlin:kotlin-stdlib | 2.1.0 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib | 2.2.21 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib-common | 2.1.0 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib-jdk7 | 1.8.0 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib-jdk8 | 1.8.0 | Apache-2.0 |

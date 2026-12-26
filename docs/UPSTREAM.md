@@ -33,7 +33,8 @@ Never taken from upstream: its paid and free services, gateway, news, update fee
 - **Always:** security fixes that apply to a platform we ship (Windows, Android) or to the servers the app sets up;
   fixes to a connection method that stopped working; newer versions of the connection cores.
 - **From the libraries' own projects too:** XRay core, AmneziaWG, OpenVPN, OpenSSL, libssh, Go, Qt and dnstt are
-  followed directly, not only through upstream's releases.
+  followed directly, not only through upstream's releases. So is ZXing-C++, the Android QR code scanner, which upstream
+  does not use.
 - **On request only:** upstream features. The default is no.
 - **Never as it is:** work on an unmerged upstream branch. It is a reference for our own change, with our own review.
 
