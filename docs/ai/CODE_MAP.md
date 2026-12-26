@@ -124,9 +124,9 @@ their roles through `roleNames()`; read the header for those.
 
 ### `ConnectionUiController` (QML: `ConnectionController`)
 
-- Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isTrafficBlocked
+- Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isLongReconnectBlocked, isTrafficBlocked
 - Callable: closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
-- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
+- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, longReconnectBlockedChanged, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
 
 ### `ContainersModel` (QML: `ContainersModel`, `DefaultServerContainersModel`)
 

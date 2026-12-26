@@ -81,8 +81,10 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    void createProtocolConnections();
     void setTrafficBlocked(bool blocked);
     void onTrafficRouted();
+    void onReconnectNeeded();
     void onServerChange();
     // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
     virtual bool isAmneziaVpnConnected() const;
@@ -164,8 +166,6 @@ private:
    QString m_lastHostAddress;
    void endTrafficBlock();
    void setServerAddress(const QString &hostName, const QString &address);
-
-   void createProtocolConnections();
 
    void appendSplitTunnelingConfig();
    void appendKillSwitchConfig();

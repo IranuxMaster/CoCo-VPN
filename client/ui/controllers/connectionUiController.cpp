@@ -11,6 +11,12 @@
 #include "core/models/containerConfig.h"
 #include "core/utils/containerEnum.h"
 
+namespace
+{
+    // An ordinary reconnect is over by then.
+    constexpr int longReconnectMs = 10000;
+}
+
 ConnectionUiController::ConnectionUiController(ConnectionController* connectionController,
                                                 ServersController* serversController,
                                                 QObject *parent)
@@ -34,6 +40,12 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
 
     connect(m_connectionController, &ConnectionController::keptBesideAmneziaVpn, this, [this]() {
         emit keptBesideAmneziaVpn(tr("AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two."));
+    });
+
+    m_longReconnectTimer.setSingleShot(true);
+    m_longReconnectTimer.setInterval(longReconnectMs);
+    connect(&m_longReconnectTimer, &QTimer::timeout, this, [this]() {
+        setLongReconnectBlocked(m_connectionController->isBlockedWhileReconnecting());
     });
 
     // CoCo: disconnecting is so quick that the second click of a double click would connect again.
@@ -166,6 +178,7 @@ void ConnectionUiController::onConnectionStateChanged(Vpn::ConnectionState state
     }
     }
     emit connectionStateChanged();
+    updateLongReconnect();
     connectWhenOpen();
 }
 
@@ -187,6 +200,35 @@ QString ConnectionUiController::connectionStateText() const
 bool ConnectionUiController::isBesideAmneziaVpn() const
 {
     return m_isBesideAmneziaVpn;
+}
+
+bool ConnectionUiController::isLongReconnectBlocked() const
+{
+    return m_isLongReconnectBlocked;
+}
+
+void ConnectionUiController::setLongReconnectTime(int msec)
+{
+    m_longReconnectTimer.setInterval(msec);
+}
+
+// "Reconnecting" may be reported again, for example after a further network change. The time then goes on.
+void ConnectionUiController::updateLongReconnect()
+{
+    if (m_state != Vpn::ConnectionState::Reconnecting) {
+        m_longReconnectTimer.stop();
+        setLongReconnectBlocked(false);
+    } else if (!m_longReconnectTimer.isActive() && !m_isLongReconnectBlocked) {
+        m_longReconnectTimer.start();
+    }
+}
+
+void ConnectionUiController::setLongReconnectBlocked(bool isBlocked)
+{
+    if (m_isLongReconnectBlocked != isBlocked) {
+        m_isLongReconnectBlocked = isBlocked;
+        emit longReconnectBlockedChanged();
+    }
 }
 
 bool ConnectionUiController::isTrafficBlocked() const

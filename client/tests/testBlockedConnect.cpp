@@ -296,6 +296,54 @@ private slots:
         QVERIFY(app.ui.isConnectionInProgress());
     }
 
+    void aLongReconnectSaysThatTheInternetIsBlocked_data()
+    {
+        QTest::addColumn<DockerContainer>("container");
+        QTest::addColumn<bool>("isKillSwitchOn");
+        QTest::addColumn<bool>("isShown");
+        QTest::newRow("AmneziaWG") << DockerContainer::Awg2 << true << true;
+        QTest::newRow("OpenVPN") << DockerContainer::OpenVpn << true << true;
+        QTest::newRow("XRay") << DockerContainer::Xray << true << true;
+        QTest::newRow("DNS tunnel") << DockerContainer::Dnstt << true << true;
+        QTest::newRow("DNS tunnel, kill switch off") << DockerContainer::Dnstt << false << false;
+        QTest::newRow("IKEv2") << DockerContainer::Ipsec << true << false;
+    }
+
+    void aLongReconnectSaysThatTheInternetIsBlocked()
+    {
+        QFETCH(DockerContainer, container);
+        QFETCH(bool, isKillSwitchOn);
+        QFETCH(bool, isShown);
+        App app(m_settings, container);
+        app.appSettings.setKillSwitchEnabled(isKillSwitchOn);
+        app.ui.setLongReconnectTime(300);
+        QSignalSpy change(&app.ui, &ConnectionUiController::longReconnectBlockedChanged);
+        disconnect(&app.controller, nullptr, &app.connection, nullptr); // nothing really starts
+        app.ui.openConnection();
+        QCOMPARE(app.open.count(), 1);
+
+        // A short one, then a long one that begins again in between
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QTest::qWait(100);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+        QTest::qWait(400);
+        QCOMPARE(change.count(), 0);
+
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QTest::qWait(200);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QVERIFY(!app.ui.isLongReconnectBlocked());
+        QTest::qWait(200);
+        QCOMPARE(app.ui.isLongReconnectBlocked(), isShown);
+
+        QSignalSpy closeRequest(&app.controller, &ConnectionController::closeConnectionRequested);
+        app.ui.toggleConnection(); // one press ends it
+        QCOMPARE(closeRequest.count(), 1);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+        QVERIFY(!app.ui.isLongReconnectBlocked());
+        QCOMPARE(change.count(), isShown ? 2 : 0);
+    }
+
     void noQuestion_data()
     {
         QTest::addColumn<DockerContainer>("container");

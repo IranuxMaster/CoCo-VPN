@@ -39,6 +39,9 @@ public:
     // CoCo: false when connecting would first have to open the internet that the kill switch blocks.
     bool canStartBlocked(const QString &serverId) const;
 
+    // CoCo: whether the kill switch keeps the internet blocked while the connection opened last reconnects.
+    bool isBlockedWhileReconnecting() const;
+
     ErrorCode openConnection(const QString &serverId);
 
     void closeConnection();
@@ -85,6 +88,7 @@ private:
     SecureServersRepository* m_serversRepository;
     SecureAppSettingsRepository* m_appSettingsRepository;
     VpnConnection* m_vpnConnection;
+    DockerContainer m_openedContainer = DockerContainer::None;
 };
 
 #endif
