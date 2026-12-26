@@ -1,6 +1,7 @@
 #ifndef DNSTTPROTOCOL_H
 #define DNSTTPROTOCOL_H
 
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QProcess>
 #include <QScopedPointer>
@@ -50,6 +51,7 @@ private:
     void onInnerTrafficBlocked(bool isBlocked);
     void handleClientFailure();
     void handleServerAnswer();
+    void lookForLostSession(const QByteArray &output);
     void handleServerTimeout();
     static bool isHandlerWaiting();
     ErrorCode startDnsttClient(const amnezia::dnstt::Resolver &resolver, int localPort);
@@ -90,6 +92,7 @@ private:
     QByteArray m_clientOutputEnd;
     QScopedPointer<QTcpSocket> m_probe; // the connection dnstt-client opens a stream for
     QTimer m_serverAnswerTimer;
+    QElapsedTimer m_reconnectAsked;
     QTimer m_serverTimeoutTimer;
 };
 

@@ -9,7 +9,7 @@ WebpackKeysTest 9
 WebpackShopTest 27
 WebpackShopOffTest 4
 DnsttUtilsTest 36
-DnsttProtocolTest 12
+DnsttProtocolTest 19
 ServerAnswerCheckTest 37
 XraySerializationTest 10
 LogMaskTest 15
@@ -37,7 +37,7 @@ UiNewsModelAndControllerTest 3
 # group server: installs containers on the test server, which is emptied before each one
 SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
 MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
-DnsttTunnelTest 11 dns-tunnel-private-key,client-id
+DnsttTunnelTest 13 dns-tunnel-private-key,client-id
 TunnelTrafficTest 8 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id
 # group data:   imports the keys MultipleExportsTest exported
 AdminSelfHostedExportTest 3

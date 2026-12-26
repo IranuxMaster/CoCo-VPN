@@ -562,6 +562,8 @@ void VpnConnection::createProtocolConnections()
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficBlockedChanged, this, &VpnConnection::setTrafficBlocked);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficRouted, this, &VpnConnection::onTrafficRouted);
+    // Queued: a reconnect stops the protocol, which may be in the middle of a handler.
+    connect(m_vpnProtocol.data(), &VpnProtocol::reconnectNeeded, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
 
 #ifdef AMNEZIA_DESKTOP

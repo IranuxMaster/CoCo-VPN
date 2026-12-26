@@ -103,6 +103,8 @@ signals:
     void trafficBlockedChanged(bool blocked);
     // CoCo: a reconnect has set up the tunnel, but the server has not answered yet, so "Connected" comes later.
     void trafficRouted();
+    // CoCo: the protocol runs on but cannot carry traffic again by itself, so it has to be started again.
+    void reconnectNeeded();
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
 
 public slots:

@@ -101,6 +101,10 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
+- **A DNS tunnel whose server falls silent (CoCo).** `dnstt-client` ends its session two to four minutes after the
+  server's last word, also when only the server program has started again, but it runs on. It says so in its output for
+  the next connection (`dnstt::isSessionLost`); `DnsttProtocol` then emits `reconnectNeeded`, and `VpnConnection` starts
+  the reconnect it also uses after a network change: one new client, which waits without a limit.
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
   service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel,
   with a limit of 30 seconds in the service (`KillSwitch`). When such a connection is lost for good (`tun2socks` or
