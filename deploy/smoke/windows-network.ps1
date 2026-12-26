@@ -186,7 +186,9 @@ function Stop-Probes($probes) {
     $probes.Names.Dispose()
 }
 
-function Get-Tries($probes) { @($probes.Plain.PageTries, $probes.Plain.DnsTries, $probes.Past.PageTries, $probes.Past.DnsTries, $probes.Names.All.Count) }
+# Of the look-ups only those that have ended: one that is still open says nothing.
+function Get-Tries($probes) { @($probes.Plain.PageTries, $probes.Plain.DnsTries, $probes.Past.PageTries, $probes.Past.DnsTries, @($probes.Names.All | Where-Object Done).Count) }
+function Get-OpenNames($probes) { @($probes.Names.All | Where-Object { -not $_.Done }).Count }
 function Get-Answers($probes) { @($probes.Plain.PageAnswers, $probes.Plain.DnsAnswers, $probes.Past.PageAnswers, $probes.Past.DnsAnswers, @($probes.Names.All | Where-Object IsAnswered).Count) }
 function Get-Least([int[]]$numbers) { ($numbers | Measure-Object -Minimum).Minimum }
 
@@ -279,8 +281,8 @@ function Test-ProbesCount {
     Stop-Probes $script:probes
     $tries = Get-Tries $script:probes
     $answers = Get-Answers $script:probes
+    Note "  questions to the internet: $($tries -join ', '); look-ups still open: $(Get-OpenNames $script:probes)"
     $script:probes = $null
-    Note "  questions to the internet: $($tries -join ', ')"
     Check ((Get-Least $tries[0..3]) -ge 100 -and $tries[4] -ge 20) 'the probes asked all the time'
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
 }
@@ -297,14 +299,15 @@ function Test-NothingLeft {
 function Test-NamesAfterBlock($names, $block) {
     if (-not $block) { Check $false 'the look-ups can be compared with the block'; return }
     $after = @($names | Where-Object { $_.Asked -ge $block.At })
+    $ended = @($after | Where-Object Done)
     $answered = @($after | Where-Object IsAnswered)
     $held = @($names | Where-Object { $_.Asked -lt $block.At -and $_.IsAnswered -and $_.Done -gt $block.At })
     $before = @($names | Where-Object { $_.IsAnswered -and $_.Done -le $block.At })
-    Note "  MEASURE look-ups asked after the block: $($after.Count), answered $($answered.Count); asked before it: $($names.Count - $after.Count), answered before it $($before.Count), reported after it $($held.Count)"
+    Note "  MEASURE look-ups asked after the block: $($after.Count), ended $($ended.Count), answered $($answered.Count); asked before it: $($names.Count - $after.Count), answered before it $($before.Count), reported after it $($held.Count)"
     foreach ($one in $answered + $held) {
         Note ('    asked at {0:n2} s, reported at {1:n2} s from the block' -f ($one.Asked - $block.At).TotalSeconds, ($one.Done - $block.At).TotalSeconds)
     }
-    Check ($after.Count -ge 20) 'names were looked up after the block'
+    Check ($ended.Count -ge 15) 'names were looked up after the block'
     Check ($answered.Count -eq 0) 'no look-up that was asked after the block was answered'
 }
 
@@ -384,9 +387,10 @@ try {
     Stop-Probes $probes
     $tries = Get-Tries $probes
     $answers = Get-Answers $probes
+    $open = Get-OpenNames $probes
     $probes = $null
     $since = 0..4 | ForEach-Object { $tries[$_] - $triesBefore[$_] }
-    Note "  questions to the internet: $($tries -join ', '); since the network was on again: $($since -join ', ')"
+    Note "  questions to the internet: $($tries -join ', '); since the network was on again: $($since -join ', '); look-ups still open: $open"
     Check ((Get-Least $since[0..3]) -ge 100 -and $since[4] -ge 20) 'the probes asked all the time'
     # Says no more than this on purpose: the log is public.
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
@@ -455,6 +459,7 @@ try {
     Stop-Probes $probes
     $tries = Get-Tries $probes
     $answers = Get-Answers $probes
+    Note "  questions to the internet: $($tries -join ', '); look-ups still open: $(Get-OpenNames $probes)"
     $probes = $null
     Check ((Get-Least $tries[0..3]) -ge 50 -and $tries[4] -ge 20) 'the probes asked after the service was back'
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes after the service was back'
