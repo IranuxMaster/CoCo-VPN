@@ -372,21 +372,26 @@ function Read-CardLines([string]$path) {
     (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).NextHop | Where-Object { $_ -and $_ -ne '0.0.0.0' } | ForEach-Object { $known[$_] = '<gateway>' }
     $cards = @{}; Get-NetAdapter -IncludeHidden | Where-Object MacAddress | ForEach-Object { $cards[$_.MacAddress] = "<mac of $($_.Name)>" }
     $names = $known.Keys | Sort-Object Length -Descending
-    $time = $null; $head = ''
+    $bare = { param($line) ($line -replace '[0-9A-Fa-f]{2}([-:][0-9A-Fa-f]{2}){5}', '<mac>' -replace '\d+\.\d+\.\d+\.\d+', '<ip>' -replace '\d+', '#').Trim() }
+    $time = $null; $head = ''; $rest = ''; $hasText = $true
     foreach ($line in [System.IO.File]::ReadLines($path)) {
         if ($line -match '::(\S+ [\d:]+\.\d+) \[Microsoft-Windows-PktMon\](.*)$') {
+            $found = $Matches
+            if (-not $hasText) { [pscustomobject]@{ At = $time; Text = "no packet text | $(& $bare $rest)" } }
+            $hasText = $false; $Matches = $found
             $time = [DateTime]::SpecifyKind([DateTime]::Parse($Matches[1], [cultureinfo]::InvariantCulture), 'Utc'); $rest = $Matches[2]
             $head = if ($rest -match 'Appearance (\d+).*?Direction (\w+).*?Type (\w+).*?Component (\d+)') { "seen $($Matches[1]), $($Matches[2]), $($Matches[3]), component $($Matches[4])" } else { $rest.Substring(0, [Math]::Min(80, $rest.Length)) }
             continue
         }
         if (-not $time -or -not $line.Trim()) { continue }
-        $text = $line.Trim()
+        $text = $line.Trim(); $hasText = $true
         foreach ($card in $cards.Keys) { $text = $text.Replace($card, $cards[$card]) }
         foreach ($name in $names) { $text = $text -replace "(?<![\w.:])$([regex]::Escape($name))(?![\w:])", $known[$name] }
         $text = $text -replace '([>\w])\.(\d{4,5})(?=[ :])', '$1.high' -replace ': \d+([+*%-]*) ', ': id$1 ' -replace 'p[0-9a-f]{16}\.github\.io', '<look-up>'
         $text = $text -replace '(who-has|tell) (\d+\.\d+)\.\d+\.\d+', '$1 $2 net' -replace '\d+\.\d+\.\d+\.\d+', '<other ip>'
         [pscustomobject]@{ At = $time; Text = "$head | $text" }
     }
+    if ($time -and -not $hasText) { [pscustomobject]@{ At = $time; Text = "no packet text | $(& $bare $rest)" } }
 }
 
 # The look-ups of a round in which the service came back. One that was asked after the block may not be answered, without any
