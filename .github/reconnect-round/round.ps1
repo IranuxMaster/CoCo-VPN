@@ -61,7 +61,7 @@ $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $Ins
 $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'; $serviceKey = 'HKLM:\Software\CoCoVPN\CoCoVPN'
 $states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
 $unblock = 'Disconnect and unblock the internet'   # the button of the app's notice
-$question = 'Open the internet to connect?'
+$question = 'Keep blocked'   # the question's main button; its text has no name that this script could read
 $ovpnAddress = '10.66.0.1'
 $token = [guid]::NewGuid().ToString('n')
 
@@ -460,7 +460,6 @@ try {
                 $area = $item.Current.BoundingRectangle
                 [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
                 Test-Question "${case}, tray menu"
-                Save-Screenshot "question-$($case -replace ' ', '-').png"
                 (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke(); Test-StillBlocked "${case}, tray menu"
             } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
             if ($other -and -not $other.HasExited) { $other.Kill() }
