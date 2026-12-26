@@ -1,6 +1,8 @@
 #ifndef IPCSERVER_H
 #define IPCSERVER_H
 
+#include <functional>
+
 #include <QLocalServer>
 #include <QObject>
 #include <QRemoteObjectNode>
@@ -17,6 +19,10 @@ class IpcServer : public IpcInterfaceSource
 {
 public:
     explicit IpcServer(QObject *parent = nullptr);
+
+    // CoCo: called when the app has switched the service's log on.
+    std::function<void()> onLogsEnabled;
+
     virtual int createPrivilegedProcess() override;
 
     virtual int routeAddList(const QString &gw, const QStringList &ips) override;
