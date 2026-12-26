@@ -2,6 +2,7 @@
 #define CONNECTIONUICONTROLLER_H
 
 #include <QObject>
+#include <QTimer>
 
 #include "core/controllers/connectionController.h"
 #include "core/utils/errorCodes.h"
@@ -21,6 +22,8 @@ public:
     Q_PROPERTY(QString connectionStateText READ connectionStateText NOTIFY connectionStateChanged)
 
     Q_PROPERTY(bool isTrafficBlocked READ isTrafficBlocked NOTIFY trafficBlockedChanged)
+    // CoCo: a reconnect has lasted for some seconds, and the kill switch keeps the internet blocked meanwhile.
+    Q_PROPERTY(bool isLongReconnectBlocked READ isLongReconnectBlocked NOTIFY longReconnectBlockedChanged)
     Q_PROPERTY(bool isBesideAmneziaVpn READ isBesideAmneziaVpn NOTIFY besideAmneziaVpnChanged)
 
     explicit ConnectionUiController(ConnectionController* connectionController,
@@ -33,6 +36,8 @@ public:
     bool isConnectionInProgress() const;
     QString connectionStateText() const;
     bool isTrafficBlocked() const;
+    bool isLongReconnectBlocked() const;
+    void setLongReconnectTime(int msec); // for the tests
     bool isBesideAmneziaVpn() const;
 
 public slots:
@@ -40,6 +45,8 @@ public slots:
 
     void openConnection();
     void closeConnection();
+    // CoCo: the user's answer to openInternetQuestionRequested: disconnects, which opens the internet, and connects.
+    void connectAnyway();
 
     bool isRevokeBlockedDuringActiveConnection(const QString &serverId, int containerIndex, const QString &clientId) const;
 
@@ -51,6 +58,7 @@ public slots:
 signals:
     void connectionStateChanged();
     void trafficBlockedChanged();
+    void longReconnectBlockedChanged();
     void besideAmneziaVpnChanged();
     void keptBesideAmneziaVpn(const QString &message);
 
@@ -60,11 +68,16 @@ signals:
     void preparingConfig();
     void prepareConfig();
     void unsupportedConnectDrawerRequested();
+    void openInternetQuestionRequested();
     void noInstalledContainers();
 
 private:
     Vpn::ConnectionState getCurrentConnectionState();
     void notifyConnectionBlocked(ErrorCode errorCode);
+    bool askBeforeOpeningInternet(const QString &serverId);
+    void connectWhenOpen();
+    void updateLongReconnect();
+    void setLongReconnectBlocked(bool isBlocked);
 
     ConnectionController* m_connectionController;
     ServersController* m_serversController;
@@ -73,6 +86,9 @@ private:
     bool m_isConnected = false;
     bool m_isConnectionInProgress = false;
     bool m_isTrafficBlocked = false;
+    bool m_isConnectDue = false; // connectAnyway() waits for the end of the block
+    bool m_isLongReconnectBlocked = false;
+    QTimer m_longReconnectTimer;
     bool m_isBesideAmneziaVpn = false;
     QString m_connectionStateText = tr("Connect");
 

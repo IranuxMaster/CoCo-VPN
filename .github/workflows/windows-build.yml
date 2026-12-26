@@ -136,3 +136,30 @@ jobs:
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: warn
           retention-days: 7
+
+  # The network of the computer goes off and on while the installed app is connected (deploy/smoke/windows-network.ps1).
+  # Jobs of their own, because the machine is offline for a while.
+  Network:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [AmneziaWG, XRay]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Network off and on (${{ matrix.method }})
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-network.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\network" -Method ${{ matrix.method }}

@@ -10,9 +10,11 @@
 
 #include "core/utils/networkUtilities.h"
 #include "ipc.h"
+#include "openVpnFixedAddress.h"
 #include "openVpnProtocol.h"
 #include "core/utils/utilities.h"
 #include "core/protocols/protocolUtils.h"
+#include "core/protocols/xrayProtocol.h"
 #include "version.h"
 
 OpenVpnProtocol::OpenVpnProtocol(const QJsonObject &configuration, QObject *parent) : VpnProtocol(configuration, parent)
@@ -70,7 +72,14 @@ void OpenVpnProtocol::cleanupResources(bool keepBlocked)
 
 void OpenVpnProtocol::stop()
 {
-    stopConnection(false);
+    stopConnection(m_isBlockKept);
+}
+
+// The next connection can take over only the block that XRay and the DNS tunnel use, so that one replaces this one.
+bool OpenVpnProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficBlocked && XrayProtocol::holdTraffic(m_configData, false);
+    return m_isBlockKept;
 }
 
 void OpenVpnProtocol::stopForReconnect()
@@ -161,8 +170,12 @@ void OpenVpnProtocol::readOpenVpnConfiguration(const QJsonObject &configuration)
         m_configData = configuration;
         QJsonObject jConfig = configuration.value(ProtocolUtils::key_proto_config_data(Proto::OpenVpn)).toObject();
 
+        QString config = jConfig.value(configKey::config).toString();
+#ifdef Q_OS_WIN
+        config = OpenVpnFixedAddress::addTo(config);
+#endif
         m_configFile.open();
-        m_configFile.write(jConfig.value(configKey::config).toString().toUtf8());
+        m_configFile.write(config.toUtf8());
         m_configFile.close();
         m_configFileName = m_configFile.fileName();
         qDebug().noquote() << QString("Set config data") << m_configFileName;

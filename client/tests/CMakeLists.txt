@@ -436,6 +436,11 @@ if(NOT ANDROID)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
 
+    # CoCo: connecting while the kill switch blocks the internet
+    add_executable(test_blocked_connect testBlockedConnect.cpp)
+    target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
+    add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
+
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
     target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)
@@ -450,6 +455,11 @@ if(NOT ANDROID)
     add_executable(test_openvpn_answer_limit testOpenVpnAnswerLimit.cpp)
     target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
     add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
+
+    # CoCo: which OpenVPN profiles get a fixed address instead of DHCP on Windows
+    add_executable(test_openvpn_fixed_address testOpenVpnFixedAddress.cpp)
+    target_link_libraries(test_openvpn_fixed_address PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnFixedAddressTest COMMAND test_openvpn_fixed_address)
 
     # CoCo: a step that can fail for a moment is tried again for a short time
     add_executable(test_retry_for testRetryFor.cpp)

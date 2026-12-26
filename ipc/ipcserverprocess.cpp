@@ -1,5 +1,6 @@
 #include "ipcserverprocess.h"
 #include "ipc.h"
+#include "xray.h"
 #include <QProcess>
 
 #ifndef Q_OS_IOS
@@ -33,7 +34,13 @@ void IpcServerProcess::start()
         qDebug() << "IpcServerProcess failed to start, program is empty";
     }
 
-    Utils::killProcessByName(m_process->program());
+    // One that was left, for example by an app that ended while connected, still holds the network adapter.
+    if (m_program == amnezia::PermittedProcess::OpenVPN || m_program == amnezia::PermittedProcess::Tun2Socks) {
+        Utils::killProcessByName(m_process->program());
+    }
+    if (m_program == amnezia::PermittedProcess::OpenVPN) {
+        Xray::getInstance().endLeftTunnel();
+    }
     m_process->start();
     qDebug() << "IpcServerProcess started, " << m_process->program();
 

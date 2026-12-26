@@ -538,6 +538,11 @@ Already installed containers were found on the server. All installed containers 
 <context>
     <name>PageHome</name>
     <message>
+        <location filename="../ui/qml/Pages2/PageHome.qml" line="0"/>
+        <source>Reconnecting… Your internet is blocked until the VPN is back, because KillSwitch is on. To use the internet without the VPN, disconnect.</source>
+        <translation>در حال اتصال دوباره… چون «قطع اضطراری اینترنت» روشن است، تا برگشتن ⁦VPN⁩ اینترنت شما بسته است. برای استفاده از اینترنت بدون ⁦VPN⁩، اتصال را قطع کنید.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="121"/>
         <source>Logging enabled</source>
         <translation>ثبت گزارش‌ها فعال شد.</translation>
@@ -559,8 +564,8 @@ Already installed containers were found on the server. All installed containers 
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="426"/>
-        <source>AWG 2.0 is outdated and no longer supported. Continued use requires a fresh installation of the AWG 3.1 container.</source>
-        <translation>⁦AWG⁩ 2.0 قدیمی است و دیگر پشتیبانی نمی‌شود. ادامه استفاده نیازمند نصب تازه کانتینر ⁦AWG⁩ 3.1 است.</translation>
+        <source>AWG 2.0 is outdated and no longer supported. To keep using it, install the AWG 3.1 container on the server.</source>
+        <translation>⁦AWG 2.0⁩ قدیمی است و دیگر پشتیبانی نمی‌شود. برای ادامهٔ استفاده، کانتینر ⁦AWG 3.1⁩ را روی سرور نصب کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="472"/>
@@ -7350,7 +7355,7 @@ For more detailed information, you can
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
         <source>Your internet is blocked now, because the VPN connection was lost or failed and KillSwitch is on. Connect again, or disconnect to use the internet without the VPN.</source>
-        <translation>اینترنت شما الان بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
+        <translation>اینترنت شما اکنون بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
@@ -7536,6 +7541,26 @@ Remove it from the app?</source>
         <location filename="../ui/qml/main2.qml" line="407"/>
         <source>Cannot remove server during active connection</source>
         <translation>نمی‌توان سرور را در حین اتصال فعال حذف کرد.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Open the internet to connect?</source>
+        <translation>برای اتصال، اینترنت باز شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>This connection method cannot start while the internet is blocked. If you continue, your internet is open without the VPN until it connects, and stays open if it does not connect.</source>
+        <translation>این روش اتصال وقتی اینترنت بسته است نمی‌تواند شروع شود. اگر ادامه دهید، تا وقتی ⁦VPN⁩ وصل شود اینترنت شما بدون ⁦VPN⁩ باز است و اگر وصل نشود باز می‌ماند.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Keep blocked</source>
+        <translation>بسته بماند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Connect anyway</source>
+        <translation>با این حال وصل شو</translation>
     </message>
 </context>
 <context>

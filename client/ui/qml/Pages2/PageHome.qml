@@ -173,6 +173,20 @@ PageType {
                 Layout.bottomMargin: 16
             }
 
+            WarningType {
+                objectName: "longReconnectNotice"
+
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 16
+
+                // Only Windows holds the traffic in a reconnect of every method. TrafficBlockedNotice says the same.
+                visible: Qt.platform.os === "windows" && ConnectionController.isLongReconnectBlocked && !ConnectionController.isTrafficBlocked
+                textString: qsTr("Reconnecting… Your internet is blocked until the VPN is back, because KillSwitch is on. To use the internet without the VPN, disconnect.")
+                iconPath: "qrc:/images/controls/alert-circle.svg"
+            }
+
             BasicButtonType {
                 id: splitTunnelingButton
                 objectName: "splitTunnelingButton"

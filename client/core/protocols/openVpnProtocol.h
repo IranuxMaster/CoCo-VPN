@@ -24,6 +24,7 @@ public:
     void stop() override;
     // CoCo: a retry from the blocked state must not open the firewall first.
     void stopForReconnect() override;
+    bool keepTrafficBlocked() override;
 
     ErrorCode prepare() override;
     static QString defaultConfigFileName();
@@ -80,6 +81,7 @@ private:
     RetryFor m_tunnelRules { 3000, 200 };
     bool m_wasConnected = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after a loss
+    bool m_isBlockKept = false; // for a retry with another protocol
     bool m_hasTunnelRules = false; // for this run
     bool m_isSettingRules = false;
     bool m_isTunnelUp = false; // as OpenVPN reports it

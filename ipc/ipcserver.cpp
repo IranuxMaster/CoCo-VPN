@@ -218,6 +218,9 @@ void IpcServer::setLogsEnabled(bool enabled)
 
     if (enabled) {
         Logger::init(true);
+        if (onLogsEnabled) {
+            onLogsEnabled();
+        }
     } else {
         Logger::deInit();
     }
@@ -268,6 +271,16 @@ bool IpcServer::allowDnsTunnel(const QString &resolverIp)
 #endif
 
     return KillSwitch::instance()->allowDnsTunnel(resolverIp);
+}
+
+bool IpcServer::blockTraffic(bool isForReconnect)
+{
+    Q_UNUSED(isForReconnect) // only for the log
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::blockTraffic" << (isForReconnect ? "for a reconnect" : "after a lost connection");
+#endif
+
+    return KillSwitch::instance()->blockTraffic();
 }
 
 bool IpcServer::disableAllTraffic()
@@ -331,6 +344,16 @@ bool IpcServer::xrayStop()
 #endif
 
     return Xray::getInstance().stopXray();
+}
+
+bool IpcServer::isTunnelLeft()
+{
+#ifdef Q_OS_WIN
+    if (WindowsDaemon::instance()->hasTunnel()) {
+        return true;
+    }
+#endif
+    return Xray::getInstance().isRunning();
 }
 
 bool IpcServer::isAmneziaVpnConnected()
