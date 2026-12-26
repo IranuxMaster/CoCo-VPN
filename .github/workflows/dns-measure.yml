@@ -6,11 +6,11 @@ on:
     branches: [claude/measure-batch]
 
 permissions:
-  contents: read
+  contents: write # its encrypted report, on a branch of its own
   actions: read
 
 concurrency:
-  group: dns-batch
+  group: dns-batch-2
   cancel-in-progress: true
 
 env:
@@ -34,14 +34,10 @@ jobs:
           - { method: dnstt, card: 25, case: same }
           - { method: wireguard, card: 25, case: other }
           - { method: awg, card: 25, case: other }
-          - { method: xray, card: 25, case: other }
           - { method: dnstt, card: 25, case: other }
           - { method: openvpn, card: 25, case: same }
           - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9 }
-          - { method: openvpn, card: 25, case: same, own: 'true' }
-          - { method: openvpn, card: 25, case: other }
           - { method: awg, card: 5, case: all }
-          - { method: awg, card: 25, case: all }
           - { method: dnstt, card: 5, case: all }
     env:
       INSTALLER_ARTIFACT: '17895607565'
@@ -79,5 +75,7 @@ jobs:
           esac
       - name: Round
         shell: pwsh
+        env:
+          REPORT_TOKEN: ${{ github.token }}
         run: |
           & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -CardMetric ${{ matrix.card }} -Case ${{ matrix.case }} -ProfileAsOwnServer:$${{ matrix.own || 'false' }} -AllowedDns '${{ matrix.allowed }}'

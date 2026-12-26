@@ -461,7 +461,7 @@ while ((Get-Date) -lt `$end) {
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
     if ($Case -in 'all', 'same', 'other') {
-        Start-Sleep -Seconds 45   # the machine talks to GitHub
+        Start-Sleep -Seconds 90   # the machine talks to GitHub, about once a minute
         # For information: a second connection, and the network gone for some seconds in it.
         Start-Recording 'second'
         $asker = Start-Asker 'second' -Names
@@ -505,5 +505,11 @@ while ((Get-Date) -lt `$end) {
     Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
     & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.zip" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem"
     Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
+    # The same encrypted report on a branch: when GitHub has given this machine up, no log arrives.
+    $body = @{ message = 'Temporary: an encrypted report'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\all.pem")) } | ConvertTo-Json
+    $name = "$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:GITHUB_RUN_ID.pem"
+    for ($i = 0; $i -lt 40; $i++) {
+        try { $null = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/$name" -Method Put -Headers @{ Authorization = "Bearer $env:REPORT_TOKEN" } -Body $body -ContentType 'application/json' -TimeoutSec 20; break } catch { Start-Sleep -Seconds (3 + (Get-Random -Maximum 5)) }
+    }
 }
 Write-Host 'measured'
