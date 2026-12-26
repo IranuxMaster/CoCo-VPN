@@ -31,16 +31,27 @@ function Invoke-AppElementClick([System.Diagnostics.Process]$app, [string]$name)
     $byName = { $_.Current.Name -eq $name }.GetNewClosure()
     $element = Wait-AppElement $app $byName
     if (-not $element) { $null = Test-AppText $app $name; return $false } # Test-AppText notes what the app shows
+    Add-MouseType
     $app.Refresh()
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).Current.BoundingRectangle
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     for ($i = 0; $i -lt 10; $i++) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).Current.BoundingRectangle
         $area = $element.Current.BoundingRectangle
         $middle = $area.Y + $area.Height / 2
-        if (-not $element.Current.IsOffscreen -and $middle -gt $window.Top -and $middle -lt $window.Bottom - 20) {
+        $isInWindow = $middle -gt $window.Top -and $middle -lt $window.Bottom - 20
+        if ($isInWindow -and ($middle -lt $screen.Top + 20 -or $middle -gt $screen.Bottom - 20)) {
+            # The window is taller than the runner's screen, and a click there would meet the taskbar.
+            $null = [Smoke.Mouse]::SetWindowPos($app.MainWindowHandle, [IntPtr]::Zero, 0, [int]($window.Top + $screen.Top + $screen.Height / 2 - $middle), 0, 0, 0x15)
+            Start-Sleep -Seconds 1
+            $element = Wait-AppElement $app $byName
+            if (-not $element) { break }
+            continue
+        }
+        if (-not $element.Current.IsOffscreen -and $isInWindow) {
             [Smoke.Pointer]::Click([int]($area.X + $area.Width / 2), [int]$middle)
             return $true
         }
-        [Smoke.Pointer]::ScrollDown([int]($window.X + $window.Width / 2), [int]($window.Y + $window.Height / 2))
+        [Smoke.Pointer]::ScrollDown([int]($window.X + $window.Width / 2), [int]($screen.Top + $screen.Height / 2))
         Start-Sleep -Seconds 1
         $element = Wait-AppElement $app $byName
         if (-not $element) { break }
@@ -87,6 +98,7 @@ public static void ScrollDown(int x, int y) {
         Start-Sleep -Seconds 2
         Check (Invoke-AppElementClick $app $start) "${name}: the start button was pressed"
         Start-Sleep -Seconds 2
+        $null = Save-Screenshot 'import-after-start.png' -InLog
         Check (Invoke-AppElementClick $app 'فایل شامل تنظیمات اتصال') "${name}: the button for a file was pressed"
 
         # Windows' own window for opening a file: 1148 is the file's name, 1 the button.
