@@ -1,11 +1,11 @@
-# The guard of windows-smoke.ps1 (see windows-rounds.ps1). Without -Finish it runs beside the test. With -Finish it runs once
-# after the test: when the test did not come to its end, it does the same work then, and it prints the record.
-# The record is public: no address, id or key, and of the logs only what the filter below lets through.
-param([Parameter(Mandatory)] [string]$OutputDirectory, [int]$ParentId, [switch]$Finish, [switch]$Look)
+# The guard of windows-smoke.ps1 and windows-network.ps1 (see windows-rounds.ps1). Without -Finish it runs beside the test.
+# With -Finish it runs once after the test: when the test did not come to its end, it does the same work then, and it prints
+# the record. The record is public: no address, id or key, and of the logs only what the filter below lets through.
+param([Parameter(Mandatory)] [string]$OutputDirectory, [int]$ParentId, [int]$SecondsOffline = 240, [switch]$Finish, [switch]$Look)
 # One question without an answer must not keep the others, or the end of the connection, from their turn.
 $ErrorActionPreference = 'Continue'
-$secondsOffline = 240
 $serviceName = 'CoCoVPN-service'
+$adapterTask = 'CoCo VPN network test adapter' # of windows-network.ps1
 $appName = 'CoCoVPN'
 $roundFile = Join-Path $OutputDirectory 'round.json'
 $record = Join-Path $OutputDirectory 'guard.txt'
@@ -37,10 +37,16 @@ function Invoke-Limited([string]$program, [string]$arguments, [int]$seconds) {
     } catch { return 'no start' }
 }
 
+# A connection alone says nothing: XRay's tunnel accepts every one. So the other side must prove its name, too.
 function Test-Online {
-    foreach ($address in @(Get-Content -LiteralPath $hosts -ErrorAction SilentlyContinue)) {
+    foreach ($line in @(Get-Content -LiteralPath $hosts -ErrorAction SilentlyContinue)) {
+        $name, $address = $line -split ' '
         $client = New-Object System.Net.Sockets.TcpClient
-        try { if ($client.ConnectAsync($address, 443).Wait(3000) -and $client.Connected) { return $true } } catch { } finally { $client.Dispose() }
+        try {
+            if (-not $client.ConnectAsync($address, 443).Wait(3000)) { continue }
+            $secure = New-Object System.Net.Security.SslStream $client.GetStream()
+            if ($secure.AuthenticateAsClientAsync($name).Wait(4000) -and $secure.IsAuthenticated) { return $true }
+        } catch { } finally { $client.Dispose() }
     }
     return $false
 }
@@ -113,6 +119,21 @@ function Write-FilterCount([string]$when) {
     Write-Record "filters of the kill switch ${when}: $count (netsh: $code)"
 }
 
+# XRay's tunnel sends IPv6 to nowhere with routes that outlive the service.
+function Get-Ipv6Routes {
+    $file = Join-Path $env:TEMP 'coco-guard-routes.txt'
+    Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    $null = Invoke-Limited 'cmd.exe' "/c route.exe print -6 > `"$file`"" 10
+    if (Test-Path -LiteralPath $file) { [regex]::Matches((Read-Shared $file), '(?m)^\s*(\d+)\s+\d+\s+(fc00::/7|2000::/4|3000::/4)\s') }
+}
+
+function Clear-Ipv6Routes {
+    $routes = @(Get-Ipv6Routes)
+    if ($routes.Count -eq 0) { Write-Record 'IPv6 is not held back by routes'; return }
+    foreach ($route in $routes) { $null = Invoke-Limited 'netsh.exe' "interface ipv6 delete route $($route.Groups[2].Value) interface=$($route.Groups[1].Value)" 10 }
+    Write-Record "routes that hold IPv6 back: $($routes.Count), after removing them: $(@(Get-Ipv6Routes).Count)"
+}
+
 # The app first: it would ask the service for the block again. The service is killed and not stopped, because it may hang,
 # and Windows must not start it again.
 function Stop-Connection {
@@ -129,8 +150,16 @@ function Stop-Connection {
         Start-Sleep -Seconds 1
     }
     Write-Record "programs left: $(@(Get-OurProcesses).Count)"
+    Clear-Ipv6Routes
     $online = Test-Online
     Write-Record "the internet can be reached after that: $online"
+    if (-not $online -and (Test-Path -LiteralPath (Join-Path $OutputDirectory 'network.txt'))) {
+        # That test switches the adapter of the computer off; its task switches it on.
+        Write-Record "the network adapter is switched on: $(Invoke-Limited 'schtasks.exe' "/run /tn `"$adapterTask`"" 10)"
+        for ($i = 0; $i -lt 10 -and -not (Test-Online); $i++) { Start-Sleep -Seconds 2 }
+        $online = Test-Online
+        Write-Record "the internet can be reached after that: $online"
+    }
     if (-not $online) {
         # Never the route or the adapter of the computer itself.
         Write-Record "routes for one half removed: $(Invoke-Limited 'route.exe' 'delete 0.0.0.0 mask 128.0.0.0' 5), $(Invoke-Limited 'route.exe' 'delete 128.0.0.0 mask 128.0.0.0' 5)"
@@ -147,9 +176,9 @@ function Stop-Connection {
 
 function Invoke-Rescue([string]$reason) {
     Write-Record "the guard steps in: $reason"
-    try { Read-Shared (Join-Path $OutputDirectory 'smoke.txt') | ForEach-Object { $_ -split "`r?`n" } | Where-Object { $_ } | Select-Object -Last 6 | ForEach-Object { Write-Record "  last line: $_" } } catch { }
+    try { Get-ChildItem -Path (Join-Path $OutputDirectory '*') -Include 'smoke.txt', 'network.txt' | ForEach-Object { Read-Shared $_.FullName } | ForEach-Object { $_ -split "`r?`n" } | Where-Object { $_ } | Select-Object -Last 6 | ForEach-Object { Write-Record "  last line: $_" } } catch { }
     Write-FilterCount 'before'
-    $look = Invoke-Limited (Get-Process -Id $PID).Path "-NoProfile -File `"$PSCommandPath`" -OutputDirectory `"$OutputDirectory`" -Look" 60
+    $look = Invoke-Limited (Get-Process -Id $PID).Path "-NoProfile -File `"$PSCommandPath`" -OutputDirectory `"$OutputDirectory`" -Look" 40
     Write-Record "looking around ended with: $look"
     Stop-Connection
 }
@@ -161,14 +190,16 @@ if ($Look) {
 }
 
 if ($Finish) {
-    # The guard beside the test may be at work just now.
+    # First what is there already, in case the rest takes too long. The guard beside the test may be at work just now.
+    $printed = @(Get-Content -LiteralPath $record -ErrorAction SilentlyContinue)
+    $printed | Write-Host
     $guard = if (Test-Path -LiteralPath "$roundFile.guard") { Get-Process -Id ([int](Get-Content -LiteralPath "$roundFile.guard")) -ErrorAction SilentlyContinue }
     $isGuard = $guard -and $guard.ProcessName -eq 'pwsh' -and $guard.StartTime -lt (Get-Item -LiteralPath "$roundFile.guard").LastWriteTime
     if ($isGuard -and -not $guard.WaitForExit(180000)) { $guard.Kill($true) }
     $isCutOff = (Test-Path -LiteralPath $OutputDirectory) -and -not (Test-Path -LiteralPath "$roundFile.done")
     if ($isCutOff -and -not ((Test-Path -LiteralPath $record) -and (Test-Online))) { Invoke-Rescue 'the test did not come to its end' }
     if (-not (Test-Path -LiteralPath $record)) { Write-Host 'The guard did not have to step in.'; exit 0 }
-    Get-Content -LiteralPath $record | Write-Host
+    Get-Content -LiteralPath $record | Select-Object -Skip $printed.Count | Write-Host
     foreach ($picture in Get-ChildItem -LiteralPath $OutputDirectory -Filter 'guard-*.jpg') {
         Write-Host "PICTURE-BEGIN $($picture.Name)"
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($picture.FullName)) -split '(.{4000})' | Where-Object { $_ } | Write-Host
@@ -180,7 +211,7 @@ if ($Finish) {
 Remove-Item -LiteralPath $hosts -Force -ErrorAction SilentlyContinue
 for ($i = 0; $i -lt 15 -and -not (Test-Path -LiteralPath $hosts); $i++) {
     foreach ($name in 'github.com', 'api.github.com') {
-        try { [System.Net.Dns]::GetHostAddresses($name) | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1 | ForEach-Object { Add-Content -LiteralPath $hosts -Value $_.IPAddressToString } } catch { Start-Sleep -Seconds 1 }
+        try { [System.Net.Dns]::GetHostAddresses($name) | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1 | ForEach-Object { Add-Content -LiteralPath $hosts -Value "$name $($_.IPAddressToString)" } } catch { Start-Sleep -Seconds 1 }
     }
 }
 # Without an address it could not tell whether the computer is online; the test then says that nobody is watching.
@@ -188,8 +219,10 @@ if (-not (Test-Path -LiteralPath $hosts)) { exit 1 }
 Set-Content -LiteralPath "$roundFile.guard" -Value $PID
 $round = $null
 $handled = 0
+$seen = $null
 $rescued = 0.0
 $since = 0.0
+$longest = 0
 $online = $clock.Elapsed.TotalSeconds
 while (-not (Test-Path -LiteralPath "$roundFile.done")) {
     Start-Sleep -Seconds 2
@@ -197,19 +230,24 @@ while (-not (Test-Path -LiteralPath "$roundFile.done")) {
         $now = Read-Shared $roundFile | ConvertFrom-Json
         if ($now -and $now.number -ne $round.number) { $round = $now; $since = $clock.Elapsed.TotalSeconds }
     } catch { } # being replaced, or not there yet
-    if (Test-Online) { $online = $clock.Elapsed.TotalSeconds }
+    # The test may see the internet for a moment that is too short to be met here.
+    $mark = (Get-Item -LiteralPath "$roundFile.online" -ErrorAction SilentlyContinue).LastWriteTimeUtc
+    if ($mark -ne $seen -or (Test-Online)) { $seen = $mark; $online = $clock.Elapsed.TotalSeconds }
     $isAlone = $null -eq (Get-Process -Id $ParentId -ErrorAction SilentlyContinue)
     $seconds = [int]($clock.Elapsed.TotalSeconds - $since)
     $offline = [int]($clock.Elapsed.TotalSeconds - $online)
+    if ($offline -gt $longest) { $longest = $offline; Set-Content -LiteralPath "$roundFile.offline" -Value $longest -ErrorAction SilentlyContinue }
     if ($handled -and $round.number -eq $handled -and $clock.Elapsed.TotalSeconds - $rescued -gt 180) {
         # The connection is gone and the test still waits, so for something else. The step after it prints the record.
         Write-Record 'the test did not go on by itself and is ended'
         Stop-Process -Id $ParentId -Force
+        # What it had started would keep the output of its step open.
+        Get-Process -Name 'go', 'compile', 'link', 'tunnel-peer', 'xray', 'xray-target', 'allow-program' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         break
     }
     $reason = if ($isAlone) { 'the test is gone' }
         elseif ($round -and $round.number -ne $handled -and $seconds -gt $round.seconds) { "$seconds s in this part" }
-        elseif ($round -and $round.number -ne $handled -and $offline -gt $secondsOffline) { "$offline s offline" }
+        elseif ($round -and $round.number -ne $handled -and $offline -gt $SecondsOffline) { "$offline s offline" }
     if (-not $reason) { continue }
     if ((Test-Path -LiteralPath "$roundFile.done")) { break }
     Invoke-Rescue "$($round.name): $reason"

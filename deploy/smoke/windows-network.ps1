@@ -156,7 +156,9 @@ function Get-Least([int[]]$numbers) { ($numbers | Measure-Object -Minimum).Minim
 function Test-ProbesSee([string]$when) {
     $probes = Start-Probes
     try { $null = Wait-For { (Get-Least (Get-Answers $probes)) -ge 3 } 30 } finally { Stop-Probes $probes }
-    Check ((Get-Least (Get-Answers $probes)) -ge 3) "each probe gets its answers from the internet $when"
+    $isThere = (Get-Least (Get-Answers $probes)) -ge 3
+    if ($isThere) { Set-Online }
+    Check $isThere "each probe gets its answers from the internet $when"
 }
 
 # Runs a command as the system after $seconds, also when this script or the runner has stopped.
@@ -262,12 +264,16 @@ function Test-TakeOver($server, [string]$who) {
     Test-NothingLeft
 }
 
+# The machine is offline for up to four minutes here when connections fail, and the guard must not take that for a hang.
+Start-Guard 420
+
 $server = $null
 $other = $null
 $app = $null
 $probes = $null
 $rules = @()
 try {
+    Start-Round 'installation' 780
     $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
         -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
     Check ($install.WaitForExit(600000)) 'the app was installed'
@@ -280,6 +286,7 @@ try {
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $adapter = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).Name
     $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+    Start-Round 'the test servers' 600
     # Looked up now, because name lookups are blocked later.
     $pageIp = ([System.Net.Dns]::GetHostAddresses('www.msftconnecttest.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
     $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (UDP)' -Direction Inbound -Protocol UDP -LocalPort 31892 -Action Allow
@@ -288,9 +295,11 @@ try {
     $other = if ($Method -eq 'XRay') { Start-AwgServer } else { Start-XrayServer }
     Test-ProbesSee 'before the connection'
 
-    # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
+    Start-Round 'the network goes off and on' 480
+    # Switches the network on again if this script does not get to it. The other task is for the case that the guard fails: it
+    # ends the connection when even a slow round is over.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
-    Register-Later $rescueTask 1440 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    Register-Later $rescueTask 2100 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
     $app = Start-App @('--import', $server.Import, '--connect', '0')
     $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
     Check $connected 'the app connected and a page was fetched through the tunnel'
@@ -335,6 +344,7 @@ try {
     Test-ProbesSee 'after disconnecting'
     Check (Wait-Lookup 10) 'names can be looked up after disconnecting'
 
+    Start-Round 'the app starts again beside its tunnel' 480
     # The app is ended while it is connected, and started again. It does not know the tunnel that is still there: Connect
     # and then Disconnect must take it over and leave nothing behind.
     Start-Sleep -Seconds 2
@@ -358,6 +368,7 @@ try {
     Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
     Test-TakeOver $server 'the new app'
 
+    Start-Round 'the service starts again while connected' 540
     # The service ends while the app is connected and starts again. The app must say so, block the internet again and go
     # on from there.
     Start-Sleep -Seconds 2
@@ -393,6 +404,7 @@ try {
 
     # With the kill switch off there is only the message, and no notice whose button could end what XRay has left.
     if ($Method -eq 'XRay') {
+        Start-Round 'the service starts again with the kill switch off' 420
         $app.Kill()
         Wait-Exit $app
         Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'false'
@@ -411,6 +423,7 @@ try {
         Start-Sleep -Seconds 5
     }
 
+    Start-Round 'another method beside a left tunnel' 480
     # The same with another method. The routes of the tunnel that is left would win against those of the new one.
     if ($Method -eq 'XRay') {
         Start-Sleep -Seconds 2
@@ -424,6 +437,7 @@ try {
         $app = Start-App @('--import', $other.Import, '--connect', '1')
         Test-TakeOver $other 'the app with AmneziaWG'
 
+        Start-Round 'a start that fails beside a left tunnel' 480
         # A start in that place that fails must not open the internet before the user says so.
         Start-Sleep -Seconds 2
         $app.Kill()
@@ -463,6 +477,7 @@ try {
 } finally {
     if ($probes) { Stop-Probes $probes }
     if ($adapter) { Enable-NetAdapter -Name $adapter -Confirm:$false -ErrorAction SilentlyContinue }
+    try { Set-RoundLimit 240 } catch { }
     Unregister-ScheduledTask -TaskName $adapterTask, $rescueTask -Confirm:$false -ErrorAction SilentlyContinue
     if ($app -and -not $app.HasExited) { $app.Kill() }
     if ($foreign -and -not $foreign.HasExited) { $foreign.Kill() }
@@ -471,6 +486,7 @@ try {
     foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
     if ($rules) { $rules | Remove-NetFirewallRule }
 }
-Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the job's limit is 35 min, with the download of the installer
+Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the step's limit is 40 min
+Stop-Guard
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
 Note 'RESULT: PASSED'

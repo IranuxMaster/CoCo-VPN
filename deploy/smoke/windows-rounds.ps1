@@ -1,4 +1,4 @@
-# The time limits of windows-smoke.ps1. Each part of the test begins with Start-Round, which prints the time and tells
+# The time limits of windows-smoke.ps1 and windows-network.ps1. Each part of the test begins with Start-Round, which prints the time and tells
 # windows-guard.ps1, a process of its own, how long this part may take. When that has passed, or the machine has been offline
 # for too long, the guard writes down where things stand, ends the connection and makes the run red. No later part starts
 # then, and the uninstallation is left out too: the installed service is no longer in its usual state.
@@ -6,11 +6,12 @@ $roundFile = Join-Path $OutputDirectory 'round.json'
 $guardRecord = Join-Path $OutputDirectory 'guard.txt'
 $roundNumber = 0
 
-function Start-Guard {
-    Remove-Item -LiteralPath $roundFile, "$roundFile.guard", "$roundFile.done", $guardRecord -Force -ErrorAction SilentlyContinue
+# How long the machine may be offline is counted across the parts.
+function Start-Guard([int]$secondsOffline = 240) {
+    Remove-Item -LiteralPath $roundFile, "$roundFile.guard", "$roundFile.done", "$roundFile.online", "$roundFile.offline", $guardRecord -Force -ErrorAction SilentlyContinue
     Remove-Item -Path (Join-Path $OutputDirectory 'guard-*.jpg') -Force -ErrorAction SilentlyContinue
     $script:guard = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-File',
-        "`"$(Join-Path $PSScriptRoot 'windows-guard.ps1')`"", '-OutputDirectory', "`"$OutputDirectory`"", '-ParentId', $PID)
+        "`"$(Join-Path $PSScriptRoot 'windows-guard.ps1')`"", '-OutputDirectory', "`"$OutputDirectory`"", '-ParentId', $PID, '-SecondsOffline', $secondsOffline)
     for ($i = 0; $i -lt 120 -and -not (Test-Path -LiteralPath "$roundFile.guard"); $i++) { Start-Sleep -Milliseconds 500 }
     Check (Test-Path -LiteralPath "$roundFile.guard") 'the guard is watching'
 }
@@ -22,6 +23,9 @@ function Set-RoundLimit([int]$seconds) {
         try { [IO.File]::Move("$roundFile.new", $roundFile, $true); return } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 100 }
     }
 }
+
+# For the guard: the internet was there just now.
+function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value $clock.Elapsed.TotalSeconds }
 
 function Start-Round([string]$name, [int]$seconds = 300) {
     if (Test-Path -LiteralPath $guardRecord) { throw "$name does not start, because the guard has ended an earlier part" }
@@ -41,6 +45,8 @@ function Start-Watchdog([int]$seconds) {
 }
 
 function Stop-Guard {
+    $longest = [int](Get-Content -LiteralPath "$roundFile.offline" -ErrorAction SilentlyContinue)
+    Note "  the guard saw the machine offline for at most $longest s at a time"
     Check (-not $guard.HasExited) 'the guard was watching to the end'
     Set-Content -LiteralPath "$roundFile.done" -Value ''
     Check (-not (Test-Path -LiteralPath $guardRecord)) 'no part of the test ran out of time'
