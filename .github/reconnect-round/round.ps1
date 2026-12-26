@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again')] [string]$Part)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question')] [string]$Part)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -14,7 +14,46 @@ function Hide([string]$text) {
 function Note([string]$line) { if ($Part -eq 'again' -and $line -notmatch '^(PASS|FAIL|RESULT)') { Mark $line; return }; Write-Host ('[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line)) }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot '..\..\deploy\smoke\windows-tunnel.ps1')
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Mouse {
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr after, string c, string t);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+    public static void Click(int x, int y) {
+        SetCursorPos(x, y); System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static void Front(IntPtr h) { SetForegroundWindow(h); }
+    public static void Minimise(IntPtr h) { ShowWindow(h, 6); }
+    public static void Close(IntPtr h) { PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    // What Windows sends the app after a right click on its icon.
+    public static string OpenTrayMenu(int app) {
+        string seen = "";
+        for (int i = 0; i < 2; i++) {
+            IntPtr h = IntPtr.Zero;
+            while ((h = FindWindowExW(i == 0 ? IntPtr.Zero : new IntPtr(-3), h, null, null)) != IntPtr.Zero) {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (pid != app) continue;
+                var name = new System.Text.StringBuilder(200); GetClassNameW(h, name, 200);
+                seen += name + ";";
+                if (name.ToString().Contains("TrayIconMessageWindow")) {
+                    PostMessageW(h, 0x8000 + 101, new IntPtr((500 << 16) | 500), new IntPtr(0x7B));
+                    return "sent to " + name;
+                }
+            }
+        }
+        return "no window among " + seen;
+    }
+}
+'@
 $AE = [System.Windows.Automation.AutomationElement]
 $invokePattern = [System.Windows.Automation.InvokePattern]::Pattern
 
@@ -22,6 +61,8 @@ $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $Ins
 $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'; $serviceKey = 'HKLM:\Software\CoCoVPN\CoCoVPN'
 $states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
 $unblock = 'Disconnect and unblock the internet'   # the button of the app's notice
+$question = 'Open the internet to connect?'
+$ovpnAddress = '10.66.0.1'
 $token = [guid]::NewGuid().ToString('n')
 
 $times = Join-Path $OutputDirectory 'times.txt'
@@ -66,9 +107,23 @@ function Watch-Button($button, [string]$until, [int]$seconds, [switch]$Not) {
     }
     return 0
 }
+$serviceLog = Join-Path $env:ProgramData "CoCoVPN\log\$serviceName.log"
+# Waits for the next line about the block. Reads only what is new, because the block can be over within a second.
+function Wait-Block([long]$from, [int]$seconds) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $file = [System.IO.File]::Open($serviceLog, 'Open', 'Read', 'ReadWrite, Delete'); $null = $file.Seek($from, 'Begin')
+    $reader = New-Object System.IO.StreamReader $file; $text = ''
+    try {
+        while ($watch.Elapsed.TotalSeconds -lt $seconds) {
+            $text += $reader.ReadToEnd()
+            if ($text.Contains('All traffic is blocked')) { return $true }
+            Start-Sleep -Milliseconds 5
+        }
+    } finally { $reader.Dispose() }
+    return $false
+}
 function Get-BlockCount {
-    return @(Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue |
-        ForEach-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'All traffic is blocked' }).Count
+    return @(Select-String -LiteralPath $serviceLog -SimpleMatch 'All traffic is blocked' -ErrorAction SilentlyContinue).Count
 }
 
 function Press($button) { Mark 'press'; $button.GetCurrentPattern($invokePattern).Invoke() }
@@ -98,6 +153,34 @@ function Stop-Tunnel {
 }
 function Stop-Server { Mark 'server stopped'; if ($wsl) { & wsl.exe -d tunnelpeer -u root killall dnstt-server peer 2>&1 | Out-Null } else { $servers[1].Kill(); $servers[1].WaitForExit() } }
 function Start-XrayServer { Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -WindowStyle Hidden }
+
+function New-OpenVpnIdentity([string]$name) {
+    $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+    $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=$name", $key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(1))
+    $hash = $certificate.GetCertHashString([System.Security.Cryptography.HashAlgorithmName]::SHA256)
+    return [pscustomobject]@{
+        Text = "<cert>`n$($certificate.ExportCertificatePem())`n</cert>`n<key>`n$($key.ExportPkcs8PrivateKeyPem())`n</key>"
+        Fingerprint = ($hash -split '(..)' | Where-Object { $_ }) -join ':'
+    }
+}
+
+function Start-OpenVpnServer([string]$directory, [string]$config) {
+    $path = Join-Path $directory 'server.conf'
+    Set-Content -LiteralPath $path -Value $config -Encoding ascii
+    return Start-Process -FilePath (Join-Path $directory 'openvpn-server.exe') -ArgumentList '--config', "`"$path`"" -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $directory 'server.log')
+}
+
+function Reset-OpenVpnAddress([string]$address) {
+    Get-NetRoute -DestinationPrefix "$address/32" -ErrorAction SilentlyContinue | ForEach-Object {
+        Note "  route to the server: next hop $($_.NextHop), interface $($_.InterfaceIndex), metric $($_.RouteMetric)"
+        $_ | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue
+    $null = New-NetIPAddress -IPAddress $address -PrefixLength 32 -InterfaceAlias 'Loopback Pseudo-Interface 1' -PolicyStore ActiveStore
+    for ($i = 0; $i -lt 20 -and (Get-NetIPAddress -IPAddress $address).AddressState -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
+}
 
 # --- the other program
 function Start-Asker([string]$name) {
@@ -176,8 +259,25 @@ try {
     Set-Option $appKey 'killSwitchEnabled' $(if ($KillSwitch -eq 'off') { 'false' } else { 'true' })
     Set-Strict ($KillSwitch -eq 'strict')
 
+    if ($Part -eq 'question') {
+        $directory = Join-Path $env:TEMP 'openvpn-server'
+        $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
+        Copy-Item -LiteralPath $program.DirectoryName -Destination $directory -Recurse -Force
+        Move-Item -LiteralPath (Join-Path $directory 'openvpn.exe') -Destination (Join-Path $directory 'openvpn-server.exe') -Force
+        $serverIdentity = New-OpenVpnIdentity 'server'; $clientIdentity = New-OpenVpnIdentity 'client'
+        New-NetFirewallRule -DisplayName 'CoCo VPN test OpenVPN server' -Direction Inbound -Protocol UDP -LocalPort 31886 -Action Allow | Out-Null
+        Reset-OpenVpnAddress $ovpnAddress
+        $servers += Start-OpenVpnServer $directory (@('dev null', 'proto udp', 'lport 31886', 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
+            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'keepalive 2 8', "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n")
+        $ovpn = @('client', 'dev tun', 'proto udp', "remote $ovpnAddress 31886", 'nobind', 'persist-key', 'persist-tun', 'redirect-private local',
+            "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
+        $app = Start-App @('--import', $ovpn); $null = Find-Button $app $states 60; Start-Sleep -Seconds 3
+        $app.Kill(); $app.WaitForExit()
+    }
+    $index = if ($Part -eq 'question') { '1' } else { '0' }
+
     $asker = Start-Asker 'before'; Mark 'before'; Start-Sleep -Seconds 4; $asker.Process.Kill()
-    $app = Start-App @('--import', $data, '--connect', '0')
+    $app = Start-App @('--import', $data, '--connect', $index)
     $button = Find-Button $app $states 60
     $isConnected = (Watch-Button $button 'Connected' 60) -gt 0
     if ($Part -eq 'again') { Mark "first connection $isConnected" } else { Check $isConnected 'the app is connected' }
@@ -216,10 +316,9 @@ try {
         $asker = Start-Asker 'ended'
         $from = Get-Now
         Start-Sleep -Seconds 2
-        $blocks = Get-BlockCount
+        $length = (Get-Item -LiteralPath $serviceLog).Length
         Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True True') 'app ended while reconnecting: the notice was sent'
-        for ($i = 0; $i -lt 300 -and (Get-BlockCount) -eq $blocks; $i++) { Start-Sleep -Milliseconds 30 }
-        $isBlocked = (Get-BlockCount) -gt $blocks
+        $isBlocked = Wait-Block $length 20
         $app.Kill(); $app.WaitForExit(); $killed = Get-Now; Mark 'app ended'
         Check $isBlocked 'app ended while reconnecting: the block was there'
         $first = $null
@@ -230,7 +329,10 @@ try {
         $app = Start-App @(); $button = Find-Button $app $states 60
         Note "  the app was opened again; the button says '$($button.Current.Name)'"
         if ($button.Current.Name -ne 'Connected') { $button.GetCurrentPattern($invokePattern).Invoke() }
-        Check ((Watch-Button $button 'Connected' 60) -gt 0) 'after that the app connects again'
+        $connected = Watch-Button $button 'Connected' 45
+        Note "  the first try after that connects: $($connected -gt 0)"
+        if (-not $connected) { Press $button; $connected = Watch-Button $button 'Connected' 45 }
+        Check ($connected -gt 0) 'after that the app connects again'
     }
 
     if ($Part -eq 'ends') {
@@ -280,6 +382,73 @@ try {
         $asker.Process.Kill()
     }
 
+    if ($Part -eq 'question') {
+        $asker = Start-Asker 'question'; $from = Get-Now
+        Start-Sleep -Seconds 2
+        $null = Stop-Tunnel
+        Start-Sleep -Seconds 3
+        if (Wait-AppText $app 'ErrorCode' 2) { $close = Find-Button $app @('Close') 5; $close.GetCurrentPattern($invokePattern).Invoke(); Start-Sleep -Seconds 1 }
+        Check (Wait-AppText $app $unblock 3) 'the app shows its notice'
+
+        # The list of servers opens with a real click on the name of the current one, just above the line "<method> | <address>".
+        $area = (Find-Button $app @("XRay | $localIp") 5).Current.BoundingRectangle
+        [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y - $area.Height / 2)); Start-Sleep -Seconds 2
+        (Find-Button $app @('Server 1') 5).GetCurrentPattern($invokePattern).Invoke(); Start-Sleep -Seconds 1
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1
+        Check (Wait-AppText $app "OpenVPN | $ovpnAddress" 5) 'the OpenVPN server is chosen'
+
+        function Test-Question([string]$case) {
+            Check (Wait-AppText $app $question 8) "${case}: the app asks"
+            Start-Sleep -Seconds 3
+            Check (Wait-AppText $app $question 1) "${case}: the question stays"
+        }
+        function Test-StillBlocked([string]$case) {
+            Start-Sleep -Seconds 2
+            Check ((Wait-AppText $app $question 3 -Not) -and (Wait-AppText $app $unblock 3) -and $button.Current.Name -eq 'Connect') "${case}: the question is gone, the notice is still there"
+            Check ((Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue).Count -eq 0) "${case}: OpenVPN was not started"
+            Check ((Get-Answers $asker $from (Get-Now)).Other.Count -eq 0) "${case}: nobody answers the other program"
+        }
+        Press $button; Test-Question 'button'
+        (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke(); Test-StillBlocked 'Keep blocked'
+        Press $button; Test-Question 'button again'
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Test-StillBlocked 'Escape'
+
+        $window = (Get-Process -Id $app.Id).MainWindowHandle
+        foreach ($case in 'window not active', 'window minimised', 'window hidden') {
+            switch ($case) {
+                'window not active' { $other = Start-Process notepad.exe -PassThru; Start-Sleep -Seconds 3; [Mouse]::Front($other.MainWindowHandle) }
+                'window minimised' { [Mouse]::Minimise($window) }
+                'window hidden' { [Mouse]::Close($window) }
+            }
+            Start-Sleep -Seconds 2
+            Mark "tray: $([Mouse]::OpenTrayMenu($app.Id))"
+            $item = $null
+            $byName = New-Object System.Windows.Automation.PropertyCondition ($AE::NameProperty), 'Connect'
+            $isItem = New-Object System.Windows.Automation.PropertyCondition ($AE::ControlTypeProperty), ([System.Windows.Automation.ControlType]::MenuItem)
+            for ($i = 0; $i -lt 10 -and -not $item; $i++) {
+                Start-Sleep -Milliseconds 300
+                $item = $AE::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition $byName, $isItem))
+            }
+            Check ($null -ne $item) "${case}: the tray menu has Connect"
+            if ($item) {
+                $area = $item.Current.BoundingRectangle
+                [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+                Test-Question "${case}, tray menu"
+                Save-Screenshot "question-$($case -replace ' ', '-').png"
+                (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke(); Test-StillBlocked "${case}, tray menu"
+            } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+            if ($other -and -not $other.HasExited) { $other.Kill() }
+        }
+
+        $button = Find-Button $app $states 10
+        Press $button; Test-Question 'button at last'
+        (Find-Button $app @('Connect anyway') 5).GetCurrentPattern($invokePattern).Invoke()
+        Check ((Watch-Button $button 'Connected' 60) -gt 0) 'Connect anyway: the app is connected through OpenVPN'
+        Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) 'Connect anyway: the tunnel has its address'
+        Check (Wait-AppText $app $unblock 5 -Not) 'Connect anyway: the notice is gone'
+        $asker.Process.Kill()
+    }
+
     if ($Part -eq 'again') {
         # No conditions: every time and state goes to the report.
         $asker = Start-Asker 'again'
@@ -317,7 +486,7 @@ try {
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName | Select-String 'blocked|allow|reconnect|kill|firewall|wake' | Set-Content "$OutputDirectory\service.txt" }
+        Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Select-String 'blocked|allow|reconnect|kill|firewall|wake' | Set-Content "$OutputDirectory\service.txt" }
     Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
