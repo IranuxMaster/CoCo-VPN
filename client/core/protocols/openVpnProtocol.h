@@ -83,6 +83,7 @@ private:
     bool m_hasTunnelRules = false; // for this run
     bool m_isSettingRules = false;
     bool m_isTunnelUp = false; // as OpenVPN reports it
+    bool m_isEnding = false; // with an error
     int m_run = 0; // changes with every start and stop
     QString m_serverAddress;
 

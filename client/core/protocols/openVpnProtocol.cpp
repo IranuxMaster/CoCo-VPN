@@ -89,6 +89,7 @@ void OpenVpnProtocol::releaseProcess()
 {
     ++m_run;
     m_isTunnelUp = false;
+    m_isEnding = false;
     m_tunnelRules.stop();
     if (m_openVpnProcess) {
         disconnect(m_openVpnProcess.data(), nullptr, this, nullptr);
@@ -407,8 +408,8 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 continue;
             }
             if (line.contains("CONNECTED,SUCCESS")) {
-                if (!isActive()) {
-                    continue; // the user has disconnected meanwhile
+                if (!isActive() || m_isEnding) {
+                    continue; // the user has disconnected meanwhile, or an error is about to be shown
                 }
                 // The tunnel's own address, also when the server has not pushed one: IPv4, else IPv6.
                 const QString address = line.section(',', 3, 3).isEmpty() ? line.section(',', 8, 8) : line.section(',', 3, 3);
@@ -520,6 +521,7 @@ void OpenVpnProtocol::onNoAnswer()
 // Later, because the stop releases the process that reports the error.
 void OpenVpnProtocol::endLater(ErrorCode error)
 {
+    m_isEnding = true;
     const int run = m_run;
     QTimer::singleShot(0, this, [this, error, run] { endWithError(error, run); });
 }
@@ -529,6 +531,9 @@ void OpenVpnProtocol::endWithError(ErrorCode error, int run)
     if (run != m_run) {
         return; // that connection has ended meanwhile
     }
+    m_isEnding = true;
+    m_isTunnelUp = false;
+    m_tunnelRules.stop();
     // The stop below releases the process, so it must not run inside one of this protocol's own waits.
     if (QThread::currentThread()->loopLevel() > 1) {
         QTimer::singleShot(20, this, [this, error, run] { endWithError(error, run); });
@@ -632,6 +637,7 @@ bool OpenVpnProtocol::applyTunnelRules()
         if (adapterIndex < 0) {
             return false;
         }
+        m_hasTunnelRules = false; // when the service refuses the new ones, the old ones are gone too
         if (isKillSwitchOn()) {
             QRemoteObjectPendingReply<bool> killSwitch = iface->enableKillSwitch(m_configData, adapterIndex);
             if (!killSwitch.waitForFinished(10000) || !killSwitch.returnValue()) {
