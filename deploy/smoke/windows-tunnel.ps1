@@ -139,7 +139,7 @@ function Wait-TunnelGone {
     return (Get-TunnelServiceCount) -eq 0
 }
 
-function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$refused) {
+function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$refused, [bool]$isLogging = $true) {
     Note "Tunnel round: $name"
     $peer = $null
     $service = $null
@@ -152,14 +152,15 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         $service = Connect-Service
         $watch = Start-MemoryWatch
         $startsBefore = Get-LoggedStartCount
+        $logs = @($tunnelLog) + @(if ($isLogging) { Get-ServiceLog })
         Send-Service $service (New-Activation $config $localIp $refused $false $false)
         # 'connected' comes after a handshake.
         $answer = Wait-Service $service @('connected', 'disconnected', 'backendFailure', 'activationFailed')
 
         Stop-MemoryWatch $watch $name
         $watch = $null
-        Check ((Get-LoggedStartCount) -gt $startsBefore) "${name}: the service's log covers this start"
-        Test-NoKeyForms $name 'after the start' $keys $since 0 @($tunnelLog, (Get-ServiceLog))
+        if ($isLogging) { Check ((Get-LoggedStartCount) -gt $startsBefore) "${name}: the service's log covers this start" }
+        Test-NoKeyForms $name 'after the start' $keys $since 0 $logs
 
         if ($refused) {
             Check ($answer.type -eq 'activationFailed') "${name}: the service reports that the connection failed"
@@ -192,7 +193,7 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
 
         Send-Service $service @{ type = 'deactivate' }
         Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
-        Test-NoKeyForms $name 'after the disconnect' $keys $since 0 @($tunnelLog, (Get-ServiceLog))
+        Test-NoKeyForms $name 'after the disconnect' $keys $since 0 $logs
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
