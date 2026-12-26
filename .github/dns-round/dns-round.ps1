@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('wireguard', 'awg', 'xray', 'xray-name', 'dnstt', 'openvpn')] [string]$Method,
     [ValidateSet('public', 'router')] [string]$Dns = 'public',
-    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer,
+    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer, [switch]$DnsFromServer,
     [ValidateSet('all', 'open', 'open-slow', 'sites')] [string]$Case = 'all')   # 0: as Windows set it
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -302,7 +302,7 @@ try {
         Check ($LASTEXITCODE -eq 0) 'the OpenVPN server is installed'
         $serverIdentity = New-OpenVpnIdentity 'server'; $clientIdentity = New-OpenVpnIdentity 'client'
         $serverConfig = @('dev tun', 'proto udp', 'lport 31886', 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
-            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'route 10.77.0.0 255.255.255.0', 'keepalive 2 8', 'log /tmp/openvpn.log',
+            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'route 10.77.0.0 255.255.255.0', 'keepalive 2 8', $(if ($DnsFromServer) { "push `"dhcp-option DNS $dns1`"`npush `"dhcp-option DNS $dns2`"" } else { '' }), 'log /tmp/openvpn.log',
             "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n"
         [System.IO.File]::WriteAllText("$env:TEMP\server.conf", $serverConfig)
         $path = (& wsl.exe -d tunnelpeer -u root wslpath -a ("$env:TEMP\server.conf" -replace '\\', '/')).Trim()
@@ -310,7 +310,7 @@ try {
         Remove-Item -LiteralPath "$env:TEMP\server.conf"
         $wsl = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', '/tmp/xray-target', '-web', '198.51.100.7:80', '-dns', '1.1.1.1:53,1.0.0.1:53', '-token', $token -PassThru -WindowStyle Hidden
         $hostPart = ($address -replace '\.', '-') + '.sslip.io'
-        $data = @('client', 'dev tun', 'proto udp', "remote $hostPart 31886", 'nobind', 'persist-key', 'persist-tun', 'redirect-private local', "dhcp-option DNS $dns1", "dhcp-option DNS $dns2",
+        $data = @('client', 'dev tun', 'proto udp', "remote $hostPart 31886", 'nobind', 'persist-key', 'persist-tun', 'redirect-private local', $(if ($DnsFromServer) { '' } else { "dhcp-option DNS $dns1`ndhcp-option DNS $dns2" }),
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, $(if ($ProfileAsOwnServer) { 'block-outside-dns' } else { '' }), '') -join "`n"
     } else {
         $address = Start-Machine

@@ -3,14 +3,14 @@ name: DNS measure OpenVPN
 
 on:
   push:
-    branches: [claude/measure-openvpn-2]
+    branches: [claude/measure-openvpn-3]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: dns-openvpn
+  group: dns-openvpn-3
   cancel-in-progress: true
 
 env:
@@ -28,11 +28,7 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { card: 25, own: 'false', case: all }
-          - { card: 25, own: 'true', case: all }
-          - { card: 25, own: 'false', case: open }
-          - { card: 5, own: 'false', case: all }
-          - { card: 5, own: 'true', case: all }
+          - { card: 25, own: 'false', case: all, pushed: 'true' }
     env:
       INSTALLER_ARTIFACT: 17889703650
     steps:
@@ -70,4 +66,4 @@ jobs:
       - name: Round
         shell: pwsh
         run: |
-          & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method openvpn -CardMetric ${{ matrix.card }} -ProfileAsOwnServer:$${{ matrix.own }} -Case ${{ matrix.case }}
+          & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method openvpn -CardMetric ${{ matrix.card }} -ProfileAsOwnServer:$${{ matrix.own }} -DnsFromServer:$${{ matrix.pushed || 'false' }} -Case ${{ matrix.case }}
