@@ -2,6 +2,11 @@ name: Windows build
 
 on:
   workflow_dispatch:
+    inputs:
+      openvpn_proof:
+        description: 'Also show that the OpenVPN test fails without its page and without the kill switch'
+        type: boolean
+        default: false
   workflow_call: # from release.yml
   pull_request:
     # Everything that goes into the app or the installer, and what the smoke test uses. A new file outside these that the
@@ -55,6 +60,8 @@ jobs:
   Build-Windows:
     runs-on: windows-latest
     timeout-minutes: 180
+    outputs:
+      openvpn: ${{ steps.changes.outputs.openvpn }}
     env:
       QT_VERSION: 6.10.1
       QIF_VERSION: 4.7
@@ -73,6 +80,26 @@ jobs:
         with:
           submodules: 'true'
           fetch-depth: 1
+
+      # OpenVPN-Windows below runs when something it tests has changed, and always when this workflow is started by hand or
+      # by a release. It also runs when the list of files cannot be read.
+      - name: Is the OpenVPN test needed?
+        id: changes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}...${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          tested='openvpn|killswitch|vpnConnection|vpnProtocol|configuratorBase|^service/|^ipc/|^client/platforms/windows/'
+          tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/windows-tunnel\.ps1|^\.github/workflows/windows-build\.yml'
+          needed=true
+          if [[ $EVENT == pull_request || $EVENT == push ]] &&
+              files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') &&
+              (( $(wc -l <<< "$files") < 300 )) && ! grep -qiE "$tested" <<< "$files"; then
+            needed=false
+          fi
+          echo "openvpn=$needed" | tee -a "$GITHUB_OUTPUT"
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
@@ -136,3 +163,31 @@ jobs:
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: warn
           retention-days: 7
+
+  # The installed app carries real data through OpenVPN to a server with its own network stack
+  # (deploy/smoke/windows-openvpn.ps1). A job of its own, because the machine is offline for a while.
+  OpenVPN-Windows:
+    needs: Build-Windows
+    if: needs.Build-Windows.outputs.openvpn == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        without: ${{ fromJSON(inputs.openvpn_proof && '["nothing", "page", "kill switch"]' || '["nothing"]') }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Data through OpenVPN
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-openvpn.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\openvpn" -Without '${{ matrix.without }}'

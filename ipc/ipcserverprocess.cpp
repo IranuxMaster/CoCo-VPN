@@ -2,6 +2,10 @@
 #include "ipc.h"
 #include <QProcess>
 
+#ifdef Q_OS_WIN
+    #include "openvpnleftovers_win.h"
+#endif
+
 #ifndef Q_OS_IOS
 
 IpcServerProcess::IpcServerProcess(QObject *parent) :
@@ -34,6 +38,11 @@ void IpcServerProcess::start()
     }
 
     Utils::killProcessByName(m_process->program());
+#ifdef Q_OS_WIN
+    if (m_program == amnezia::PermittedProcess::OpenVPN) {
+        OpenVpnLeftovers::removeRoutes();
+    }
+#endif
     m_process->start();
     qDebug() << "IpcServerProcess started, " << m_process->program();
 
