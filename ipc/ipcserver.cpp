@@ -346,6 +346,16 @@ bool IpcServer::xrayStop()
     return Xray::getInstance().stopXray();
 }
 
+bool IpcServer::isTunnelLeft()
+{
+#ifdef Q_OS_WIN
+    if (WindowsDaemon::instance()->hasTunnel()) {
+        return true;
+    }
+#endif
+    return Xray::getInstance().isRunning();
+}
+
 bool IpcServer::isAmneziaVpnConnected()
 {
 #ifdef Q_OS_WIN

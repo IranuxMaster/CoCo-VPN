@@ -32,6 +32,7 @@ class Daemon : public QObject {
 
   static bool parseConfig(const QJsonObject& obj, InterfaceConfig& config);
 
+  bool hasTunnel() const { return !m_connections.isEmpty(); }
   virtual bool activate(const InterfaceConfig& config);
   virtual bool deactivate(bool emitSignals = true);
   // CoCo: the client activates again right after this.

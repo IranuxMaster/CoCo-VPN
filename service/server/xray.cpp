@@ -1,6 +1,8 @@
 #include "xray.h"
 #include "core/utils/networkUtilities.h"
+#include "core/utils/utilities.h"
 #include "logMask.h"
+#include "router.h"
 #ifdef Q_OS_MAC
 #include "router_mac.h"
 #endif
@@ -65,6 +67,8 @@ namespace
 bool Xray::startXray(const QString &cfg)
 {
     qDebug() << "Xray::startXray()";
+    endLeftTunnel();
+
     const auto gatewayAndIface = NetworkUtilities::getGatewayAndIface();
     const QString defaultGateway = gatewayAndIface.first;
     const QNetworkInterface defaultIface = gatewayAndIface.second;
@@ -103,12 +107,15 @@ bool Xray::startXray(const QString &cfg)
 
     amnezia_xray_setloghandler(ctxLogHandler, this);
 
+
     QByteArray bytes = cfg.toUtf8();
     if (auto err = amnezia_xray_configure(bytes.data()); err != nullptr) {
         qDebug() << "[xray] configuration failed: " << logMask::maskAccessData(QString::fromUtf8(err));
         amnezia_xray_free(err);
         return false;
     }
+
+    m_isConfigured = true;
 
     if (auto err = amnezia_xray_start(); err != nullptr) {
         qDebug() << "[xray] failed to start: " << logMask::maskAccessData(QString::fromUtf8(err));
@@ -119,10 +126,31 @@ bool Xray::startXray(const QString &cfg)
     return true;
 }
 
+// Without XRay its routes lead nowhere. The app that has started it ends it too; this is for one that was left.
+static void endTun2Socks()
+{
+#ifdef Q_OS_WIN
+    if (Utils::killProcessByName(Utils::tun2socksPath())) {
+        Router::StartRoutingIpv6();
+    }
+#endif
+}
+
+void Xray::endLeftTunnel()
+{
+    endTun2Socks();
+    if (m_isConfigured) {
+        qDebug() << "[xray] ending the one of an earlier connection";
+        stopXray();
+    }
+}
+
 bool Xray::stopXray()
 {
     qDebug() << "Xray::stopXray()";
+    endTun2Socks();
     bool success = true;
+    m_isConfigured = false;
     if (auto err = amnezia_xray_stop(); err != nullptr) {
         qDebug() << "[xray] failed to stop: " << err;
         amnezia_xray_free(err);

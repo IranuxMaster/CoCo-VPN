@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -213,10 +214,16 @@ bool Utils::processIsRunning(const QString &fileName, const bool fullFlag)
 #endif
 }
 
+// name is the program's path. On Windows only processes of exactly that file are ended: other VPN apps have programs of
+// the same name. It waits for their end, because what they hold (a network adapter) is free only after that.
 bool Utils::killProcessByName(const QString &name)
 {
     qDebug().noquote() << "Kill process" << name;
 #ifdef Q_OS_WIN
+    const QString wantedPath = QFileInfo(name).canonicalFilePath();
+    if (wantedPath.isEmpty())
+        return false;
+
     HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (hSnapshot == INVALID_HANDLE_VALUE)
         return false;
@@ -224,27 +231,37 @@ bool Utils::killProcessByName(const QString &name)
     PROCESSENTRY32W pe32;
     pe32.dwSize = sizeof(PROCESSENTRY32W);
 
+    const QString fileName = QFileInfo(wantedPath).fileName();
+    constexpr DWORD endTimeoutMs = 5000;
     bool success = false;
 
     if (Process32FirstW(hSnapshot, &pe32)) {
         do {
-            QString exeFile = QString::fromWCharArray(pe32.szExeFile);
+            const QString exeFile = QString::fromWCharArray(pe32.szExeFile);
+            if (exeFile.compare(fileName, Qt::CaseInsensitive) != 0)
+                continue;
 
-            if (exeFile.compare(name, Qt::CaseInsensitive) == 0) {
-                HANDLE hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, pe32.th32ProcessID);
-                if (hProcess != NULL) {
-                    if (TerminateProcess(hProcess, 0)) {
-                        success = true;
-                    } else {
-                        DWORD error = GetLastError();
-                        qCritical() << "Can't terminate process" << exeFile << "(PID:" << pe32.th32ProcessID << "). Error:" << printErrorMessage(error);
-                    }
-                    CloseHandle(hProcess);
+            HANDLE hProcess = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pe32.th32ProcessID);
+            if (hProcess == NULL) {
+                qCritical() << "Can't open process for termination" << exeFile << "(PID:" << pe32.th32ProcessID << "). Error:" << printErrorMessage(GetLastError());
+                continue;
+            }
+
+            wchar_t path[32768];
+            DWORD length = 32768;
+            const bool isWanted = QueryFullProcessImageNameW(hProcess, 0, path, &length)
+                    && QFileInfo(QString::fromWCharArray(path, length)).canonicalFilePath().compare(wantedPath, Qt::CaseInsensitive) == 0;
+            if (isWanted) {
+                if (!TerminateProcess(hProcess, 0)) {
+                    qCritical() << "Can't terminate process" << exeFile << "(PID:" << pe32.th32ProcessID << "). Error:" << printErrorMessage(GetLastError());
+                } else if (WaitForSingleObject(hProcess, endTimeoutMs) != WAIT_OBJECT_0) {
+                    qCritical() << "Process" << exeFile << "(PID:" << pe32.th32ProcessID << ") has not ended";
                 } else {
-                    DWORD error = GetLastError();
-                    qCritical() << "Can't open process for termination" << exeFile << "(PID:" << pe32.th32ProcessID << "). Error:" << printErrorMessage(error);
+                    qDebug() << "Ended a process that was left:" << exeFile << "(PID:" << pe32.th32ProcessID << ")";
+                    success = true;
                 }
             }
+            CloseHandle(hProcess);
         } while (Process32NextW(hSnapshot, &pe32));
     }
 
