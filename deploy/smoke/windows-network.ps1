@@ -5,7 +5,8 @@
 # or with a page of their own, so an answer from the real internet is told by its content.
 # Not covered: Wi-Fi (the app reconnects when it changes, but this machine has none), IPv6, a remote server, a real sleep.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
-    [Parameter(Mandatory)] [ValidateSet('AmneziaWG', 'XRay')] [string]$Method, [string]$InstallRoot = 'C:\CoCo VPN smoke')
+    [Parameter(Mandatory)] [ValidateSet('AmneziaWG', 'XRay')] [string]$Method, [string]$InstallRoot = 'C:\CoCo VPN smoke',
+    [switch]$KeepNetwork)   # the same round without switching the network off, to tell its effect from that of the traffic
 $ErrorActionPreference = 'Stop'
 
 $secondsOff = 10
@@ -215,6 +216,17 @@ function Start-XrayServer {
         PageIp = '198.51.100.1'; Token = $token }   # a documentation address: only the test's server answers for it
 }
 
+# Whether the app still runs; when it has ended, how and when, with what Windows recorded about a crash.
+function Test-AppRuns([string]$when) {
+    $isRunning = -not $app.HasExited
+    Check $isRunning "the app is still running $when"
+    if ($isRunning) { return }
+    Note ('  exit code 0x{0:x8}, {1:n1} s before now' -f $app.ExitCode, ((Get-Date) - $app.ExitTime).TotalSeconds)
+    Start-Sleep -Seconds 5
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $app.StartTime } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -match $appName } | Select-Object -First 3 | ForEach-Object { Note "  crash record: $(($_.Message -split "`r?`n")[0..4] -join ' | ')" }
+}
+
 $server = $null
 $app = $null
 $probes = $null
@@ -237,6 +249,7 @@ try {
     $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (TCP)' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
     $server = if ($Method -eq 'XRay') { Start-XrayServer } else { Start-AwgServer }
     Test-ProbesSee 'before the connection'
+    $null = Get-InternetIp   # looked up now, like the page's address
 
     # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
@@ -249,10 +262,12 @@ try {
 
     $probes = Start-Probes
     Start-Sleep -Seconds 5
+    Test-AppRuns 'before the network goes off'
     Register-Later $adapterTask 45 $switchOn
-    Disable-NetAdapter -Name $adapter -Confirm:$false
-    Check (Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Disabled' } 15) 'the network is off'
+    if (-not $KeepNetwork) { Disable-NetAdapter -Name $adapter -Confirm:$false }
+    Check ($KeepNetwork -or (Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Disabled' } 15)) 'the network is off'
     Start-Sleep -Seconds $secondsOff
+    Test-AppRuns 'while the network is off'
     Enable-NetAdapter -Name $adapter -Confirm:$false
     $back = [System.Diagnostics.Stopwatch]::StartNew()
     $isUp = Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Up' -and
@@ -272,7 +287,12 @@ try {
     # Says no more than this on purpose: the log is public.
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
     Check $works 'the connection works again after the network was off'
-    Check (-not $app.HasExited) 'the app is still running'
+    Test-AppRuns 'after the network is back'
+    if ($app.HasExited) {
+        $app = Start-App @()
+        $shown = Wait-For { (Test-AppText $app 'Connected') -or (Test-AppText $app 'Connect') } 20
+        Note "  started again: shows its button $shown, 'Connected' $(Test-AppText $app 'Connected'), a page through the tunnel $((Get-TunnelPage $server.PageIp 5) -eq $server.Token), the internet $(Test-Internet (Get-InternetIp))"
+    }
 
     Check (Invoke-AppButton $app 'Connected') 'the app shows that it is connected, and can be disconnected'
     Test-ProbesSee 'after disconnecting'
