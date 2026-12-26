@@ -20,6 +20,8 @@ public:
     bool enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex);
     bool resetAllowedRange(const QStringList &ranges);
     bool addAllowedRange(const QStringList &ranges);
+    // CoCo: lets dnstt-client reach its resolver, until disableKillSwitch().
+    bool allowDnsTunnel(const QString &resolverIp);
     bool isStrictKillSwitchEnabled();
 
 private:

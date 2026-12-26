@@ -66,6 +66,10 @@ public:
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
     virtual bool keepTrafficBlocked() { return false; } // CoCo: false when stop() ends the block
 
+    // CoCo: everything is set up as far as it can be, and only an answer of the server is missing. A first connection
+    // has a time limit for it. A reconnect waits for as long as it takes, and a further network change starts it again.
+    virtual bool isWaitingForServer() const { return false; }
+
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
     QString textConnectionState() const;
@@ -83,6 +87,8 @@ signals:
     void timeoutTimerEvent();
     void protocolError(amnezia::ErrorCode e);
     void trafficBlockedChanged(bool blocked);
+    // CoCo: a reconnect has set up the tunnel, but the server has not answered yet, so "Connected" comes later.
+    void trafficRouted();
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
 
 public slots:

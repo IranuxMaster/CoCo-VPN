@@ -261,6 +261,15 @@ bool IpcServer::addKillSwitchAllowedRange(QStringList ranges)
     return KillSwitch::instance()->addAllowedRange(ranges);
 }
 
+bool IpcServer::allowDnsTunnel(const QString &resolverIp)
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::allowDnsTunnel";
+#endif
+
+    return KillSwitch::instance()->allowDnsTunnel(resolverIp);
+}
+
 bool IpcServer::disableAllTraffic()
 {
 #ifdef MZ_DEBUG
