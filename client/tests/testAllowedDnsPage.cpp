@@ -78,7 +78,7 @@ private slots:
         QTest::newRow("English") << LanguageSettings::AvailableLanguageEnum::English
                                  << "This list came from the backup you restored. Requests to these servers can go outside the VPN.";
         QTest::newRow("Persian") << LanguageSettings::AvailableLanguageEnum::Persian
-                                 << "این فهرست از پشتیبانی آمده که بازگردانده‌اید. درخواست‌ها به این سرورها می‌توانند بیرون از "
+                                 << "این فهرست از فایل پشتیبانی که بازیابی کردید آمده است. درخواست‌ها به این سرورها می‌توانند بیرون از "
                                     "\u2066VPN\u2069 بروند.";
     }
 

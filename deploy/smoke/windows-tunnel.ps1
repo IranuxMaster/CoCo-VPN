@@ -521,7 +521,7 @@ function Test-KillSwitchPage {
             $isShown = $false
             for ($y = 700; $y -ge 420 -and -not $isShown; $y -= 40) {
                 Invoke-AppClick $app 300 $y
-                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از پشتیبانی آمده' } else { 'This list came from the backup' })
+                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از فایل پشتیبانی' } else { 'This list came from the backup' })
             }
             $null = Save-Screenshot "allowed-dns-$language.png" -InLog
             Check $isShown "${name}, ${language}: the list of allowed DNS servers says that it came from a backup"

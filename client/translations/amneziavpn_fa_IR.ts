@@ -4525,7 +4525,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="60"/>
         <source>This list came from the backup you restored. Requests to these servers can go outside the VPN.</source>
-        <translation>این فهرست از پشتیبانی آمده که بازگردانده‌اید. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
+        <translation>این فهرست از فایل پشتیبانی که بازیابی کردید آمده است. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>
