@@ -140,6 +140,30 @@ Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
 
+# This version does not offer the strict kill switch. If an earlier one left it on, the service switches it off when it
+# starts, instead of blocking the internet.
+$serviceKey = "HKLM:\Software\$appName\$appName"
+$internetIp = Get-InternetIp
+try {
+    if (-not (Test-Path -LiteralPath $serviceKey)) { New-Item -Path $serviceKey -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $serviceKey -Name 'strictKillSwitchEnabled' -Value 'true'
+    Restart-Service -Name $serviceName -Force
+    $deadline = (Get-Date).AddSeconds(20)
+    do { Start-Sleep -Seconds 1; $strict = "$((Get-ItemProperty -LiteralPath $serviceKey).strictKillSwitchEnabled)" } while ($strict -eq 'true' -and (Get-Date) -lt $deadline)
+    Check ($strict -eq 'false') "the service switches a strict kill switch from before off when it starts (value '$strict')"
+    Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'the service runs after that'
+    Start-Sleep -Seconds 3
+    Check (Wait-Internet $internetIp 5) 'the internet is open after that'
+} catch {
+    Check $false "strict kill switch from before: $($_.Exception.Message)"
+} finally {
+    Remove-ItemProperty -LiteralPath $serviceKey -Name 'strictKillSwitchEnabled' -ErrorAction SilentlyContinue
+    if (-not (Test-Internet $internetIp)) {
+        Note '  the internet is blocked: starting the service again without the value'
+        Restart-Service -Name $serviceName -Force
+    }
+}
+
 # 3. App
 # The autostart entry of an older test build, which had another name: the app removes it because it starts this program.
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'

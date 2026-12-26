@@ -422,13 +422,19 @@ if(NOT ANDROID)
     target_link_libraries(test_server_answer_check PRIVATE Qt6::Test test_common)
     add_test(NAME ServerAnswerCheckTest COMMAND test_server_answer_check)
 
-    # CoCo: XrayProtocol with a stand-in for the background service and for XRay's local port
-    add_executable(test_xray_protocol testXrayProtocol.cpp)
-    qt_add_repc_sources(test_xray_protocol
+    # CoCo: the service side of the app's channel, for tests with a stand-in for the background service. One target,
+    # because the same generated files cannot belong to two in one folder.
+    add_library(test_ipc_source STATIC)
+    qt_add_repc_sources(test_ipc_source
         ../../ipc/ipc_interface.rep
         ../../ipc/ipc_process_interface.rep
     )
-    target_link_libraries(test_xray_protocol PRIVATE Qt6::Test test_common)
+    target_include_directories(test_ipc_source PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_ipc_source PUBLIC test_common)
+
+    # CoCo: XrayProtocol with a stand-in for the background service and for XRay's local port
+    add_executable(test_xray_protocol testXrayProtocol.cpp)
+    target_link_libraries(test_xray_protocol PRIVATE Qt6::Test test_ipc_source)
     add_test(NAME XrayProtocolTest COMMAND test_xray_protocol)
 
     # CoCo: automatic reconnect (VpnConnection), with a fake protocol
@@ -440,6 +446,11 @@ if(NOT ANDROID)
     add_executable(test_blocked_connect testBlockedConnect.cpp)
     target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
     add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
+
+    # CoCo: the strict kill switch, which this version does not offer, stays off; with a fake background service
+    add_executable(test_strict_option_off testStrictOptionOff.cpp)
+    target_link_libraries(test_strict_option_off PRIVATE Qt6::Test test_ipc_source)
+    add_test(NAME StrictOptionOffTest COMMAND test_strict_option_off)
 
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)

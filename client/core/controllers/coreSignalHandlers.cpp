@@ -372,6 +372,11 @@ void CoreSignalHandlers::initStrictKillSwitchHandler()
 {
     connect(m_coreController->m_settingsUiController, &SettingsUiController::strictKillSwitchEnabledChanged, m_coreController->m_connectionController,
             &ConnectionController::onKillSwitchModeChanged);
+    // CoCo: this version does not offer the strict option, but an earlier one could take it over from a backup. Off
+    // here and in the background service.
+    if (m_coreController->m_settingsUiController->isStrictKillSwitchEnabled()) {
+        m_coreController->m_settingsUiController->toggleStrictKillSwitch(false);
+    }
 
     // Turning the kill switch off also ends the block that a failed connection left.
     connect(m_coreController->m_settingsUiController, &SettingsUiController::killSwitchEnabledChanged, this, [this]() {
