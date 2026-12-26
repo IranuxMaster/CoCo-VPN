@@ -521,10 +521,8 @@ ErrorCode UsersController::revokeOpenVpn(const int row, const DockerContainer co
     const QString getOpenVpnCertData = QString("sudo docker exec -i $CONTAINER_NAME bash -c '"
                                                "cd /opt/amnezia/openvpn ;\\"
                                                "easyrsa revoke %1 ;\\"
-                                               "easyrsa gen-crl ;\\"
-                                               "chmod 666 pki/crl.pem ;\\"
-                                               "cp pki/crl.pem .'")
-                                               .arg(clientId);
+                                               "%2'")
+                                               .arg(clientId, protocols::openvpn::renewRevocationList);
 
     const QString script = sshSession->replaceVars(getOpenVpnCertData, amnezia::genBaseVars(credentials, container, QString(), QString()));
     ErrorCode error = sshSession->runScript(credentials, script);

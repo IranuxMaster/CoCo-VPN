@@ -126,6 +126,7 @@ protected:
     InstallUiController* installUiControllerProtected() const { return m_installUiController; }
     ImportController* importCoreControllerProtected() const { return m_importCoreController; }
     ExportController* exportControllerProtected() const { return m_exportController; }
+    UsersController* usersControllerProtected() const { return m_usersController; }
     InstallController* installControllerProtected() const { return m_installController; }
     ServersController* serversControllerProtected() const { return m_serversController; }
     SettingsUiController* settingsUiControllerProtected() const { return m_settingsUiController; }
