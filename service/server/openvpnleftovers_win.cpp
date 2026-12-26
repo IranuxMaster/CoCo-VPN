@@ -16,6 +16,7 @@
 #include <optional>
 
 #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
+#include "permanentroutes.h"
 
 namespace
 {
@@ -58,20 +59,10 @@ namespace
         return QHostAddress(destinationOf(route)).toString() + '/' + QString::number(route.DestinationPrefix.PrefixLength);
     }
 
-    QString nameOf(const QString &prefix, const QString &nextHop)
-    {
-        return prefix + ' ' + nextHop;
-    }
-
-    QString nameOf(const MIB_IPFORWARD_ROW2 &route)
-    {
-        return nameOf(prefixOf(route), QHostAddress(nextHopOf(route)).toString());
-    }
-
     // The routes that Windows sets again after a restart. No documented function tells them apart, and the registry list
-    // "PersistentRoutes" lacks those made with "route -p ... if" or New-NetRoute. netsh knows all; only the addresses in
-    // its lines are read, because its words depend on the language of Windows.
-    std::optional<QSet<QString>> permanentRoutes()
+    // "PersistentRoutes" lacks those made with "route -p ... if" or New-NetRoute. netsh knows all.
+    // Returns its answer, or nothing when it gave none.
+    std::optional<QString> permanentRoutes()
     {
         wchar_t folder[MAX_PATH];
         const UINT length = GetSystemDirectoryW(folder, MAX_PATH);
@@ -86,14 +77,7 @@ namespace
             netsh.waitForFinished(1000);
             return std::nullopt;
         }
-        static const QRegularExpression line("\\s(\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+)\\s+\\d+\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)");
-        QSet<QString> routes;
-        auto matches = line.globalMatch(QString::fromLatin1(netsh.readAllStandardOutput()));
-        while (matches.hasNext()) {
-            const QRegularExpressionMatch match = matches.next();
-            routes.insert(nameOf(match.captured(1), match.captured(2)));
-        }
-        return routes;
+        return QString::fromLatin1(netsh.readAllStandardOutput());
     }
 
     QSet<quint32> serversOf(const QString &configPath)
@@ -156,14 +140,14 @@ namespace
             return isInUse;
         }
 
-        const std::optional<QSet<QString>> permanent = permanentRoutes();
+        const std::optional<QString> permanent = permanentRoutes();
         for (const MIB_IPFORWARD_ROW2 &route : routes) {
             if (!permanent) {
                 qWarning().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
                                      << "not removed, netsh did not say whether it is permanent";
                 continue;
             }
-            if (permanent->contains(nameOf(route))) {
+            if (PermanentRoutes::names(*permanent, prefixOf(route))) {
                 continue;
             }
             const DWORD result = DeleteIpForwardEntry2(&route);

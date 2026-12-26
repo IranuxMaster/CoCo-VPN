@@ -139,6 +139,7 @@ if(WIN32)
         ${CMAKE_CURRENT_LIST_DIR}/tapcontroller_win.h
         ${CMAKE_CURRENT_LIST_DIR}/router_win.h
         ${CMAKE_CURRENT_LIST_DIR}/openvpnleftovers_win.h
+        ${CMAKE_CURRENT_LIST_DIR}/permanentroutes.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../../client/platforms/windows/daemon/amneziavpnwatch.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../../client/platforms/windows/daemon/callercheck.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../../client/platforms/windows/daemon/protectedfolder.h

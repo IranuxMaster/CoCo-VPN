@@ -19,6 +19,7 @@ LogThreadsTest 4
 ServiceInputTest 90
 CallerRuleTest 8
 DnsServerRuleTest 14
+PermanentRoutesTest 13
 PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
