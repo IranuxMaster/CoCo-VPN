@@ -34,7 +34,7 @@ function Get-WakeUpLogLineCount([int]$wanted) {
 }
 
 function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $peer = $null
     $app = $null
     $watchdog = $null
@@ -76,7 +76,7 @@ function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
         Check (Wait-Lookup 10) "${name}: names can be looked up after that"
 
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
         $logged = Get-WakeUpLogLineCount 1
         Restart-Service -Name $serviceName -Force
         $start.ArgumentList.Clear()

@@ -188,12 +188,12 @@ function Test-ServiceEnds([string]$when) {
 
 # A first connection to a server that never answers, several times, with logging on: the service must outlive every one.
 function Test-SilentServer([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [int]$count) {
-    Note "Tunnel round: $name"
+    Start-Round $name (90 * $count)
     $peer = $null; $app = $null
     try {
         $peer = Start-Peer $peerExe $port $true
         $peer.Process.Kill() # only its keys are needed
-        for ($round = 1; $round -le $count; $round++) {
+        for ($round = 1; $round -le $count -and -not (Test-Path -LiteralPath $guardRecord); $round++) {
             $id = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
             $length = Get-LogLength 'service'
             $app = Start-AppForService $peer.Config $localIp 'en_US' $false
@@ -204,7 +204,7 @@ function Test-SilentServer([string]$name, [string]$peerExe, [string]$localIp, [i
             $seconds = [int]$watch.Elapsed.TotalSeconds
             $isGone = (Get-TunnelServiceCount) -eq 0
             Start-Sleep -Seconds 2
-            $app.Kill(); $app.WaitForExit()
+            $app.Kill(); Wait-Exit $app
             $service = Get-CimInstance Win32_Service -Filter "Name = '$serviceName'"
             Check ($isStarted -and $isGone -and $seconds -ge 20) "${name}, $round of ${count}: the app waited and gave up ($seconds s)"
             Check ($id -ne 0 -and $service.State -eq 'Running' -and [int]$service.ProcessId -eq $id) "${name}, $round of ${count}: the service is still the same process"

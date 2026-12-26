@@ -124,7 +124,7 @@ function Test-ServiceAccess {
     } catch {
         Check $false "access: $($_.Exception.Message)"
     } finally {
-        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+        if ($app -and -not $app.HasExited) { $app.Kill(); Wait-Exit $app }
         foreach ($task in $tasks) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
         Start-Service -Name $serviceName -ErrorAction SilentlyContinue
         $null = & net.exe user $user /delete 2>$null

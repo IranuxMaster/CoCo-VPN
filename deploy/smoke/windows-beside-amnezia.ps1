@@ -208,7 +208,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check (Test-AppText $app 'AmneziaVPN is connected') "${name}: it says that AmneziaVPN is connected"
         Check ((Get-TunnelServiceCount) -eq 0) "${name}: it started no tunnel"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         Test-AmneziaUnchanged $before 'the refused connection'
 
         # AmneziaVPN connects while CoCo is connected, with the kill switch on: CoCo stays connected and says so.
@@ -238,7 +238,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check (Wait-Internet $internetIp 15) "${name}: the button ends the block"
         Check (-not $watchdog.HasExited) "${name}: the service, not the watchdog, ended the block"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
 
         # The same with the kill switch off: CoCo gives way.
         Stop-Service -Name $otherVpn
@@ -251,7 +251,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check ((Get-TunnelServiceCount) -eq 0) "${name}: kill switch off: it disconnects when AmneziaVPN connects"
         Check (Test-AppText $app 'so CoCo VPN disconnected') "${name}: kill switch off: it says why"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
 
         # AmneziaVPN disconnects. The user of CoCo has chosen an app that should stay out of the VPN.
         Stop-Service -Name $otherVpn
@@ -267,7 +267,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         $null = Save-Screenshot 'beside-apps.png' -InLog
         Check (Test-AppText $app 'Choosing apps does not work right now, because another VPN app') "${name}: it says that choosing apps does not work"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
     } catch {
         Check $false "${name}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
     } finally {
@@ -292,7 +292,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
 }
 
 function Test-BesideAmnezia {
-    Note 'CoCo VPN beside an installed AmneziaVPN'
+    Start-Round 'CoCo VPN beside an installed AmneziaVPN' 960
     $rule = $null
     try {
         Install-AmneziaStandIn
@@ -344,6 +344,7 @@ function Test-BesideAmnezia {
         # The service writes no log here: "Save logs" is off again after the earlier rounds.
         Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
+        Start-Round 'beside AmneziaVPN, the app' 600
         Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
         # Its tunnel service was stopped and started by this script, so that one line differs.
         $after = @(Get-AmneziaState)
@@ -353,6 +354,7 @@ function Test-BesideAmnezia {
         $before = $after
 
         # The service cleans up a tunnel left from before when it starts.
+        Start-Round 'beside AmneziaVPN, the upgrade' 1900
         Restart-Service -Name $serviceName -Force
         Start-Sleep -Seconds 3
         Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'beside AmneziaVPN: the service restarts'

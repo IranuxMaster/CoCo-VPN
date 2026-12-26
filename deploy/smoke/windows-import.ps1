@@ -107,13 +107,13 @@ public static void ScrollDown(int x, int y) {
 
         # With a server the app would open with its home page.
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
         Check ($null -ne (Wait-AppElement $app { $_.Current.Name -eq $start } 60)) "${name}: no server was added"
     } catch {
         Check $false "${name}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
     } finally {
-        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+        if ($app -and -not $app.HasExited) { $app.Kill(); Wait-Exit $app }
         Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $kept) {
             Remove-Item -LiteralPath $settings -Recurse -ErrorAction SilentlyContinue

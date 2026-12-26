@@ -30,6 +30,7 @@ function Hide([string]$text) {
 }
 function Note([string]$line) { $line = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
+. (Join-Path $PSScriptRoot 'windows-rounds.ps1')
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
@@ -198,7 +199,7 @@ function Start-XrayServer {
     $id = [guid]::NewGuid().ToString()
     $directory = Join-Path $env:TEMP 'xray-server'
     $zip = Join-Path $env:TEMP 'xray.zip'
-    Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip' -OutFile $zip
+    Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip' -OutFile $zip -TimeoutSec 120
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'd004c39288ce9ada487c6f398c7c545f7d749e44bdfdd59dbc9f865afba4e1ad') { throw 'the XRay download has another hash' }
     Expand-Archive $zip $directory -Force
     $targetExe = Join-Path $env:TEMP 'xray-target.exe'
@@ -341,7 +342,7 @@ try {
     Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through the second connection'
     Start-Sleep -Seconds 8
     $app.Kill()
-    $app.WaitForExit()
+    Wait-Exit $app
     Start-Sleep -Seconds 5
     Check ((Get-TunnelPage $server.PageIp 10) -eq $server.Token) 'the tunnel outlives the app'
     # Another VPN app may have a program with this name, which must be left alone.
@@ -393,7 +394,7 @@ try {
     # With the kill switch off there is only the message, and no notice whose button could end what XRay has left.
     if ($Method -eq 'XRay') {
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'false'
         $app = Start-App @('--connect', '0')
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched with the kill switch off'
@@ -404,7 +405,7 @@ try {
         Test-ProbesSee 'after the message with the kill switch off'
         Test-NothingLeft
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'true'
         $app = Start-App @()
         Start-Sleep -Seconds 5
@@ -417,7 +418,7 @@ try {
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay again'
         Start-Sleep -Seconds 8
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         $probes = Start-Probes
         Start-Sleep -Seconds 3
         $app = Start-App @('--import', $other.Import, '--connect', '1')
@@ -426,12 +427,12 @@ try {
         # A start in that place that fails must not open the internet before the user says so.
         Start-Sleep -Seconds 2
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         $app = Start-App @('--connect', '0')
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay for the last time'
         Start-Sleep -Seconds 8
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         $server.Processes | ForEach-Object { $_.Kill() }
         $probes = Start-Probes
         Start-Sleep -Seconds 3
@@ -449,7 +450,7 @@ try {
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through AmneziaWG again'
         Start-Sleep -Seconds 8
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
         $probes = Start-Probes
         Start-Sleep -Seconds 3
         $app = Start-App @('--import', $other.Import, '--connect', '1')
