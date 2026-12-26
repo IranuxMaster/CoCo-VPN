@@ -1,12 +1,18 @@
 name: Build from source
 
 # Proves that the Windows installer and the Android APK build with Amnezia's package server unreachable:
-# every recipe in recipes/ is then compiled in the run. Runs only when a pull request changes the switch or
-# this file. It keeps no build output. Amnezia's source repositories on GitHub are still used.
+# every recipe in recipes/ is then compiled in the run. Runs when a pull request changes a recipe, the switch
+# or this file, once a month (the runner's compiler and the source addresses change on their own), and by hand
+# on the release tag before a release build. It keeps no build output. Amnezia's source repositories on GitHub are still used.
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 2 * *'
   pull_request:
     paths:
+      - 'recipes/**'
+      - 'conanfile.py'
       - 'cmake/recipes_bootstrap.cmake'
       - '.github/workflows/from-source.yml'
 
