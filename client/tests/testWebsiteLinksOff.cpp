@@ -93,7 +93,9 @@ private slots:
         QCOMPARE(html.count("<h3>اتصال با CoCo VPN در ویندوز</h3>"), methods.size()); // the guides are there
         QVERIFY(html.contains("<footer"));
         verifyNoLink(html);
-        verifyNoLink(sharing.renderAccountsWithTemplates(accounts, {}, false));
+        const QString text = sharing.renderAccountsWithTemplates(accounts, {}, false);
+        verifyNoLink(text);
+        QCOMPARE(text.count("فایل نصب را از کسی که این حساب را به شما داده است بگیرید"), methods.size());
 
         const QVariantList templates = sharing.shareTemplates();
         QVERIFY(!templates.isEmpty());

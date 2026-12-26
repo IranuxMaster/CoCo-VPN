@@ -477,8 +477,10 @@ QString ExportUiController::renderAccountsWithTemplates(const QVariantList &grou
                 body = QStringLiteral("سلام {{NAME}}،\nسرور: {{SERVER}}\nنوع اتصال: {{PROTOCOLS}}\n\n{{CONFIGS}}\n\n"
                                       "راهنمای اتصال در ویندوز با CoCo VPN:\n"
                                       "<!--website-->دانلود برنامه و راهنمای نصب: https://iranux.site/cocoVPN/\n<!--/website-->"
-                                      "۱. برنامه CoCo VPN را نصب و باز کنید.\n۲. علامت + پایین صفحه را بزنید.\n");
-                body = websiteLinksPolicy::resolve(body);
+                                      "۱. برنامه CoCo VPN را نصب و باز کنید.%1\n۲. علامت + پایین صفحه را بزنید.\n");
+                body = websiteLinksPolicy::resolve(body).arg(websiteLinksPolicy::isEnabled
+                    ? QString()
+                    : QStringLiteral(" اگر آن را ندارید، فایل نصب را از کسی که این حساب را به شما داده است بگیرید."));
                 body += wrappedKey
                     ? QStringLiteral("۳. متن کلید بالا را کامل کپی کنید و در کادر کلید برنامه وارد کنید. سپس ادامه را بزنید.\n")
                     : QStringLiteral("۳. برای دریافت فایل تنظیمات این حساب، خروجی HTML را باز کنید و دکمه دانلود فایل تنظیمات را بزنید. سپس در برنامه گزینه فایل تنظیمات اتصال را انتخاب کنید و فایل همان حساب را باز کنید.\n");
