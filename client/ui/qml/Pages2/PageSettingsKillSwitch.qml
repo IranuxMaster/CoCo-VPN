@@ -7,6 +7,7 @@ import Style 1.0
 
 import "./"
 import "../Controls2"
+import "../Controls2/TextTypes"
 import "../Config"
 
 PageType {
@@ -53,6 +54,16 @@ PageType {
                         switcher.checked = SettingsController.isKillSwitchEnabled
                     }
                 }
+            }
+
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                text: qsTr("If CoCo's background service stops unexpectedly, the internet can be open for a few seconds.")
+                color: AmneziaStyle.color.mutedGray
             }
 
             VerticalRadioButton {

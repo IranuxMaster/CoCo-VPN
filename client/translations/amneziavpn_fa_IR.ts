@@ -4435,6 +4435,11 @@ Create one from the current settings.</source>
         <translation>در زمان اتصال فعال نمی‌توان تنظیمات «قطع اضطراری اینترنت» را تغییر داد</translation>
     </message>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="66"/>
+        <source>If CoCo&apos;s background service stops unexpectedly, the internet can be open for a few seconds.</source>
+        <translation>اگر سرویس پس‌زمینهٔ ⁦CoCo⁩ ناگهان متوقف شود، ممکن است اینترنت چند ثانیه باز بماند.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="68"/>
         <source>Soft KillSwitch</source>
         <translation>قطع اضطراری هنگام قطع ناگهانی اتصال</translation>
