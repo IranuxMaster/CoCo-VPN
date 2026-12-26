@@ -10,6 +10,7 @@
 #include "logMask.h"
 
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QTimer>
 #include <QJsonObject>
@@ -19,11 +20,60 @@
 #include <QtCore/qprocess.h>
 
 #include <exception>
+#include <utility>
 
 namespace
 {
     // A working server answers within a few seconds. The same limit as for WireGuard.
     constexpr int firstAnswerTimeoutMs = 30000;
+}
+
+// Gives XRay the known address of a server that the profile names, for a start while the traffic is blocked: Windows
+// cannot look the name up then. The name itself stays in the profile, because it is also what XRay tells the server.
+static void addServerAddress(QJsonObject &xrayConfig, const QString &serverAddress)
+{
+    if (!NetworkUtilities::checkIPv4Format(serverAddress)) {
+        return;
+    }
+    QStringList names;
+    QJsonArray outbounds = xrayConfig.value(QLatin1String("outbounds")).toArray();
+    for (qsizetype i = 0; i < outbounds.size(); ++i) {
+        QJsonObject outbound = outbounds.at(i).toObject();
+        const QJsonObject settings = outbound.value(QLatin1String("settings")).toObject();
+        QJsonArray servers = settings.value(QLatin1String("vnext")).toArray();
+        if (servers.isEmpty()) {
+            servers = settings.value(QLatin1String("servers")).toArray();
+        }
+        servers.append(settings); // the short form
+        bool isNamed = false;
+        for (const QJsonValue &server : std::as_const(servers)) {
+            const QString name = server.toObject().value(QLatin1String("address")).toString();
+            if (!name.isEmpty() && QHostAddress(name).isNull()) {
+                isNamed = true;
+                names.append(name);
+            }
+        }
+        if (isNamed) {
+            QJsonObject stream = outbound.value(QLatin1String("streamSettings")).toObject();
+            QJsonObject socket = stream.value(QLatin1String("sockopt")).toObject();
+            socket.insert(QLatin1String("domainStrategy"), QLatin1String("UseIPv4"));
+            stream.insert(QLatin1String("sockopt"), socket);
+            outbound.insert(QLatin1String("streamSettings"), stream);
+            outbounds.replace(i, outbound);
+        }
+    }
+    names.removeDuplicates();
+    if (names.size() != 1) {
+        return; // no name, or no way to tell whose address this is
+    }
+    QJsonObject dns = xrayConfig.value(QLatin1String("dns")).toObject();
+    QJsonObject hosts = dns.value(QLatin1String("hosts")).toObject();
+    if (!hosts.contains(names.first())) {
+        hosts.insert(names.first(), serverAddress);
+    }
+    dns.insert(QLatin1String("hosts"), hosts);
+    xrayConfig.insert(QLatin1String("dns"), dns);
+    xrayConfig.insert(QLatin1String("outbounds"), outbounds);
 }
 
 #ifdef Q_OS_MACOS
@@ -68,13 +118,25 @@ XrayProtocol::XrayProtocol(const QJsonObject &configuration, QObject *parent) : 
 XrayProtocol::~XrayProtocol()
 {
     qDebug() << "XrayProtocol::~XrayProtocol()";
-    XrayProtocol::stop();
+    // Not stop(), which would end a block that belongs to the reconnect of the DNS tunnel around this protocol. One that
+    // was never started has changed nothing, and must not end the block it could not take over either.
+    if (m_isStarted) {
+        cleanUp();
+    }
+    setConnectionState(Vpn::ConnectionState::Disconnected);
 }
 
 ErrorCode XrayProtocol::start()
 {
     qDebug() << "XrayProtocol::start()";
 
+    const ErrorCode error = startXray();
+    return error == ErrorCode::NoError ? error : endAfterFailure(error);
+}
+
+ErrorCode XrayProtocol::startXray()
+{
+    m_isStarted = true;
     if (m_xrayConfig.isEmpty()) {
         return ErrorCode::ConnectionConfigInvalid;
     }
@@ -90,6 +152,9 @@ ErrorCode XrayProtocol::start()
     } catch (const std::exception &e) {
         qCritical() << "EnsureInboundAuth failed:" << e.what();
         return ErrorCode::TunnelNetworkSetupFailed; // no free local port
+    }
+    if (m_isTrafficHeld) {
+        addServerAddress(xrayConfig, m_remoteAddress);
     }
     m_socksUser = creds.username;
     m_socksPassword = creds.password;
@@ -127,7 +192,6 @@ ErrorCode XrayProtocol::start()
                 auto xrayStart = iface->xrayStart(xrayConfigStr);
                 if (!xrayStart.waitForFinished() || !xrayStart.returnValue()) {
                     qCritical() << "Failed to start xray";
-                    cleanUp();
                     return ErrorCode::XrayExecutableCrashed;
                 }
                 // The first time nothing is changed on this computer before the server has answered. A reconnect sets
@@ -136,11 +200,7 @@ ErrorCode XrayProtocol::start()
                     checkServer(firstAnswerTimeoutMs);
                     return ErrorCode::NoError;
                 }
-                const ErrorCode error = startTun2Socks();
-                if (error != ErrorCode::NoError) {
-                    cleanUp(); // XRay is running already
-                }
-                return error;
+                return startTun2Socks();
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });
 }
@@ -190,6 +250,7 @@ void XrayProtocol::stop()
 {
     qDebug() << "XrayProtocol::stop()";
 
+    m_isTrafficHeld = m_isTrafficHeld && m_isBlockKept;
     cleanUp();
     setConnectionState(Vpn::ConnectionState::Disconnected);
 }
@@ -198,16 +259,16 @@ void XrayProtocol::stop()
 void XrayProtocol::cleanUp()
 {
     m_isReconnecting = false;
-    ++m_tunnelNumber;
+    m_isRouted = false;
     m_tun2socksRetryCount = 0;
-    if (m_serverCheck) {
-        m_serverCheck->stop();
-    }
+    ignoreLateSignals();
 
-    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
-        auto disableKillSwitch = iface->disableKillSwitch();
-        if (!disableKillSwitch.waitForFinished() || !disableKillSwitch.returnValue())
-            qWarning() << "Failed to disable killswitch";
+    IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+        if (!m_isTrafficHeld) {
+            auto disableKillSwitch = iface->disableKillSwitch();
+            if (!disableKillSwitch.waitForFinished() || !disableKillSwitch.returnValue())
+                qWarning() << "Failed to disable killswitch";
+        }
 
         auto StartRoutingIpv6 = iface->StartRoutingIpv6();
         if (!StartRoutingIpv6.waitForFinished() || !StartRoutingIpv6.returnValue())
@@ -247,10 +308,87 @@ void XrayProtocol::cleanUp()
     }
 }
 
+// Before the first wait for the service, which runs the event loop: the server may answer just then.
+void XrayProtocol::ignoreLateSignals()
+{
+    ++m_tunnelNumber;
+    if (m_serverCheck) {
+        m_serverCheck->stop();
+    }
+}
+
 void XrayProtocol::stopForReconnect()
 {
-    stop();
+    if (isConnected()) {
+        m_isLost = false;
+    }
+    ignoreLateSignals();
+    m_isTrafficHeld = isProtecting() && holdTraffic(m_rawConfig, !m_isLost);
+    cleanUp();
+    setConnectionState(Vpn::ConnectionState::Disconnected);
     m_isReconnecting = true;
+}
+
+// Whether the user's traffic goes through the tunnel or is held for it. Not before the first connection.
+bool XrayProtocol::isProtecting() const
+{
+    return m_isRouted || m_isReconnecting || m_isTrafficHeld;
+}
+
+// With the kill switch on, the traffic of a connection that was up stays blocked. Returns the error to show.
+ErrorCode XrayProtocol::endAfterFailure(ErrorCode error)
+{
+    ignoreLateSignals();
+    m_isTrafficHeld = isProtecting() && holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    cleanUp();
+    emit trafficBlockedChanged(m_isTrafficHeld);
+    return m_isTrafficHeld ? errorWhileBlocked(error) : error;
+}
+
+ErrorCode XrayProtocol::errorWhileBlocked(ErrorCode error)
+{
+    const bool isNoAnswer = error == ErrorCode::TunnelNoAnswer || error == ErrorCode::TunnelNoAnswerTrafficBlocked;
+    return isNoAnswer ? ErrorCode::TunnelNoAnswerTrafficBlocked : ErrorCode::TunnelActivationFailedTrafficBlocked;
+}
+
+void XrayProtocol::fail(ErrorCode error)
+{
+    const ErrorCode shownError = endAfterFailure(error);
+    setConnectionState(Vpn::ConnectionState::Disconnected);
+    setLastError(shownError);
+}
+
+void XrayProtocol::setTrafficHeld(bool isHeld, bool isLost)
+{
+    m_isTrafficHeld = isHeld;
+    m_isLost = isLost;
+}
+
+bool XrayProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficHeld;
+    return m_isBlockKept;
+}
+
+bool XrayProtocol::takeTrafficBlock()
+{
+    m_isTrafficHeld = holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    return m_isTrafficHeld;
+}
+
+bool XrayProtocol::holdTraffic(const QJsonObject &configuration, bool isForReconnect)
+{
+    if (!QVariant(configuration.value(configKey::killSwitchOption).toString()).toBool()) {
+        return false;
+    }
+    return IpcClient::withInterface(
+            [isForReconnect](QSharedPointer<IpcInterfaceReplica> iface) {
+                auto reply = iface->blockTraffic(isForReconnect);
+                return reply.waitForFinished() && reply.returnValue();
+            },
+            []() { return false; });
 }
 
 bool XrayProtocol::isWaitingForServer() const
@@ -265,6 +403,8 @@ void XrayProtocol::skipServerCheck()
 
 void XrayProtocol::onRoutingReady()
 {
+    m_isRouted = true;
+    m_isTrafficHeld = false; // the firewall rules of the tunnel have replaced the block
     if (!m_isReconnecting || !m_isServerChecked) {
         m_isReconnecting = false;
         setConnectionState(Vpn::ConnectionState::Connected);
@@ -296,14 +436,12 @@ void XrayProtocol::checkServer(int limitMs)
             m_isReconnecting = false;
             setConnectionState(Vpn::ConnectionState::Connected);
         } else if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
-            stop();
-            setLastError(err);
+            fail(err);
         }
     });
     connect(m_serverCheck.data(), &ServerAnswerCheck::noAnswer, this, [this]() {
         qWarning() << "XrayProtocol: the server has not answered";
-        stop();
-        setLastError(ErrorCode::TunnelNoAnswer);
+        fail(ErrorCode::TunnelNoAnswer);
     });
 
     qDebug() << "XrayProtocol: waiting for an answer of the server, targets:" << targets.size();
@@ -350,10 +488,10 @@ ErrorCode XrayProtocol::startTun2Socks()
 
                     const ErrorCode res = setupRouting();
                     if (number != m_tunnelNumber) {
-                        cleanUp(); // tun2socks ended meanwhile, which has been reported, but some routes came after that
+                        // tun2socks ended meanwhile, which has been reported, but some routes and rules came after that.
+                        endAfterFailure(ErrorCode::NoError);
                     } else if (res != ErrorCode::NoError) {
-                        stop();
-                        setLastError(res);
+                        fail(res);
                     } else {
                         onRoutingReady();
                     }
@@ -391,8 +529,7 @@ ErrorCode XrayProtocol::startTun2Socks()
                             return; // stopped meanwhile, and XRay with it
                         }
                         if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
-                            stop();
-                            setLastError(err);
+                            fail(err);
                         }
                     });
                     return;
@@ -405,8 +542,7 @@ ErrorCode XrayProtocol::startTun2Socks()
                 } else {
                     qCritical() << QString("Tun2socks process was closed with %1 exit code").arg(exitCode);
                 }
-                stop();
-                setLastError(ErrorCode::Tun2SockExecutableCrashed);
+                fail(ErrorCode::Tun2SockExecutableCrashed);
             },
             Qt::QueuedConnection);
 
@@ -479,7 +615,9 @@ ErrorCode XrayProtocol::setupRouting()
                 }
 
 #ifdef Q_OS_WIN
-                if (inetAdapterIndex != -1 && vpnAdapterIndex != -1) {
+                // A reconnect can start before the network is back. Only the tunnel's own rules end the block, and they do not
+                // need the other adapter.
+                if (vpnAdapterIndex != -1 && (inetAdapterIndex != -1 || m_isTrafficHeld)) {
                     QJsonObject config = m_rawConfig;
                     config.insert("inetAdapterIndex", inetAdapterIndex);
                     config.insert("vpnAdapterIndex", vpnAdapterIndex);
@@ -492,8 +630,12 @@ ErrorCode XrayProtocol::setupRouting()
                         qCritical() << "Failed to enable peer traffic";
                         return ErrorCode::TunnelNetworkSetupFailed;
                     }
-                } else
+                } else {
                     qWarning() << "Failed to get adapter indexes. Split-tunneling disabled";
+                    if (m_isTrafficHeld) {
+                        return ErrorCode::TunnelNetworkSetupFailed; // the block would stay
+                    }
+                }
 #endif
                 return ErrorCode::NoError;
             },

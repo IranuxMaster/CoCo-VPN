@@ -7350,7 +7350,7 @@ For more detailed information, you can
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
         <source>Your internet is blocked now, because the VPN connection was lost or failed and KillSwitch is on. Connect again, or disconnect to use the internet without the VPN.</source>
-        <translation>اینترنت شما الان بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
+        <translation>اینترنت شما اکنون بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
@@ -7536,6 +7536,26 @@ Remove it from the app?</source>
         <location filename="../ui/qml/main2.qml" line="407"/>
         <source>Cannot remove server during active connection</source>
         <translation>نمی‌توان سرور را در حین اتصال فعال حذف کرد.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Open the internet to connect?</source>
+        <translation>برای اتصال، اینترنت باز شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>This connection method cannot start while the internet is blocked. If you continue, your internet is open without the VPN until it connects, and stays open if it does not connect.</source>
+        <translation>این روش اتصال وقتی اینترنت بسته است نمی‌تواند شروع شود. اگر ادامه دهید، تا وقتی ⁦VPN⁩ وصل شود اینترنت شما بدون ⁦VPN⁩ باز است و اگر وصل نشود باز می‌ماند.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Keep blocked</source>
+        <translation>بسته بماند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Connect anyway</source>
+        <translation>با این حال وصل شو</translation>
     </message>
 </context>
 <context>

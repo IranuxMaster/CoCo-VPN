@@ -36,6 +36,9 @@ public:
 
     ErrorCode isConnectionSupported(const QString &serverId) const;
 
+    // CoCo: false when connecting would first have to open the internet that the kill switch blocks.
+    bool canStartBlocked(const QString &serverId) const;
+
     ErrorCode openConnection(const QString &serverId);
 
     void closeConnection();
@@ -59,7 +62,7 @@ public:
                                              const ContainerConfig &containerConfig,
                                              DockerContainer container);
 
-    bool isServiceReady() const;
+    virtual bool isServiceReady() const;
 
     bool isContainerSupported(DockerContainer container) const;
 
