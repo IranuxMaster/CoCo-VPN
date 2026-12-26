@@ -394,7 +394,7 @@ enable_testing()
 
 if(NOT ANDROID)
     # CoCo: webpack.ir integration (client/core/controllers/webpack). No network: fakeNetwork.h.
-    foreach(_webpack_test Api Keys Shop)
+    foreach(_webpack_test Api Keys Shop ShopOff)
         string(TOLOWER "${_webpack_test}" _webpack_lower)
         add_executable(test_webpack_${_webpack_lower}
             webpack/testWebpack${_webpack_test}.cpp

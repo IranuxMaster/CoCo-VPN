@@ -270,6 +270,9 @@ class Walk:
         self.step("Start, choose the user's own server and enter its address and password")
         screen.save("start")
         screen.click("Let's get started")
+        screen.wait("Self-hosted VPN")
+        assert not screen.shows("Buy a server from webpack"), "Buying a server is offered, but it is off in this build"
+        screen.save("ways-to-connect")
         screen.click("Self-hosted VPN")
         self.enter_credentials()
 

@@ -33,6 +33,10 @@ servers bought from webpack with metrics and power actions, "Set up access" into
 wizard, notices and renewal, buying a server, and replacing the Amnezia service pages. W0, W1 and W5
 (buying and configuring a server) are implemented, not yet run on Windows.
 
+**Open point: bring back "Buy a server from webpack".** The entry is not part of 0.1: `CLIENT_ENABLE_WEBPACK_SHOP` is 0 in
+`client/cmake/branding/common.cmake`; the code stays and its tests keep running. Set it to 1 after one real purchase, from
+sign-in to a configured server, has gone through in the app, and adapt `WebpackShopOffTest` and `ui_add_server.py`.
+
 ### 3.2 Account management for VPN resellers (P1)
 
 CoCo's users share accounts with other people, so the account tools are the product's core.

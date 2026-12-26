@@ -310,7 +310,7 @@ PageType {
         property string title: qsTr("Buy a server from webpack")
         property string description: qsTr("Buy a VPS inside the app; CoCo adds it and sets up the VPN")
         property string imageSource: "qrc:/images/controls/server.svg"
-        property bool isVisible: true
+        property bool isVisible: WebpackController.shopEnabled
         property var handler: function() {
             PageController.goToPage(PageEnum.PageWebpackShop)
         }
