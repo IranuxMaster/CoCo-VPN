@@ -1,7 +1,7 @@
 from conan import ConanFile
 from conan.tools.layout import basic_layout
 from conan.errors import ConanInvalidConfiguration
-from conan.tools.files import get, copy, chdir
+from conan.tools.files import get, copy, chdir, apply_conandata_patches, export_conandata_patches
 from conan.tools.gnu import AutotoolsToolchain
 
 import os
@@ -40,6 +40,9 @@ class AwgWindows(ConanFile):
             "armv8.3": "arm64",
             "arm64ec": "arm64"
         }.get(str(self.settings.arch))
+
+    def export_sources(self):
+        export_conandata_patches(self)
 
     def layout(self):
         basic_layout(self)
@@ -91,7 +94,11 @@ class AwgWindows(ConanFile):
 
     def build(self):
         with chdir(self, self.source_folder):
-            self.run(f'go build -buildmode c-shared -ldflags="-w -s" -trimpath -v -o "{os.path.join(self.build_folder, "tunnel.dll")}"')
+            # go.sum still checks the modules, then the patch changes the copy
+            self.run("go mod vendor")
+        apply_conandata_patches(self)
+        with chdir(self, self.source_folder):
+            self.run(f'go build -mod=vendor -buildmode c-shared -ldflags="-w -s" -trimpath -v -o "{os.path.join(self.build_folder, "tunnel.dll")}"')
 
     def package(self):
         copy(self, "tunnel.dll", src=self.build_folder, dst=os.path.join(self.package_folder, "bin"))
