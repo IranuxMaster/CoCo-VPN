@@ -426,6 +426,10 @@ void CoreSignalHandlers::initAndroidConnectionHandler()
         m_coreController->m_connectionUiController->onConnectionStateChanged(state);
         m_coreController->m_connectionController->restoreConnection();
     });
+    // Only a message: the VPN is still on and keeps trying, so the connection state stays as it is.
+    connect(AndroidController::instance(), &AndroidController::serviceNoAnswer, this, [this]() {
+        emit m_coreController->m_pageController->showErrorMessage(ErrorCode::TunnelNoAnswerTrafficBlocked);
+    }, Qt::QueuedConnection);
     connect(AndroidController::instance(), &AndroidController::importConfigFromOutside, this, [this](QString data) {
         emit m_coreController->m_pageController->goToPageHome();
         const bool isExtracted = m_coreController->m_importController->extractConfigFromData(data);

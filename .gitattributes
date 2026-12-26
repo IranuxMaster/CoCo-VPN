@@ -6,3 +6,4 @@ client/3rd/* linguist-vendored
 client/android/gradlew.bat eol=crlf
 deploy/data/windows/*.cmd eol=crlf
 deploy/smoke/stand-in/*.cmd eol=crlf
+deploy/smoke/openvpn-guest/*.sh eol=lf
