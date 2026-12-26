@@ -24,6 +24,18 @@ function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalS
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Mouse {
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    public static void Click(int x, int y) {
+        SetCursorPos(x, y); System.Threading.Thread.Sleep(100);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+}
+'@
 $AE = [System.Windows.Automation.AutomationElement]
 $invokePattern = [System.Windows.Automation.InvokePattern]::Pattern
 
@@ -153,10 +165,15 @@ function Get-Expected([long]$took, [string]$first, [string]$second) {
     if ($took -gt $ignoredPressMsec + 100) { return $second }
     return 'any'
 }
-# Opens the list of servers under $current and picks $other.
-function Select-Server([string]$round, [string]$current, [string]$other) {
-    $drawer = Find-Button $app @($current) 5
-    if ($drawer) { $null = Press $drawer; Start-Sleep -Seconds 2 }
+# Opens the list of servers and picks $other. A real click, on the name of the current server: that area has no button a
+# screen reader could press. It is just above the line "<method> | <address>".
+function Select-Server([string]$round, [string]$method, [string]$other) {
+    $line = Find-Button $app @("$method | $localIp") 5
+    if ($line) {
+        $area = $line.Current.BoundingRectangle
+        [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y - $area.Height / 2))
+        Start-Sleep -Seconds 2
+    }
     $row = Find-Button $app @($other) 5
     Check ($null -ne $row) "${round}: the list of servers is open"
     if ($row) { $null = Press $row; Start-Sleep -Milliseconds 500 } else { Show-Elements $app 'instead of the list of servers' }
@@ -227,23 +244,24 @@ try {
 
     $round = 'disconnect during a download'
     if (Connect-First $round) {
-        $download = Start-ThreadJob -ArgumentList $pageUrl -ScriptBlock {
-            param($url)
-            $client = New-Object System.Net.Http.HttpClient; $total = 0
-            try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $total += $n } } catch { }
-            $total
+        # The bytes are counted outside the job: its last read can wait for long after the connection has gone.
+        $flow = @{ bytes = 0 }
+        $null = Start-ThreadJob -ArgumentList $pageUrl, $flow -ScriptBlock {
+            param($url, $flow)
+            $client = New-Object System.Net.Http.HttpClient
+            try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $flow.bytes += $n } } catch { }
         }
         Start-Sleep -Seconds 3
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $null = Press-Twice 0
         Check-End $round 'Connect'
         Check ($watch.Elapsed.TotalSeconds -lt 35) "${round}: finished after $([int]$watch.Elapsed.TotalSeconds) s"
-        Check (($download | Wait-Job -Timeout 20 | Receive-Job) -gt 1MB) "${round}: data was flowing"
+        Check ($flow.bytes -gt 1MB) "${round}: data was flowing"
     }
 
     $round = 'another server while connected'
     if (Connect-First $round) {
-        Select-Server $round "XRay | $localIp" 'Server 1'
+        Select-Server $round 'XRay' 'Server 1'
         Check (Test-AppText $app 'Unable change server while there is an active connection') "${round}: the app refuses and says why"
         Check ($button.Current.Name -eq 'Connected' -and (Get-Page 10)) "${round}: the connection still works"
     }
@@ -261,7 +279,7 @@ try {
     $round = 'another server while connecting'
     $null = Press $button
     Check (Wait-Text 'Connecting...' 10) "${round}: the app is connecting"
-    Select-Server $round "AmneziaWG | $localIp" 'QuickXray'
+    Select-Server $round 'AWG' 'QuickXray'
     Disconnect-First
     Check-End $round 'Connect'
 
