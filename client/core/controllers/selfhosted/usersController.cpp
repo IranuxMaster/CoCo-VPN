@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDateTime>
+#include <QTimeZone>
 
 #include "core/utils/containerEnum.h"
 #include "core/utils/containers/containerUtils.h"
@@ -202,6 +203,45 @@ ErrorCode UsersController::getOpenVpnClients(const DockerContainer container, co
     return error;
 }
 
+// CoCo: an older version set up servers with a revocation list that ends after 180 days, and then the server refuses every
+// client. Its operator does not have to know: opening the account list renews such a list. A failure is no reason to hide
+// the accounts, so it only goes to the log, and the next time tries again.
+void UsersController::renewOldRevocationList(const DockerContainer container, const ServerCredentials &credentials, SshSession *sshSession)
+{
+    const auto run = [&](const QString &command) {
+        QString output;
+        const QString script = QString("sudo docker exec -i $CONTAINER_NAME bash -c '%1'").arg(command);
+        sshSession->runScript(credentials, sshSession->replaceVars(script, amnezia::genBaseVars(credentials, container, QString(), QString())),
+                              [&output](const QString &data, libssh::Client &) {
+                                  output += data;
+                                  return ErrorCode::NoError;
+                              });
+        return output;
+    };
+    const auto readEndDate = [&run]() {
+        // "nextUpdate=Jun 24 03:20:00 2027 GMT"
+        const QString output = run("openssl crl -in /opt/amnezia/openvpn/crl.pem -noout -nextupdate");
+        QDateTime end = QDateTime::fromString(output.section('=', 1).simplified(), "MMM d HH:mm:ss yyyy 'GMT'");
+        end.setTimeZone(QTimeZone::UTC);
+        return end;
+    };
+
+    // No valid date: the file is missing, and the server cannot start again, or broken, and it refuses every client.
+    const QDateTime end = readEndDate();
+    if (end.isValid() && end > QDateTime::currentDateTimeUtc().addYears(1)) {
+        return;
+    }
+
+    // The SSH session does not tell whether the command succeeded, so the new date does.
+    run(protocols::openvpn::renewRevocationList);
+    const QDateTime newEnd = readEndDate();
+    if (newEnd.isValid() && (!end.isValid() || newEnd > end)) {
+        logger.info() << "Renewed the server's revocation list";
+    } else {
+        logger.error() << "Failed to renew the server's revocation list";
+    }
+}
+
 ErrorCode UsersController::getWireGuardClients(const DockerContainer container, const ServerCredentials &credentials,
                                                           SshSession* sshSession, int &count, QJsonArray &clientsTable)
 {
@@ -335,6 +375,10 @@ ErrorCode UsersController::updateClients(const QString &serverId, const DockerCo
         logger.error() << "Failed to get the clientsTable file from the server";
         emit clientsUpdated(QJsonArray());
         return error;
+    }
+
+    if (container == DockerContainer::OpenVpn) {
+        renewOldRevocationList(container, credentials, &sshSession);
     }
 
     m_clientsTable = QJsonDocument::fromJson(clientsTableString).array();
