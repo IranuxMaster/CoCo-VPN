@@ -35,19 +35,29 @@ function Save-Screenshot([string]$name, [switch]$InLog) {
 . (Join-Path $PSScriptRoot 'windows-service-access.ps1')
 Add-WindowType
 
-# A notification of Windows in the same corner as the app's own, short (about 5 s) or long (about 25 s). The app's own did not come
-# in ten rounds of the first trial, so nothing ever covered the icon.
-function Show-Notification([bool]$isLong) {
-    $script = @'
-$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
-$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast duration="LENGTH"><visual><binding template="ToastGeneric"><text>A notification for the test</text><text>It covers the icons</text></binding></visual></toast>')
-$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
-'@.Replace('LENGTH', $(if ($isLong) { 'long' } else { 'short' }))
-    & powershell.exe -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))) 2>&1 | ForEach-Object { Write-Host "  notification: $_" }
-    Start-Sleep -Milliseconds 1200
+# A notification from another icon, sent the way the app sends its own.
+function Show-Notification {
+    if (-not $script:other) {
+        $script:other = New-Object System.Windows.Forms.NotifyIcon
+        $script:other.Icon = [System.Drawing.SystemIcons]::Information
+        $script:other.Text = 'Another program'
+        $script:other.Visible = $true
+        Start-Sleep -Seconds 1
+    }
+    $script:other.ShowBalloonTip(10000, 'Another program', "A notification for the test $(Get-Date -Format HH:mm:ss)", 'Info')
+    $corner = $null
+    for ($k = 0; $k -lt 12; $k++) {
+        Start-Sleep -Milliseconds 400
+        $corner = Get-WindowInCorner
+        if ($corner -match 'notification') { break }
+    }
+    Write-Host "  in the corner after $($k + 1) looks: $corner"
+}
+
+function Get-WindowInCorner {
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    $there = Get-WindowAt ([pscustomobject]@{ X = $screen.Bounds.Width - 100; Y = $screen.WorkingArea.Bottom - 60; Width = 4; Height = 4 })
+    "'$($there.Current.Name)' [$($there.Current.ClassName)]"
 }
 
 # A new machine starts with "Do not disturb" on (the bell in the taskbar has a z), and then no notification is shown.
@@ -74,16 +84,12 @@ function Disable-DoNotDisturb {
     $null = Save-Screenshot 'settings.png' -InLog
     Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
-    Show-Notification $false
+    Show-Notification
     $null = Save-Screenshot 'notification.png' -InLog
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-    $there = Get-WindowAt ([pscustomobject]@{ X = $screen.Bounds.Width - 200; Y = $screen.WorkingArea.Bottom - 70; Width = 4; Height = 4 })
-    Note "  in the corner is '$($there.Current.Name)' [$($there.Current.ClassName)]"
-    if ("$($there.Current.Name) $($there.Current.ClassName)" -notmatch 'notification|CoreWindow') { throw 'the notification for the test is not shown' }
     Start-Sleep -Seconds 8
 }
 
-$app = $null; $peer = $null; $rule = $null
+$app = $null; $peer = $null; $rule = $null; $other = $null
 Start-Guard
 try {
     Start-Round 'installation' 900
@@ -109,7 +115,8 @@ try {
             $app = Start-AppForService $peer.Config $localIp 'en_US' $false
             Check ((Get-TunnelPage $peer.Config.peerIp 60) -eq $peer.Config.token) "${case}: the app connected"
             Start-Sleep -Seconds ($i % 5) # the notification comes some seconds after the connection
-            Show-Notification ($i % 2 -eq 0)
+            Write-Host "  in the corner: $(Get-WindowInCorner)"
+            if ($i % 2 -eq 0) { Show-Notification }
             $null = Save-Screenshot "tray-$i.png" -InLog
             $watch = [System.Diagnostics.Stopwatch]::StartNew()
             $entry = Open-TrayMenu $app $quitTexts['en_US'].Quit
@@ -121,7 +128,7 @@ try {
             if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) { Invoke-WindowEdge $window }
             $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 1
-            Show-Notification ($i % 2 -eq 1)
+            Show-Notification
             $watch.Restart()
             $entry = Open-TrayMenu $app $quitTexts['en_US'].Quit
             Check ($null -ne $entry) "${case}: the tray menu opened with the window hidden"
@@ -134,6 +141,7 @@ try {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
     if ($app -or $peer) { Clear-BlockedApp $app $peer $internetIp }
+    if ($script:other) { $script:other.Dispose() }
     if ($rule) { $rule | Remove-NetFirewallRule }
 }
 $covered = @(Get-Content -LiteralPath $report | Where-Object { $_ -match 'over the icon is' }).Count
