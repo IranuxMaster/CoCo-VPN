@@ -21,6 +21,7 @@
 
 #include "daemon/daemonerrors.h"
 #include "dnsutilswindows.h"
+#include "killswitch.h"
 #include "leakdetector.h"
 #include "logger.h"
 #include "platforms/windows/daemon/windowsfirewall.h"
@@ -64,6 +65,7 @@ WindowsDaemon::~WindowsDaemon() {
 
 bool WindowsDaemon::activate(const InterfaceConfig& config) {
   Xray::getInstance().endLeftTunnel();
+  KillSwitch::instance()->handOverBlock();
   if (!config.m_killSwitchEnabled) {
     m_firewallManager->endBlock();
   }
@@ -131,7 +133,8 @@ bool WindowsDaemon::isTrafficBlocked() const {
 
 // The app that could show the block and end it has quit or crashed.
 void WindowsDaemon::clientsGone() {
-  if (isTrafficBlocked()) {
+  // LocalServer ends a block of XRay or the DNS tunnel.
+  if (isTrafficBlocked() && !KillSwitch::instance()->isBlockedForTunnel()) {
     logger.info() << "No app is connected. Ending the traffic block.";
     deactivate();
   }

@@ -43,6 +43,9 @@ public:
     QSharedPointer<VpnProtocol> vpnProtocol() const;
 
     const QString &remoteAddress() const;
+
+    // CoCo: whether this method can connect while the kill switch blocks the internet.
+    static bool canStartBlocked(DockerContainer container);
     void addSitesRoutes(const QString &gw, amnezia::RouteMode mode);
 
 #ifdef Q_OS_ANDROID
@@ -84,6 +87,8 @@ protected:
     // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
     virtual bool isAmneziaVpnConnected() const;
     virtual bool isKillSwitchEnabled() const;
+    bool isTunnelLeft() const;
+    bool m_isFirstStart = true; // since the app was started
     void onAmneziaVpnState(bool isConnected);
     // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.
     virtual QString uplink() const;
@@ -159,6 +164,7 @@ private:
 
    QString m_lastHostName;
    QString m_lastHostAddress;
+   void endTrafficBlock();
    void setServerAddress(const QString &hostName, const QString &address);
 
    void createProtocolConnections();

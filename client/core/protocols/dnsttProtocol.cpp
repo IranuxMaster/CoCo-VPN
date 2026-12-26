@@ -43,7 +43,7 @@ namespace
 using namespace amnezia;
 
 DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent)
-    : VpnProtocol(configuration, parent), m_serverTimeoutMs(serverTimeoutMs)
+    : VpnProtocol(configuration, parent), m_configuration(configuration), m_serverTimeoutMs(serverTimeoutMs)
 {
     m_serverAnswerTimer.setSingleShot(true);
     connect(&m_serverAnswerTimer, &QTimer::timeout, this, &DnsttProtocol::handleServerAnswer);
@@ -77,6 +77,12 @@ DnsttProtocol::~DnsttProtocol()
 
 ErrorCode DnsttProtocol::start()
 {
+    const ErrorCode error = startTunnel();
+    return error != ErrorCode::NoError && m_isTrafficHeld ? endAfterFailure(error) : error;
+}
+
+ErrorCode DnsttProtocol::startTunnel()
+{
     m_stopping = false;
     m_hasClientFailed = false;
 
@@ -105,6 +111,11 @@ ErrorCode DnsttProtocol::start()
     // resolver that fails is changed in the config (the "resolvers" list) rather than guessed here.
     const dnstt::Resolver resolver = m_resolvers.first();
     logger.info() << "DNS tunnel via resolver" << dnstt::resolverToSpec(resolver);
+
+    m_rawConfig = dnstt::withDnsServersApartFrom(resolver.ip, m_configuration);
+    if (m_rawConfig != m_configuration) {
+        logger.info() << "The resolver is also a DNS server of the connection, which now uses" << dnsServers().join(", ");
+    }
 
     if (!addResolverRoute(resolver.ip)) {
         logger.warning() << "Could not add the route for the DNS resolver; continuing";
@@ -207,8 +218,7 @@ void DnsttProtocol::handleServerTimeout()
         return;
     }
     logger.warning() << "The DNS tunnel server has not answered";
-    stop();
-    setLastError(ErrorCode::TunnelNoAnswer);
+    fail(ErrorCode::TunnelNoAnswer);
 }
 
 bool DnsttProtocol::isHandlerWaiting()
@@ -218,7 +228,15 @@ bool DnsttProtocol::isHandlerWaiting()
 
 void DnsttProtocol::stopForReconnect()
 {
-    stop();
+    if (isConnected()) {
+        m_isLost = false;
+    }
+    if (m_xray) {
+        m_xray->disconnect(this); // it may fail while the service is asked
+    }
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, !m_isLost);
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
     m_isReconnecting = true;
 }
 
@@ -240,6 +258,8 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
     connect(m_xray.data(), &VpnProtocol::connectionStateChanged, this, &DnsttProtocol::onInnerStateChanged);
     connect(m_xray.data(), &VpnProtocol::bytesChanged, this, &VpnProtocol::setBytesChanged);
     connect(m_xray.data(), &VpnProtocol::protocolError, this, &VpnProtocol::protocolError);
+    connect(m_xray.data(), &VpnProtocol::trafficBlockedChanged, this, &DnsttProtocol::onInnerTrafficBlocked);
+    m_xray->setTrafficHeld(m_isTrafficHeld, m_isLost);
 
     // The start waits for the service, which runs the event loop, so dnstt-client can exit in the middle of it.
     m_isStartingInner = true;
@@ -249,13 +269,19 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
         e = ErrorCode::DnsttClientFailed;
     }
     if (e != ErrorCode::NoError) {
-        stop();
-        setLastError(e); // the page reads its message from here
+        fail(e); // the page reads its message from here
+        return lastError();
     }
     return e;
 }
 
 void DnsttProtocol::stop()
+{
+    m_isTrafficHeld = m_isTrafficHeld && m_isBlockKept;
+    end();
+}
+
+void DnsttProtocol::end()
 {
     m_stopping = true;
     m_isReconnecting = false;
@@ -271,7 +297,11 @@ void DnsttProtocol::stop()
     m_clientFailureTimer.stop();
     if (m_xray) {
         m_xray->disconnect(this);
-        m_xray->stop();
+        if (m_isTrafficHeld) {
+            m_xray->setTrafficHeld(true, m_isLost); // its end below must not open the firewall
+        } else {
+            m_xray->stop();
+        }
         m_xray.reset();
     }
     stopDnsttClient();
@@ -281,9 +311,57 @@ void DnsttProtocol::stop()
     }
 }
 
+// Whether the user's traffic goes through the tunnel or is held for it. Not before the first connection.
+bool DnsttProtocol::isProtecting() const
+{
+    return m_isInnerConnected || m_isReconnecting || m_isTrafficHeld;
+}
+
+// As in XrayProtocol
+ErrorCode DnsttProtocol::endAfterFailure(ErrorCode error)
+{
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
+    emit trafficBlockedChanged(m_isTrafficHeld);
+    return m_isTrafficHeld ? XrayProtocol::errorWhileBlocked(error) : error;
+}
+
+bool DnsttProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficHeld;
+    return m_isBlockKept;
+}
+
+bool DnsttProtocol::takeTrafficBlock()
+{
+    m_isTrafficHeld = XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isTrafficHeld;
+    return m_isTrafficHeld;
+}
+
+void DnsttProtocol::fail(ErrorCode error)
+{
+    setLastError(endAfterFailure(error));
+}
+
+// The inner protocol has failed by itself and asked the service already.
+void DnsttProtocol::onInnerTrafficBlocked(bool isBlocked)
+{
+    m_isTrafficHeld = isBlocked;
+    m_isLost = isBlocked;
+    m_isFirewallChanged = m_isFirewallChanged || isBlocked;
+    emit trafficBlockedChanged(isBlocked);
+}
+
 void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
 {
     if (state == Vpn::ConnectionState::Error && m_xray) {
+        // An answer of the server that comes now changes nothing.
+        m_isInnerConnected = false;
+        m_isReconnecting = false;
         setLastError(m_xray->lastError());
         return;
     }
@@ -292,6 +370,7 @@ void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
     }
     if (state == Vpn::ConnectionState::Connected) {
         m_isInnerConnected = true;
+        m_isTrafficHeld = false; // the firewall rules of the tunnel have replaced the block
         if (!m_hasServerAnswered) {
             emit trafficRouted(); // handleServerAnswer() reports "Connected"
             return;
@@ -324,8 +403,7 @@ void DnsttProtocol::handleClientFailure()
         m_clientFailureTimer.start(clientFailureRetryMs);
         return;
     }
-    stop();
-    setLastError(ErrorCode::DnsttClientFailed);
+    fail(ErrorCode::DnsttClientFailed);
 }
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
@@ -408,14 +486,20 @@ bool DnsttProtocol::addResolverRoute(const QString &ip)
             []() { return false; });
 }
 
-// With the strict kill switch everything is blocked until the tunnel is set up, but dnstt-client asks the resolver before.
+// With the strict kill switch, or in a reconnect, everything is blocked until the tunnel is set up, but dnstt-client asks
+// the resolver before. Windows allows the program, whatever the address.
 void DnsttProtocol::allowResolver(const QString &ip)
 {
-    if (!NetworkUtilities::checkIPv4Format(ip) || QHostAddress(ip).isLoopback()) {
+#ifdef Q_OS_WIN
+    const bool isPossible = !ip.isEmpty();
+#else
+    const bool isPossible = NetworkUtilities::checkIPv4Format(ip);
+#endif
+    if (!isPossible || QHostAddress(ip).isLoopback()) {
         return;
     }
     IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
-        m_isResolverAllowed = true;
+        m_isFirewallChanged = true;
         auto reply = iface->allowDnsTunnel(ip);
         if (!reply.waitForFinished() || !reply.returnValue()) {
             logger.warning() << "Could not allow the DNS resolver in the firewall; continuing";
@@ -423,10 +507,10 @@ void DnsttProtocol::allowResolver(const QString &ip)
     });
 }
 
-// Undoes allowResolver() and addResolverRoute().
+// Undoes allowResolver(), unless the traffic is held for a reconnect, and addResolverRoute().
 void DnsttProtocol::removeResolverRoute()
 {
-    if (std::exchange(m_isResolverAllowed, false)) {
+    if (!m_isTrafficHeld && std::exchange(m_isFirewallChanged, false)) {
         IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
             auto reply = iface->disableKillSwitch();
             if (!reply.waitForFinished() || !reply.returnValue()) {

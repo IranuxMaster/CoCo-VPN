@@ -1,0 +1,3 @@
+# For amneziawg-go v3.1.20260814. Check it again when the version changes.
+patches:
+  - patch_file: "patches/0001-keep-receiving-after-a-reset.patch"

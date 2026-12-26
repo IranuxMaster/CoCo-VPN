@@ -436,6 +436,11 @@ if(NOT ANDROID)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
 
+    # CoCo: connecting while the kill switch blocks the internet
+    add_executable(test_blocked_connect testBlockedConnect.cpp)
+    target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
+    add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
+
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
     target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)
@@ -445,6 +450,16 @@ if(NOT ANDROID)
     add_executable(test_ssh_host_key_trust ssh/testSshHostKeyTrust.cpp)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
     add_test(NAME SshHostKeyTrustTest COMMAND test_ssh_host_key_trust)
+
+    # CoCo: how long the first OpenVPN connection waits for a server
+    add_executable(test_openvpn_answer_limit testOpenVpnAnswerLimit.cpp)
+    target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
+
+    # CoCo: a step that can fail for a moment is tried again for a short time
+    add_executable(test_retry_for testRetryFor.cpp)
+    target_link_libraries(test_retry_for PRIVATE Qt6::Test test_common)
+    add_test(NAME RetryForTest COMMAND test_retry_for)
 
     # CoCo: makes the backup file that BackupExportImportTest restores
     add_executable(test_backup_fixture testBackupFixture.cpp)
@@ -459,6 +474,11 @@ if(NOT ANDROID)
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
+
+    # CoCo: several threads write to one log file
+    add_executable(test_log_threads testLogThreads.cpp)
+    target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME LogThreadsTest COMMAND test_log_threads)
 
     # CoCo: a double click on the connect button is one press
     add_executable(test_press_guard testPressGuard.cpp)

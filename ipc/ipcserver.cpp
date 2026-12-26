@@ -270,13 +270,22 @@ bool IpcServer::allowDnsTunnel(const QString &resolverIp)
     return KillSwitch::instance()->allowDnsTunnel(resolverIp);
 }
 
+bool IpcServer::blockTraffic(bool isForReconnect)
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::blockTraffic";
+#endif
+
+    return KillSwitch::instance()->blockTraffic(isForReconnect);
+}
+
 bool IpcServer::disableAllTraffic()
 {
 #ifdef MZ_DEBUG
     qDebug() << "IpcServer::disableAllTraffic";
 #endif
 
-    return KillSwitch::instance()->disableAllTraffic();
+    return KillSwitch::instance()->blockAfterFailure();
 }
 
 bool IpcServer::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex)
@@ -331,6 +340,16 @@ bool IpcServer::xrayStop()
 #endif
 
     return Xray::getInstance().stopXray();
+}
+
+bool IpcServer::isTunnelLeft()
+{
+#ifdef Q_OS_WIN
+    if (WindowsDaemon::instance()->hasTunnel()) {
+        return true;
+    }
+#endif
+    return Xray::getInstance().isRunning();
 }
 
 bool IpcServer::isAmneziaVpnConnected()

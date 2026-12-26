@@ -20,6 +20,7 @@
 #ifdef AMNEZIA_DESKTOP
     #include "core/utils/ipcClient.h"
     #include <core/protocols/wireGuardProtocol.h>
+    #include <core/protocols/xrayProtocol.h>
     #include <QRemoteObjectPendingCallWatcher>
 #endif
 
@@ -153,15 +154,15 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
                 if (!ContainerUtils::isAwgContainer(container) && container != DockerContainer::WireGuard) {
-                    QString dns1 = m_vpnConfiguration.value(configKey::dns1).toString();
-                    QString dns2 = m_vpnConfiguration.value(configKey::dns2).toString();
+                    // The protocol may have replaced those in m_vpnConfiguration.
+                    const QStringList dnsServers = m_vpnProtocol->dnsServers();
 
 #ifdef Q_OS_MACOS
                     if (!m_appSettingsRepository->isSitesSplitTunnelingEnabled() || m_appSettingsRepository->routeMode() != amnezia::RouteMode::VpnAllExceptSites) {
-                        iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << dns1 << dns2);
+                        iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
                     }
 #else
-                    iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << dns1 << dns2);
+                    iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
 #endif
 
                     if (m_appSettingsRepository->isSitesSplitTunnelingEnabled()) {
@@ -180,7 +181,7 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
 
                             iface->routeAddList(m_vpnProtocol->routeGateway(), QStringList() << remoteAddress());
 #ifdef Q_OS_MACOS
-                            iface->routeAddList(m_vpnProtocol->routeGateway(), QStringList() << dns1 << dns2);
+                            iface->routeAddList(m_vpnProtocol->routeGateway(), dnsServers);
 #endif
                             addSitesRoutes(m_vpnProtocol->routeGateway(), routeMode);
                         }
@@ -360,6 +361,13 @@ Vpn::ConnectionState VpnConnection::connectionState() const
     return m_connectionState;
 }
 
+bool VpnConnection::canStartBlocked(DockerContainer container)
+{
+    return container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container)
+            || container == DockerContainer::Xray || container == DockerContainer::SSXray
+            || container == DockerContainer::Dnstt;
+}
+
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
     m_hasServerChange = false;
@@ -449,6 +457,16 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         return;
     }
 
+#ifdef AMNEZIA_DESKTOP
+    // Only the user ends a block, by disconnecting (ConnectionUiController::connectAnyway). The strict kill switch keeps
+    // the internet closed in any case.
+    const bool isBlockForUser = m_trafficBlocked && !m_appSettingsRepository->isStrictKillSwitchEnabled();
+    if (isBlockForUser && !canStartBlocked(container)) {
+        refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+        return;
+    }
+#endif
+
     qDebug() << QString("Trying to connect to VPN, server id is %1, container is %2, route mode is")
                         .arg(serverId)
                         .arg(ContainerUtils::containerToString(container))
@@ -460,11 +478,14 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
-        // A retry from the blocked state must not open the firewall first. Only the WireGuard service knows the block.
-        if (m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
-            && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))) {
-            m_vpnProtocol->keepTrafficBlocked();
-        } else {
+        // A retry from the blocked state must not open the firewall first.
+        const bool isBlockKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
+                && canStartBlocked(container) && m_vpnProtocol->keepTrafficBlocked();
+        if (!isBlockKept) {
+            if (isBlockForUser && m_appSettingsRepository->isKillSwitchEnabled()) {
+                refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+                return;
+            }
             setTrafficBlocked(false);
         }
         disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
@@ -508,6 +529,20 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         return;
     }
     m_vpnProtocol->prepare();
+    if (m_trafficBlocked && !m_vpnProtocol->takeTrafficBlock()) {
+        if (isBlockForUser) {
+            m_vpnProtocol.reset(); // it does not hold the block, so it could not end it either
+            refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+            return;
+        }
+        endTrafficBlock();
+    }
+    // The kill switch of an app that ended while connected still protects the user. This start replaces that tunnel, so
+    // it begins like a retry: if it fails, the traffic stays blocked until the user disconnects.
+    if (std::exchange(m_isFirstStart, false) && !m_trafficBlocked && isKillSwitchEnabled() && canStartBlocked(container)
+        && isTunnelLeft() && XrayProtocol::holdTraffic(m_vpnConfiguration, false)) {
+        m_vpnProtocol->takeTrafficBlock();
+    }
 #elif defined Q_OS_ANDROID
     androidVpnProtocol = createDefaultAndroidVpnProtocol();
     createAndroidConnections();
@@ -850,6 +885,19 @@ bool VpnConnection::isAmneziaVpnConnected() const
 #endif
 }
 
+// Whether the service still has a tunnel of XRay, the DNS tunnel or WireGuard. Asked before the first start only: later it could be the end of this app's own.
+bool VpnConnection::isTunnelLeft() const
+{
+#ifdef Q_OS_WIN
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        QRemoteObjectPendingReply<bool> reply = iface->isTunnelLeft();
+        return reply.waitForFinished(2000) && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
 bool VpnConnection::isKillSwitchEnabled() const
 {
     return m_appSettingsRepository && m_appSettingsRepository->isKillSwitchEnabled();
@@ -963,8 +1011,8 @@ void VpnConnection::doDisconnect()
 #endif
 
     if (m_vpnProtocol.isNull()) {
-        setTrafficBlocked(false);
         setConnectionState(Vpn::ConnectionState::Disconnected);
+        endTrafficBlock(); // last, as below
         return;
     }
 
@@ -997,6 +1045,22 @@ void VpnConnection::doDisconnect()
         setConnectionState(Vpn::ConnectionState::Disconnected);
     }
 #endif
+}
+
+// For a block that no protocol object has any more, or that the strict kill switch keeps in its own way.
+void VpnConnection::endTrafficBlock()
+{
+#ifdef AMNEZIA_DESKTOP
+    if (m_trafficBlocked) {
+        IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
+            auto reply = iface->disableKillSwitch();
+            if (!reply.waitForFinished() || !reply.returnValue()) {
+                qWarning() << "VpnConnection::endTrafficBlock: Failed to end the block";
+            }
+        });
+    }
+#endif
+    setTrafficBlocked(false);
 }
 
 void VpnConnection::setServerAddress(const QString &hostName, const QString &address)

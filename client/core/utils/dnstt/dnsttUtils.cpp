@@ -5,7 +5,9 @@
 #include <QRegularExpression>
 #include <QUrl>
 
+#include "core/utils/constants/configKeys.h"
 #include "core/utils/constants/protocolConstants.h"
+#include "core/utils/routeModes.h"
 
 namespace amnezia::dnstt
 {
@@ -186,6 +188,46 @@ namespace amnezia::dnstt
         list.append(parseResolver(QStringLiteral("doh:https://1.1.1.1/dns-query")));
         list.append(parseResolver(QStringLiteral("doh:https://8.8.8.8/dns-query")));
         return list;
+    }
+
+    QJsonObject withDnsServersApartFrom(const QString &resolverIp, const QJsonObject &configuration)
+    {
+        const QHostAddress resolver(resolverIp);
+        const auto isResolver = [&resolver](const QString &address) {
+            return !resolver.isNull() && QHostAddress(address.trimmed()) == resolver;
+        };
+        const QString dns1 = configuration.value(configKey::dns1).toString();
+        const QString dns2 = configuration.value(configKey::dns2).toString();
+        if (!isResolver(dns1) && !isResolver(dns2)) {
+            return configuration;
+        }
+
+        QStringList servers;
+        for (const QString &server : { dns1, dns2, QStringLiteral("8.8.8.8"), QStringLiteral("1.1.1.1"), QStringLiteral("8.8.4.4") }) {
+            if (!server.isEmpty() && !isResolver(server) && !servers.contains(server)) {
+                servers.append(server);
+            }
+        }
+
+        QJsonObject result = configuration;
+        result[configKey::dns1] = servers.at(0);
+        result[configKey::dns2] = servers.at(1);
+
+        if (configuration.value(configKey::splitTunnelType).toInt() == RouteMode::VpnOnlyForwardSites) {
+            QJsonArray sites;
+            for (const QJsonValue &site : configuration.value(configKey::splitTunnelSites).toArray()) {
+                if (!isResolver(site.toString())) {
+                    sites.append(site);
+                }
+            }
+            for (const QString &server : { servers.at(0), servers.at(1) }) {
+                if (!sites.contains(server)) {
+                    sites.append(server);
+                }
+            }
+            result[configKey::splitTunnelSites] = sites;
+        }
+        return result;
     }
 
     QStringList clientArguments(const Resolver &resolver, const QString &publicKey, const QString &domain, int localPort)

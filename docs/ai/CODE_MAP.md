@@ -125,8 +125,8 @@ their roles through `roleNames()`; read the header for those.
 ### `ConnectionUiController` (QML: `ConnectionController`)
 
 - Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isTrafficBlocked
-- Callable: closeConnection, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
-- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
+- Callable: closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
+- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
 
 ### `ContainersModel` (QML: `ContainersModel`, `DefaultServerContainersModel`)
 
@@ -534,7 +534,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/models/api` | 8 | 0 |
 | `client/core/models/protocols` | 24 | 0 |
 | `client/core/models/selfhosted` | 6 | 0 |
-| `client/core/protocols` | 21 | 9 |
+| `client/core/protocols` | 25 | 11 |
 | `client/core/repositories` | 4 | 2 |
 | `client/core/utils` | 31 | 7 |
 | `client/core/utils/api` | 4 | 0 |
@@ -576,7 +576,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 31 | 0 |
+| `client/tests` | 35 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |
