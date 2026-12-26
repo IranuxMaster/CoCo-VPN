@@ -3,6 +3,7 @@
 #include "ui/utils/converter.h"
 #include "core/utils/errorStrings.h"
 #include "core/utils/appUiConfig.h"
+#include "core/utils/websiteLinksPolicy.h"
 #if defined(MACOS_NE)
 #include "platforms/ios/ios_controller.h"
 #endif
@@ -254,6 +255,10 @@ void PageController::onShowErrorMessage(ErrorCode errorCode)
 
     const auto fullErrorMessage = errorString(errorCode);
     const auto errorMessage = fullErrorMessage.mid(fullErrorMessage.indexOf(". ") + 1); // remove ErrorCode %1.
+    if (!websiteLinksPolicy::isEnabled) {
+        emit showErrorMessage(QStringLiteral("ErrorCode: %1. %2").arg(static_cast<int>(errorCode)).arg(errorMessage));
+        return;
+    }
     const auto errorUrl = QStringLiteral("troubleshooting/error-codes/#error-%1-%2").arg(static_cast<int>(errorCode)).arg(utils::enumToString(errorCode).toLower());
     const auto fullMessage = QStringLiteral("<a href=\"%1\" style=\"color: #FBB26A;\">ErrorCode: %2</a>. %3").arg(errorUrl).arg(static_cast<int>(errorCode)).arg(errorMessage);
 
