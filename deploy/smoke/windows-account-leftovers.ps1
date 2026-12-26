@@ -1,7 +1,8 @@
 # Part of windows-account.ps1: what the uninstaller leaves in the user's profile, in ProgramData and in the registry after the
 # app was used with a saved server. It only lists and decides nothing. Names and sizes are shown, never a value.
 
-$leftPattern = 'coco|amnezia|openvpn|wireguard|wintun|tap0901|tap-windows'
+# "jacoco" is part of Gradle, which the test machine has.
+$leftPattern = '(?<!ja)coco|amnezia|openvpn|wireguard|wintun|tap0901|tap-windows'
 
 function Get-Leftovers {
     $found = New-Object System.Collections.Generic.SortedSet[string]
