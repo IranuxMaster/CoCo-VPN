@@ -4,6 +4,7 @@
 # then, and the uninstallation is left out too: the installed service is no longer in its usual state.
 $roundFile = Join-Path $OutputDirectory 'round.json'
 $guardRecord = Join-Path $OutputDirectory 'guard.txt'
+. (Join-Path $PSScriptRoot 'windows-online.ps1')
 $roundNumber = 0
 
 # How long the machine may be offline is counted across the parts.
@@ -26,6 +27,22 @@ function Set-RoundLimit([int]$seconds) {
 
 # For the guard: the internet was there just now.
 function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value $clock.Elapsed.TotalSeconds }
+
+# After a part that takes the machine offline, with the internet open again. GitHub's program on this machine reports about
+# once a minute. In two runs it gave the job up when it could not for about two and a half minutes, although the internet had
+# been there for a second now and then. So a break lasts longer than a minute, and no two such parts go without one between.
+function Wait-OnlineBreak {
+    $tries = 0
+    $online = 0
+    $end = $clock.Elapsed.TotalSeconds + 75
+    while ($clock.Elapsed.TotalSeconds -lt $end) {
+        Start-Sleep -Seconds 5
+        $tries++
+        if (Test-Online) { $online++; Set-Online }
+    }
+    # Not a check: a machine that is offline here is shown by the checks around it, and by this line when the run is lost.
+    Note "  a break of 75 s: the internet could be reached $online of $tries times"
+}
 
 function Start-Round([string]$name, [int]$seconds = 300) {
     if (Test-Path -LiteralPath $guardRecord) { throw "$name does not start, because the guard has ended an earlier part" }

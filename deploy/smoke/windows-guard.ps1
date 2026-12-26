@@ -9,8 +9,8 @@ $adapterTask = 'CoCo VPN network test adapter' # of windows-network.ps1
 $appName = 'CoCoVPN'
 $roundFile = Join-Path $OutputDirectory 'round.json'
 $record = Join-Path $OutputDirectory 'guard.txt'
-$hosts = Join-Path $env:TEMP 'coco-guard-hosts.txt'
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
+. (Join-Path $PSScriptRoot 'windows-online.ps1')
 
 function Hide([string]$text) {
     $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>' -replace '(?i)\b([0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}\b', '<ip>'
@@ -38,19 +38,6 @@ function Invoke-Limited([string]$program, [string]$arguments, [int]$seconds) {
 }
 
 # A connection alone says nothing: XRay's tunnel accepts every one. So the other side must prove its name, too.
-function Test-Online {
-    foreach ($line in @(Get-Content -LiteralPath $hosts -ErrorAction SilentlyContinue)) {
-        $name, $address = $line -split ' '
-        $client = New-Object System.Net.Sockets.TcpClient
-        try {
-            if (-not $client.ConnectAsync($address, 443).Wait(3000)) { continue }
-            $secure = New-Object System.Net.Security.SslStream $client.GetStream()
-            if ($secure.AuthenticateAsClientAsync($name).Wait(4000) -and $secure.IsAuthenticated) { return $true }
-        } catch { } finally { $client.Dispose() }
-    }
-    return $false
-}
-
 function Read-Shared([string]$path) {
     $stream = New-Object System.IO.FileStream $path, 'Open', 'Read', 'ReadWrite, Delete'
     $reader = New-Object System.IO.StreamReader $stream
@@ -183,6 +170,17 @@ function Invoke-Rescue([string]$reason) {
     Stop-Connection
 }
 
+# Why the test was cut off, in the words of GitHub's program on this machine: its reports about the job, and the end of it.
+function Show-RunnerLog {
+    $program = (Get-Process -Name 'Runner.Listener' -ErrorAction SilentlyContinue | Select-Object -First 1).Path
+    if (-not $program) { Write-Host "no log of GitHub's program"; return }
+    $file = Get-ChildItem -Path (Join-Path (Split-Path (Split-Path $program)) '_diag\Runner_*.log') -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $file) { Write-Host "no log of GitHub's program"; return }
+    Write-Host "the reports about the job in the log of GitHub's program:"
+    (Read-Shared $file.FullName) -split "`r?`n" | Where-Object { $_ -match 'JobDispatcher\]' -and $_ -match 'renew|cancel|lock' -and $_ -notmatch '[{}<>]|":|://|key|cert|pass|secret|token|bearer|authoriz|session' } |
+        Select-Object -Last 40 | ForEach-Object { $line = (Hide $_) -replace '\d{5,}', '<number>'; Write-Host "  | $($line.Substring(0, [Math]::Min(200, $line.Length)))" }
+}
+
 if ($Look) {
     Write-State
     $Error | Select-Object -First 5 | ForEach-Object { Write-Record "no answer: $($_.Exception.Message)" }
@@ -200,6 +198,7 @@ if ($Finish) {
     if ($isCutOff -and -not ((Test-Path -LiteralPath $record) -and (Test-Online))) { Invoke-Rescue 'the test did not come to its end' }
     if (-not (Test-Path -LiteralPath $record)) { Write-Host 'The guard did not have to step in.'; exit 0 }
     Get-Content -LiteralPath $record | Select-Object -Skip $printed.Count | Write-Host
+    Show-RunnerLog
     foreach ($picture in Get-ChildItem -LiteralPath $OutputDirectory -Filter 'guard-*.jpg') {
         Write-Host "PICTURE-BEGIN $($picture.Name)"
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($picture.FullName)) -split '(.{4000})' | Where-Object { $_ } | Write-Host

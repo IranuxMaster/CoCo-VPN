@@ -886,7 +886,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 900
+        $watchdog = Start-Watchdog 1230
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
@@ -971,6 +971,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         Check ((Wait-OpenVpnGone) -and (Get-OpenVpnCopyCount) -eq 0) "${name}: the configuration is gone after disconnecting"
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # The server is gone for a while. The kill switch is on: the page says why there is no internet, also in the smallest
         # window, and disconnecting opens it.
@@ -986,6 +987,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended after that"
         $app.Kill(); Wait-Exit $app
         $server = Start-OpenVpnServer $directory $serverConfig
+        Wait-OnlineBreak
 
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -994,6 +996,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Get-Process -Name 'openvpn' | Stop-Process -Force
         Test-OpenVpnBlock $app $internetIp "${name}, OpenVPN ended by itself" 'openvpn-ended.png'
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -1003,6 +1006,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
         Test-OpenVpnBlock $app $internetIp "${name}, a route that cannot be set after a reconnect" 'openvpn-route-later.png'
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # The same on a first connection, which never protected anything.
         Reset-OpenVpnAddress $address
@@ -1190,13 +1194,23 @@ function Test-AllTunnels {
         Test-LateServer 'the server comes up after the start' $peerExe $localIp 31891
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # It removes the imported servers.
         Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # Ten times, because the service must not end by itself in any of them. It removes the servers too.
         Test-SilentServer 'a server that does not answer' $peerExe $localIp 31892 10
         # It removes the servers of the rounds before and sets the language itself.
