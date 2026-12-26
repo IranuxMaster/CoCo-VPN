@@ -218,6 +218,9 @@ void IpcServer::setLogsEnabled(bool enabled)
 
     if (enabled) {
         Logger::init(true);
+        if (onLogsEnabled) {
+            onLogsEnabled();
+        }
     } else {
         Logger::deInit();
     }

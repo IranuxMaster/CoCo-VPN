@@ -59,6 +59,7 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
     m_networkWatcher.initialize();
     connect(&m_networkWatcher, &NetworkWatcher::networkChanged, &m_ipcServer, &IpcServer::networkChanged);
     connect(&m_networkWatcher, &NetworkWatcher::wakeup, &m_ipcServer, &IpcServer::wakeup);
+    m_ipcServer.onLogsEnabled = [this]() { m_networkWatcher.logState(); };
     KillSwitch::instance()->init();
 
 #ifdef Q_OS_LINUX
