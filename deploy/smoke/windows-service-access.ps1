@@ -1,0 +1,134 @@
+# The part of windows-smoke.ps1 about who may use the background service. It loads this file and provides Note and Check.
+# A new account without administrator rights runs service-access-probe.ps1 twice: on the desktop of this session, where the
+# service must answer it, and as a task in the background, where it must not. The same account must not be able to
+# change the installed files or the service's own. Then it takes the service's place on its pipe, and the app must not
+# speak to it. The rounds of windows-tunnel.ps1 show that the app speaks to the real service.
+
+function Wait-ProbeResult([string]$path, [int]$seconds) {
+    for ($i = 0; $i -lt $seconds * 2 -and -not (Test-Path -LiteralPath $path); $i++) { Start-Sleep -Milliseconds 500 }
+    if (-not (Test-Path -LiteralPath $path)) { throw 'the probe gave no result' }
+    return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+}
+
+# Starts the probe as a task of the account, in the background. Returns the name of the task.
+function Start-BackgroundProbe([pscredential]$credential, [string]$arguments) {
+    $task = "coco-access-$([guid]::NewGuid().ToString('N'))"
+    $action = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass $arguments"
+    $null = Register-ScheduledTask -TaskName $task -Action $action -User $credential.UserName -Password $credential.GetNetworkCredential().Password -RunLevel Limited
+    Start-ScheduledTask -TaskName $task
+    return $task
+}
+
+# An ordinary account with a password of this run only, never shown.
+function New-OrdinaryAccount([string]$user) {
+    $text = 'aA1!' + (-join (1..10 | ForEach-Object { [char][Security.Cryptography.RandomNumberGenerator]::GetInt32(97, 123) }))
+    # net.exe, because the cmdlets for accounts do not load in every PowerShell 7. New accounts are ordinary users.
+    $null = & net.exe user $user $text /add
+    if ($LASTEXITCODE -ne 0) { throw 'the account was not made' }
+    return [pscredential]::new("$env:COMPUTERNAME\$user", (ConvertTo-SecureString $text -AsPlainText -Force))
+}
+
+# Before the first installation: a folder that existed before, with a file of an ordinary account in it. The installer
+# must refuse it, because what is in it would stay beside the service, and must leave it as it was.
+function Test-TakenFolder {
+    Note 'Round: an installation folder that somebody else has filled'
+    $user = 'coco-before'
+    $folder = 'C:\CoCo VPN taken'
+    $file = Join-Path $folder 'version.dll'
+    try {
+        $null = New-OrdinaryAccount $user
+        $null = New-Item -ItemType Directory -Path $folder
+        Set-Content -LiteralPath $file -Value 'not from CoCo'
+        $null = & icacls.exe $folder /grant "${user}:(OI)(CI)F"
+        $null = & icacls.exe $file /setowner $user
+        $exit = Run 'install-taken' $InstallerPath @('install', '--root', "`"$folder`"", '--accept-licenses', '--auto-answer', 'OverwriteTargetDirectory=Yes', '--default-answer', '--confirm-command') 600
+        $isOurs = [bool](Select-String -Path (Join-Path $OutputDirectory 'install-taken.*.log') -Pattern 'is not empty and other users' -Quiet)
+        Check ($exit -ne 0 -and $isOurs) 'taken folder: the installer refuses it and says why'
+        Check (@(Get-ChildItem -LiteralPath $folder -Force).Count -eq 1 -and (Get-Content -LiteralPath $file -Raw).Trim() -eq 'not from CoCo') 'taken folder: nothing was put there, and the file is still there'
+        Check (@(Get-Service -Name '*CoCo*' -ErrorAction SilentlyContinue).Count -eq 0) 'taken folder: no service was installed'
+    } catch {
+        Check $false "taken folder: $($_.Exception.Message)"
+    } finally {
+        $null = & net.exe user $user /delete 2>$null
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Folders that the service has moved aside belong to somebody else: the uninstaller must leave them when something is in them.
+function New-MovedAside {
+    foreach ($folder in "$env:ProgramData\CoCoVPN.old-test", "$env:ProgramData\CoCoVPN\log.old-test") {
+        $null = New-Item -ItemType Directory -Force -Path $folder
+        $file = Join-Path $folder 'kept.txt'
+        Set-Content -LiteralPath $file -Value 'kept'
+        $file
+    }
+}
+
+function Test-ServiceAccess {
+    Note 'Round: who may use the service'
+    $user = 'coco-access'
+    $directory = 'C:\coco-access'
+    $app = $null
+    $tasks = @()
+    try {
+        Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'run')) 'access: the service made its own folder'
+        # The desktop of the runner must be in use, or the service is right to refuse.
+        Note "  this program is in session $([System.Diagnostics.Process]::GetCurrentProcess().SessionId); sessions: $((& query.exe session 2>&1 | Out-String).Trim() -replace '\s*\r?\n\s*', ' | ')"
+        $credential = New-OrdinaryAccount $user
+        # Members of "Performance Log Users" may run tasks in the background; it gives no other rights that matter here.
+        $group = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-559').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+        $null = & net.exe localgroup $group $user /add
+        if ($LASTEXITCODE -ne 0) { throw 'the account may not run tasks' }
+        $null = New-Item -ItemType Directory -Path $directory
+        $null = & icacls.exe $directory /grant "${user}:(OI)(CI)M"
+        $probe = Join-Path $directory 'probe.ps1'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'service-access-probe.ps1') -Destination $probe
+        $connect = "-File `"$probe`" -Mode connect -InstallRoot `"$InstallRoot`""
+
+        $here = Join-Path $directory 'desktop.json'
+        Start-Process -FilePath (Get-Process -Id $PID).Path -Credential $credential -LoadUserProfile -WorkingDirectory $directory -WindowStyle Hidden `
+            -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass $connect -Output `"$here`""
+        $desktop = Wait-ProbeResult $here 90
+        $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+        Check (-not $desktop.isAdministrator -and $desktop.session -eq $session) 'access: the first program runs on this desktop without administrator rights'
+        $greeting = [Text.Encoding]::BigEndianUnicode.GetString([Convert]::FromBase64String($desktop.main)) + [Text.Encoding]::Latin1.GetString([Convert]::FromBase64String($desktop.main))
+        Check (($greeting -replace "`0", '') -match 'IpcInterface') 'access: the service said what it offers'
+        Check ($desktop.opened -eq 2 -and $desktop.main -and $desktop.tunnels) 'access: the service answers a program on this desktop'
+
+        $there = Join-Path $directory 'background.json'
+        $tasks += Start-BackgroundProbe $credential "$connect -Output `"$there`""
+        $background = Wait-ProbeResult $there 90
+        Check (-not $background.isAdministrator -and $background.session -ne $session) 'access: the second program runs in the background without administrator rights'
+        Check ($background.opened -eq 2 -and -not $background.main -and -not $background.tunnels) 'access: the service does not answer a program in the background'
+
+        foreach ($result in $desktop, $background) {
+            Check ($null -eq $result.error -and $null -ne $result.writable -and $null -ne $result.readsPrivateFolder -and $null -ne $result.served) 'access: the program tried all files'
+            Check ($result.writable.Count -eq 0) "access: the files of the app and the service cannot be changed ($($result.writable.Count) of 7 could)"
+            Check (-not $result.readsPrivateFolder) "access: the service's own folder cannot be read"
+        }
+        Check ($desktop.served.Count + $background.served.Count -eq 0) "access: no other program can answer under the service's names while it runs"
+        Check (@(Get-Process -Name $serviceName).Count -eq 1) 'access: the service still runs'
+
+        if (-not $desktop.main) { throw 'without the words of the service the last part cannot run' }
+        # The service is stopped, and the account's program answers under its name.
+        Stop-Service -Name $serviceName -Force
+        $place = Join-Path $directory 'place.json'
+        $tasks += Start-BackgroundProbe $credential "-File `"$probe`" -Mode serve -Greeting $($desktop.main) -Seconds 45 -Output `"$place`""
+        for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath "$place.ready"); $i++) { Start-Sleep -Milliseconds 500 }
+        $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
+        $answer = Wait-ProbeResult $place 90
+        Check ($answer.connections -gt 0) 'access: the app found the program in the place of the service'
+        Check ($answer.received -eq 0) 'access: the app sent it nothing'
+        $app.Refresh()
+        Check (-not $app.HasExited -and $app.Responding) 'access: the app keeps running'
+    } catch {
+        Check $false "access: $($_.Exception.Message)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+        foreach ($task in $tasks) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue }
+        Start-Service -Name $serviceName -ErrorAction SilentlyContinue
+        $null = & net.exe user $user /delete 2>$null
+        Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'access: the service runs again'
+}

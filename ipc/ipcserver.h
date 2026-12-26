@@ -13,6 +13,10 @@
 #include "ipc.h"
 #include "ipcserverprocess.h"
 
+#ifdef Q_OS_WIN
+    #include "../client/platforms/windows/daemon/pipeguard.h"
+#endif
+
 #include "rep_ipc_interface_source.h"
 
 class IpcServer : public IpcInterfaceSource
@@ -72,6 +76,9 @@ private:
         QSharedPointer<IpcServerProcess> ipcProcess;
         QSharedPointer<QRemoteObjectHost> serverNode;
         QSharedPointer<QLocalServer> localServer;
+#ifdef Q_OS_WIN
+        QSharedPointer<PipeGuard> pipeGuard;
+#endif
     };
 
     QMap<int, ProcessDescriptor> m_processes;

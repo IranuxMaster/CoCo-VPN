@@ -84,6 +84,7 @@ namespace amnezia
         ConnectionConfigInvalid = 711, // CoCo: the saved config of the server cannot be used to connect
         TunnelNetworkSetupFailed = 712, // CoCo: the address, DNS, routes or firewall of the tunnel could not be set
         ServerAddressNotFound = 713, // CoCo: the server name has no usable address
+        OpenVpnConfigNotAllowed = 714, // CoCo: the OpenVPN profile has an option that serviceInput.cpp does not accept
 
         // 3rd party utils errors
         OpenSslFailed = 800,

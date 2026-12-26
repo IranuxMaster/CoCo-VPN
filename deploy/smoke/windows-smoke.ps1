@@ -71,8 +71,12 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-access.ps1')
+. (Join-Path $PSScriptRoot 'windows-import.ps1')
+. (Join-Path $PSScriptRoot 'windows-openssl.ps1')
 
 # 1. Install
+Test-TakenFolder
 $exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
 Check ($exit -eq 0) 'installer finished with exit code 0'
 
@@ -88,6 +92,16 @@ $appExe = Join-Path $InstallRoot "$appName.exe"
 Note "  app: $appName, service: $serviceName"
 Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
+# The service runs from this folder as the system, so only the system and administrators may change what is in it.
+$changers = @(@(Get-Item -LiteralPath $InstallRoot) + @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force) | ForEach-Object {
+    $acl = Get-Acl -LiteralPath $_.FullName
+    @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)
+    $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band -bnot ([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize'))
+    } | ForEach-Object { $_.IdentityReference.Value }
+} | Sort-Object -Unique | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' })
+Check ($changers.Count -eq 0) "only the system and administrators can change the installed files (others: $($changers.Count))"
+Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
 # The address of Amnezia's gateway must not be in the program. The settings key beside it in the source shows that the
@@ -143,6 +157,10 @@ if (-not $app.HasExited) { Note "  window title: '$($app.MainWindowTitle)', work
 Check ($null -eq (Get-ItemProperty -LiteralPath $runKey).AmneziaVPN) "the app removed the autostart entry of an older test build"
 Check (Save-Screenshot 'app-running.png') 'screenshot of the running app saved'
 
+Test-OpenSslFiles
+Test-OpenSslProcess $appName
+Test-OpenSslProcess $serviceName
+
 # Windows' own record of a crash, if any
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
     Where-Object { $_.Message -match [regex]::Escape($appName) } |
@@ -152,13 +170,19 @@ Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Applic
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 try { Test-AllTunnels } catch { Check $false "VPN connection test: $($_.Exception.Message)" }
+Test-ImportWarning
+Test-ImportRefused
+Test-ServiceAccess
 
 # 5. Uninstall
+$movedAside = @(New-MovedAside)
 $exit = Run 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
 Check ($exit -eq 0) 'uninstaller finished with exit code 0'
 Start-Sleep -Seconds 5
 Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) "the Windows service $serviceName is removed"
 Check (-not (Test-Path -LiteralPath $appExe)) "$appName.exe is removed"
+Check ($movedAside.Count -eq 2 -and @($movedAside | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) 'the uninstaller left the folders of others that were moved aside'
+$movedAside | ForEach-Object { Remove-Item -LiteralPath (Split-Path $_) -Recurse -Force -ErrorAction SilentlyContinue }
 $left = @(Get-Process -Name $appName, $serviceName -ErrorAction SilentlyContinue)
 Check ($left.Count -eq 0) "no app or service process is left running$(if ($left) { ": $($left.Name -join ', ')" })"
 & sc.exe query CoCoVPNSplitTunnel | Out-Null

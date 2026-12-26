@@ -482,6 +482,17 @@ if(NOT ANDROID)
     target_link_libraries(test_tunnel_settings PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME TunnelSettingsTest COMMAND test_tunnel_settings)
 
+    # CoCo: what the background service accepts from the app and from a profile
+    add_executable(test_service_input testServiceInput.cpp ../../ipc/serviceInput.cpp ${TEST_QRC})
+    target_include_directories(test_service_input PRIVATE ../../ipc)
+    target_link_libraries(test_service_input PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    add_test(NAME ServiceInputTest COMMAND test_service_input)
+
+    # CoCo: who may use the pipes of the Windows background service
+    add_executable(test_caller_rule testCallerRule.cpp)
+    target_link_libraries(test_caller_rule PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME CallerRuleTest COMMAND test_caller_rule)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)

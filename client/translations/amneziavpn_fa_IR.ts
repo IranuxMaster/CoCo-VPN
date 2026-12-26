@@ -295,6 +295,11 @@ Can&apos;t be disabled for current server</source>
 <context>
     <name>ImportUiController</name>
     <message>
+        <location filename="../ui/controllers/importUiController.cpp" line="0"/>
+        <source>This OpenVPN profile has the setting "%1", which CoCo VPN does not allow. Ask the provider for a profile without it</source>
+        <translation>این فایل OpenVPN تنظیم «⁨%1⁩» را دارد که CoCo VPN اجازه نمی‌دهد. از ارائه‌دهنده فایلی بدون آن بخواهید</translation>
+    </message>
+    <message>
         <location filename="../ui/controllers/importUiController.cpp" line="185"/>
         <source>Scanned %1 of %2.</source>
         <translation>ارزیابی ⁨%1⁩ از ⁨%2⁩.</translation>
@@ -6533,6 +6538,11 @@ Features:
     <message>
         <source>This legacy subscription format is no longer supported</source>
         <translation>این اشتراک با قالب قدیمی ساخته شده و دیگر پشتیبانی نمی‌شود.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>This OpenVPN profile has a setting that CoCo VPN does not allow, such as a plugin or the path of another file. Ask the provider for a profile without it</source>
+        <translation>این فایل OpenVPN تنظیمی دارد که CoCo VPN اجازه نمی‌دهد، مثل یک افزونه یا مسیر یک فایل دیگر. از ارائه‌دهنده فایلی بدون آن بخواهید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>

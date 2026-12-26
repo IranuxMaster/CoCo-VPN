@@ -38,6 +38,7 @@ private:
     void stopConnection(bool keepBlocked);
     QString configPath() const;
     bool openVpnProcessIsRunning() const;
+    ErrorCode sendConfig(int managementPort);
     bool sendTermSignal();
     void readOpenVpnConfiguration(const QJsonObject &configuration);
     void disconnectFromManagementServer();

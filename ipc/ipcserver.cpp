@@ -8,12 +8,14 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
+#include <QRandomGenerator>
 #include <QRemoteObjectHost>
 #include <QRemoteObjectNode>
 #include <QString>
 #include <QStringList>
 
 #include "logger.h"
+#include "serviceInput.h"
 #include "router.h"
 #include "killswitch.h"
 #include "xray.h"
@@ -21,6 +23,7 @@
 #ifdef Q_OS_WIN
     #include "tapcontroller_win.h"
     #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
+    #include "../client/platforms/windows/daemon/callercheck.h"
     #include "../client/platforms/windows/daemon/windowsdaemon.h"
 #endif
 
@@ -36,11 +39,29 @@ int IpcServer::createPrivilegedProcess()
     qDebug() << "IpcServer::createPrivilegedProcess";
 #endif
 
+#ifdef Q_OS_WIN
+    // A new random number for each program that is started.
+    QSharedPointer<PipeGuard> pipeGuard;
+    for (int i = 0; i < 5 && (!pipeGuard || !pipeGuard->isHeld()); ++i) {
+        do {
+            m_localpid = static_cast<int>(QRandomGenerator::system()->bounded(1u, 0x7FFFFFFFu));
+        } while (m_processes.contains(m_localpid));
+        pipeGuard = QSharedPointer<PipeGuard>::create(amnezia::getIpcProcessUrl(m_localpid));
+    }
+    if (!pipeGuard->isHeld()) {
+        return -1;
+    }
+#else
     m_localpid++;
+#endif
 
     ProcessDescriptor pd(this);
 
     pd.localServer->setSocketOptions(QLocalServer::WorldAccessOption);
+
+#ifdef Q_OS_WIN
+    pd.pipeGuard = pipeGuard;
+#endif
 
     if (!pd.localServer->listen(amnezia::getIpcProcessUrl(m_localpid))) {
         qDebug() << QString("Unable to start the server: %1.").arg(pd.localServer->errorString());
@@ -51,7 +72,15 @@ int IpcServer::createPrivilegedProcess()
     QObject::connect(pd.localServer.data(), &QLocalServer::newConnection, this, [pd]() {
         qDebug() << "IpcServer new connection";
         if (pd.serverNode) {
-            pd.serverNode->addHostSideConnection(pd.localServer->nextPendingConnection());
+            QLocalSocket *socket = pd.localServer->nextPendingConnection();
+#ifdef Q_OS_WIN
+            if (socket && !CallerCheck::isAllowed(socket)) {
+                socket->abort();
+                socket->deleteLater();
+                return;
+            }
+#endif
+            pd.serverNode->addHostSideConnection(socket);
             pd.serverNode->enableRemoting(pd.ipcProcess.data());
         }
     });
@@ -334,7 +363,12 @@ bool IpcServer::xrayStart(const QString& cfg)
     qDebug() << "IpcServer::xrayStart";
 #endif
 
-    return Xray::getInstance().startXray(cfg);
+    const serviceInput::Result result = serviceInput::xrayConfig(cfg);
+    if (!result.isAccepted()) {
+        qWarning() << "The XRay configuration is refused because of" << result.refusedFor;
+        return false;
+    }
+    return Xray::getInstance().startXray(QString::fromUtf8(result.text));
 }
 
 bool IpcServer::xrayStop()

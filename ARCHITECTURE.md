@@ -10,7 +10,7 @@ open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client),
 Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
-   (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
+   (AmneziaWG, two variants), XRay (VLESS REALITY), Shadowsocks over XRay; IKEv2 can be managed on a server but not connected to in this version).
    OpenVPN is not offered on Android for now (`ContainerUtils::isSupportedByCurrentPlatform`,
    `ContainersModel::isInstallationAllowed`).
 2. **Manage a self-hosted server**: from SSH credentials, the app installs each protocol as a Docker
@@ -88,6 +88,9 @@ flowchart LR
   (routes, TUN, firewall, kill switch, DNS, starting XRay) is a slot on `IpcInterface`
   (`ipc/ipc_interface.rep`) implemented in `ipc/ipcserver.cpp` inside the service. WireGuard and AWG
   on desktop go through the Mozilla-derived daemon (`client/daemon/`, `platforms/*/daemon/`).
+  The service checks the settings it is given and starts nothing else (`ipc/serviceInput`). On Windows it writes the
+  OpenVPN configuration itself, into a folder of its own, and answers only the person at the PC, administrators and the
+  system; the app talks only to the installed service.
 - **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
   so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
   have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an

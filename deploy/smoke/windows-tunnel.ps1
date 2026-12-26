@@ -686,6 +686,9 @@ function New-OpenVpnIdentity([string]$name) {
 # Not the one that the service starts for a moment to read the version. One whose command line cannot be read counts.
 function Get-OpenVpnCount { @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'" | Where-Object { $_.CommandLine -notlike '*--version*' }).Count }
 
+# The service's own copies of the configuration: one while OpenVPN runs, none afterwards.
+function Get-OpenVpnCopyCount { @(Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'run') -File -Force -ErrorAction SilentlyContinue).Count }
+
 function Wait-OpenVpnGone {
     for ($i = 0; $i -lt 30 -and (Get-OpenVpnCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
     return (Get-OpenVpnCount) -eq 0
@@ -841,8 +844,17 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $null = Save-Screenshot 'openvpn-connected.png' -InLog
         Start-Sleep -Seconds 70
         Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
+        Check ((Get-OpenVpnCopyCount) -eq 1) "${name}: the service wrote one configuration"
+        $run = Join-Path $InstallRoot 'run'
+        $readers = @((Get-Acl -LiteralPath $run).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference.Value -notin 'S-1-5-18', 'S-1-5-32-544' })
+        Check ($readers.Count -eq 0) "${name}: only the system and administrators can open it"
+        $line = "$((Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'").CommandLine)"
+        Check ($line.Contains($run) -and $line.Contains('--script-security 1')) "${name}: OpenVPN was started from it by the service"
+        Test-OpenSslProcess 'openvpn'
         Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
+        Check ((Wait-OpenVpnGone) -and (Get-OpenVpnCopyCount) -eq 0) "${name}: the configuration is gone after disconnecting"
         $app.Kill(); $app.WaitForExit()
 
         # OpenVPN ends by itself while connected. The kill switch is on.
@@ -879,6 +891,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-AppText $app 'فایل اجرایی' 40) "${name}: a program that cannot start ends the attempt with a reason"
         $null = Save-Screenshot 'openvpn-missing.png' -InLog
         Check (Wait-Internet $internetIp 15) "${name}: the internet works after that too"
+        Check ((Get-OpenVpnCopyCount) -eq 0) "${name}: no configuration is left behind"
         Check (-not $watchdog.HasExited) "${name}: the app, not the watchdog, ended each attempt"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"

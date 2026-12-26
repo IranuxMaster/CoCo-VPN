@@ -125,11 +125,10 @@ public:
     void kill() override { }
     void close() override { }
     void setArguments(const QStringList &) override { }
+    bool setOpenVpnConfig(const QString &, int) override { return false; }
     void setInputChannelMode(QProcess::InputChannelMode) override { }
-    void setNativeArguments(const QString &) override { }
     void setProcessChannelMode(QProcess::ProcessChannelMode) override { }
     void setProgram(int) override { }
-    void setWorkingDirectory(const QString &) override { }
     bool waitForFinished() override { return true; }
     bool waitForFinished(int) override { return true; }
     bool waitForStarted() override { return true; }

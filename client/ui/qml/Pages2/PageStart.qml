@@ -191,6 +191,10 @@ PageType {
             PageController.showErrorMessage(error)
         }
 
+        function onImportRefused(message) {
+            PageController.showErrorMessage(message)
+        }
+
         function onRestoreAppConfig(data) {
             PageController.showBusyIndicator(true)
             SettingsController.restoreAppConfigFromData(data)
