@@ -1,4 +1,4 @@
-# Temporary, not for main: readings of the installed Windows app with a DNS tunnel.
+# Temporary, not for main: readings of the installed Windows app with a DNS tunnel. Installer: the pull request's last commit.
 name: DNS tunnel round
 
 on:
