@@ -1,5 +1,5 @@
 # Temporary: a measurement of DNS in the installed Windows app with the kill switch on, for the connection methods.
-name: DNS measure closed
+name: DNS measure closed again
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dns-closed-again
+  group: dns-closed-xray
   cancel-in-progress: true
 
 env:
@@ -28,11 +28,11 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { method: xray, card: 25, case: all }
-          - { method: dnstt, card: 25, case: all }
           - { method: xray, card: 25, case: same }
+          - { method: dnstt, card: 25, case: all }
+          - { method: dnstt, card: 25, case: same }
     env:
-      INSTALLER_ARTIFACT: 17889703650
+      INSTALLER_ARTIFACT: 17892592722
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer

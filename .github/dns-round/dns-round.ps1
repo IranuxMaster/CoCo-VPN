@@ -4,7 +4,7 @@ param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [str
     [Parameter(Mandatory)] [ValidateSet('wireguard', 'awg', 'xray', 'xray-name', 'dnstt', 'openvpn')] [string]$Method,
     [ValidateSet('public', 'router')] [string]$Dns = 'public',
     [int]$CardMetric = 0, [switch]$ProfileAsOwnServer, [ValidateSet('profile', 'server', 'none', 'export')] [string]$DnsFrom = 'profile',
-    [ValidateSet('all', 'open', 'open-slow', 'sites', 'same')] [string]$Case = 'all')   # 0: as Windows set it
+    [ValidateSet('all', 'open', 'open-slow', 'sites', 'same', 'other')] [string]$Case = 'all')   # 0: as Windows set it
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -279,6 +279,8 @@ $cardBefore = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-O
 Mark "card metric before: $cardBefore"
 # 'same': the user has given the network card the DNS server that the connection has too.
 if ($Case -eq 'same') { Set-DnsClientServerAddress -InterfaceIndex $route.InterfaceIndex -ServerAddresses '1.1.1.1', '1.0.0.1' }
+# 'other': another public server.
+if ($Case -eq 'other') { Set-DnsClientServerAddress -InterfaceIndex $route.InterfaceIndex -ServerAddresses '9.9.9.9', '149.112.112.112' }
 $cardDns = (Get-DnsClientServerAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4).ServerAddresses | Select-Object -First 1
 # The router case: both DNS servers of the connection are the gateway of this network.
 $dns1, $dns2 = if ($Dns -eq 'router') { $route.NextHop, $route.NextHop } else { '1.1.1.1', '1.0.0.1' }
@@ -399,8 +401,9 @@ while ((Get-Date) -lt `$end) {
         Get-NetIPInterface -AddressFamily $family | Where-Object { $_.InterfaceAlias -in 'CoCoVPN', 'tun2' -or $_.InterfaceIndex -eq $route.InterfaceIndex -or $_.InterfaceAlias -like 'Local Area Connection*' } |
             ForEach-Object { Mark "metric $family $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric), $($_.ConnectionState)" }
     }
-    $own = Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -in 'CoCoVPN', 'tun2'
-    if ($own) { Check ($own.InterfaceMetric -eq 0) "the tunnel adapter's metric is 0" }
+    # Get-NetIPInterface shows nothing for a metric of 0.
+    $own = & netsh.exe interface ipv4 show interfaces | ForEach-Object { if ($_ -match '^\s*(\d+)\s+(\d+)\s+\d+\s+\S+\s+(CoCoVPN|tun2)\s*$') { [pscustomobject]@{ Index = $Matches[1]; Metric = $Matches[2]; Name = $Matches[3] } } }
+    if ($own) { Check ($own.Metric -eq '0') "the metric of $($own.Name), adapter $($own.Index), is 0: $($own.Metric)" }
     # Nothing else asks meanwhile.
     $asker = Start-Asker 'spot' -Spot
     $null = $asker.Process.WaitForExit(65000)
@@ -414,7 +417,20 @@ while ((Get-Date) -lt `$end) {
     }
     # The names go on over the disconnect. GitHub ends a job whose machine is away for too long, so the parts are short.
     $asker = Start-Asker 'round' -Names
-    Start-Sleep -Seconds 10
+    Start-Sleep -Seconds 6
+    if ($Case -in 'same', 'other') {
+        # Another adapter with a DNS server of its own goes and comes back.
+        $second = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -like 'vEthernet*nat*' } | Select-Object -First 1
+        if ($second) {
+            Set-DnsClientServerAddress -InterfaceIndex $second.ifIndex -ServerAddresses $cardDns
+            Mark 'the second adapter goes off'
+            Disable-NetAdapter -Name $second.Name -Confirm:$false
+            Start-Sleep -Seconds 3
+            Enable-NetAdapter -Name $second.Name -Confirm:$false
+            Mark 'the second adapter is back'
+            Start-Sleep -Seconds 6
+        } else { Mark 'no second adapter' }
+    } else { Start-Sleep -Seconds 4 }
     Press $button
     Check ((Watch-Button $button 'Connect' 30) -gt 0) 'the app disconnects'
     Mark 'disconnected'
@@ -425,7 +441,7 @@ while ((Get-Date) -lt `$end) {
     Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'Local Area Connection*' | ForEach-Object { Mark "after the disconnect, metric IPv4 $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric)" }
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
-    if ($Case -in 'all', 'same') {
+    if ($Case -in 'all', 'same', 'other') {
         Start-Sleep -Seconds 45   # the machine talks to GitHub
         # For information: a second connection, and the network gone for some seconds in it.
         Start-Recording 'second'
