@@ -404,6 +404,14 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 continue;
             }
             if (line.contains("CONNECTED,SUCCESS")) {
+                if (!isActive()) {
+                    continue; // the user has disconnected meanwhile
+                }
+                // The tunnel's own address, also when the server has not pushed one: IPv4, else IPv6.
+                const QString address = line.section(',', 3, 3).isEmpty() ? line.section(',', 8, 8) : line.section(',', 3, 3);
+                if (!m_hasTunnelRules && !address.isEmpty()) {
+                    m_vpnLocalAddress = address;
+                }
                 if (!m_hasTunnelRules && !applyTunnelRules() && isKillSwitchOn()) {
                     // Without them the kill switch is either open or still closed for the tunnel too.
                     endLater(ErrorCode::TunnelNetworkSetupFailed);
