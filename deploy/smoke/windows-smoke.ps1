@@ -103,7 +103,6 @@ Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object {
 # 2. Service
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 Check ($null -ne $service) "the Windows service $serviceName is registered"
-Show-RecoverySettings 'after the command line install'
 if ($null -ne $service -and $service.Status -ne 'Running') {
     Note "  NOT TESTED the installer's own service start: status after install is $($service.Status); this script starts it"
     try { Start-Service -Name $serviceName; $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Note "  start failed: $($_.Exception.Message)" }

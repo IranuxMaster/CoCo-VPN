@@ -343,7 +343,6 @@ function Test-BesideAmnezia {
         Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
         Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
-        Measure-ServiceRestart $peerExe $localIp 31877
         # Its tunnel service was stopped and started by this script, so that one line differs.
         $after = @(Get-AmneziaState)
         $changes = @(Compare-Object $before $after | Where-Object { $_.InputObject -notlike 'service AmneziaWGTunnel$AmneziaVPN *' })
