@@ -228,7 +228,7 @@ try {
     # OpenVPN is ended by force, as if it had crashed: the internet stays blocked, and the next connection works
     if ($Without -eq 'nothing') {
         $otherRoutes = Add-OtherRoutes
-        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check (Get-Route @other) "before a forced end: $kind" }
+        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check ([bool](Get-Route @other)) "before a forced end: $kind" }
         foreach ($i in 1..6) {
             Get-Process -Name 'openvpn' | Stop-Process -Force
             Check (Wait-AppText $app 'The VPN connection was lost or failed' 30) "ended by force ${i}: the app says so"
@@ -252,7 +252,7 @@ try {
                 Start-Sleep -Seconds 3
                 Check ((Get-OpenVpnCount) -eq 0) 'beside AmneziaVPN: no OpenVPN was started'
                 $after = @(Get-NetRoute -AddressFamily IPv4 | Where-Object $isOfPrograms | ForEach-Object { "$($_.DestinationPrefix) $($_.NextHop) $($_.InterfaceIndex)" } | Sort-Object)
-                Check ($before -match '^0\.0\.0\.0/1 ' -and "$before" -eq "$after") "beside AmneziaVPN: no route was removed ($($before.Count) before, $($after.Count) after)"
+                Check ([bool]($before -match '^0\.0\.0\.0/1 ') -and "$before" -eq "$after") "beside AmneziaVPN: no route was removed ($($before.Count) before, $($after.Count) after)"
                 Check (Invoke-AppButton $app 'Close') 'beside AmneziaVPN: the message can be closed'
                 Remove-AmneziaStandIn
                 Start-Sleep -Seconds 2
@@ -283,7 +283,7 @@ try {
         Check $leftRunning.HasExited 'after the forced ends: the OpenVPN that CoCo had left running was ended'
         Check (-not $ofOthers.HasExited) "after the forced ends: another app's program with the same name still runs"
         $ofOthers | Stop-Process -Force
-        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check (Get-Route @other) "after the forced ends: still there is $kind" }
+        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check ([bool](Get-Route @other)) "after the forced ends: still there is $kind" }
         Show-Routes
         Test-WaysShut 'connected again'
     }
