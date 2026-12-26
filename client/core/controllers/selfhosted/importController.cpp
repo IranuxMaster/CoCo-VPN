@@ -71,6 +71,16 @@ namespace
         return true;
     }
 
+    ServerCredentials credentialsOf(const QJsonObject &config)
+    {
+        ServerCredentials credentials;
+        credentials.hostName = config.value(configKey::hostName).toString();
+        credentials.port = config.value(configKey::port).toInt();
+        credentials.userName = config.value(configKey::userName).toString();
+        credentials.secretData = config.value(configKey::password).toString();
+        return credentials;
+    }
+
     // CoCo: true when OpenVPN is the only VPN in the profile and this platform does not offer it.
     bool needsUnsupportedOpenVpn(const QJsonObject &config)
     {
@@ -481,6 +491,15 @@ int ImportController::qrChunksTotal() const
     return m_totalQrCodeChunksCount;
 }
 
+ErrorCode ImportController::checkPlatformSupport(const QJsonObject &config) const
+{
+    // An admin profile is still useful without a connection: it manages the server.
+    if (!credentialsOf(config).isValid() && needsUnsupportedOpenVpn(config)) {
+        return ErrorCode::ImportOpenVpnNotSupportedError;
+    }
+    return ErrorCode::NoError;
+}
+
 void ImportController::importConfig(const QJsonObject &config)
 {
     if (!serverConfigUtils::isConfigFormatVersionSupported(config)) {
@@ -493,17 +512,13 @@ void ImportController::importConfig(const QJsonObject &config)
         return;
     }
 
-    ServerCredentials credentials;
-    credentials.hostName = config.value(configKey::hostName).toString();
-    credentials.port = config.value(configKey::port).toInt();
-    credentials.userName = config.value(configKey::userName).toString();
-    credentials.secretData = config.value(configKey::password).toString();
-
-    // An admin profile is still useful without a connection: it manages the server.
-    if (!credentials.isValid() && needsUnsupportedOpenVpn(config)) {
-        emit importErrorOccurred(ErrorCode::ImportOpenVpnNotSupportedError, false);
+    const ErrorCode platformError = checkPlatformSupport(config);
+    if (platformError != ErrorCode::NoError) {
+        emit importErrorOccurred(platformError, false);
         return;
     }
+
+    const ServerCredentials credentials = credentialsOf(config);
 
     if (credentials.isValid() || config.contains(configKey::containers)) {
         m_serversRepository->addServer(QString(), withSupportedDefaultContainer(config),
@@ -842,13 +857,14 @@ void ImportController::checkForMaliciousStrings(const QJsonObject &serverConfig,
                 }
             }
 
-            warningText = "This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious "
-                         "scripts, so only add it if you fully trust the provider of this config. ";
+            warningText = tr("This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious "
+                             "scripts, so only add it if you fully trust the provider of this config.");
 
             if (!maliciousStrings.isEmpty()) {
-                warningText += "<br>In the imported configuration, potentially dangerous lines were found:";
+                warningText += "<br>" + tr("In the imported configuration, potentially dangerous lines were found:");
                 for (const auto &string : maliciousStrings) {
-                    warningText += QString("<br><i>%1</i>").arg(string);
+                    // Isolated left to right: the file's lines keep their order inside Persian text.
+                    warningText += QString("<br><i>&#x2066;%1&#x2069;</i>").arg(string.toHtmlEscaped());
                 }
             }
         }

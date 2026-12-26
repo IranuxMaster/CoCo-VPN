@@ -394,7 +394,7 @@ enable_testing()
 
 if(NOT ANDROID)
     # CoCo: webpack.ir integration (client/core/controllers/webpack). No network: fakeNetwork.h.
-    foreach(_webpack_test Api Keys Shop)
+    foreach(_webpack_test Api Keys Shop ShopOff)
         string(TOLOWER "${_webpack_test}" _webpack_lower)
         add_executable(test_webpack_${_webpack_lower}
             webpack/testWebpack${_webpack_test}.cpp
@@ -474,6 +474,11 @@ if(NOT ANDROID)
     add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
     target_link_libraries(test_amnezia_api_off PRIVATE Qt6::Test test_common)
     add_test(NAME AmneziaApiOffTest COMMAND test_amnezia_api_off)
+
+    # CoCo: the links to the website are off (client/core/utils/websiteLinksPolicy.h)
+    add_executable(test_website_links_off testWebsiteLinksOff.cpp ../images/images.qrc)
+    target_link_libraries(test_website_links_off PRIVATE Qt6::Test test_common)
+    add_test(NAME WebsiteLinksOffTest COMMAND test_website_links_off)
 
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)

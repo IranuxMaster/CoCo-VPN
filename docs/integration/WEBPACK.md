@@ -2,7 +2,8 @@
 
 Status: W0, W1 (password and Google sign-in, without the account chip in settings) and W5 (buy a
 server, configure it) are implemented in `client/core/controllers/webpack/` and
-`Pages2/PageWebpack{Shop,Servers}.qml`, not yet run on Windows. W2 to W4 and W6 are open. Written 2026-11-14
+`Pages2/PageWebpack{Shop,Servers}.qml`, not yet run on Windows; the entry to them is not part of 0.1
+(`CLIENT_ENABLE_WEBPACK_SHOP`, `docs/ROADMAP.md` §3.1). W2 to W4 and W6 are open. Written 2026-11-14
 from the API documentation of that day. webpack.ir is a separate project: CoCo only calls its API. This document
 describes those calls and nothing about how webpack.ir is built; what CoCo needs from it is asked outside this repository.
 

@@ -48,6 +48,11 @@ WebpackUiController::WebpackUiController(Integration *integration, InstallUiCont
     });
 }
 
+bool WebpackUiController::shopEnabled() const
+{
+    return m_integration->shopEnabled();
+}
+
 bool WebpackUiController::signedIn() const
 {
     return m_integration->session()->isSignedIn();
