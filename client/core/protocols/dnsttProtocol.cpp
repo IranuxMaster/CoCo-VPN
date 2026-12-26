@@ -43,7 +43,7 @@ namespace
 using namespace amnezia;
 
 DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent)
-    : VpnProtocol(configuration, parent), m_serverTimeoutMs(serverTimeoutMs)
+    : VpnProtocol(configuration, parent), m_configuration(configuration), m_serverTimeoutMs(serverTimeoutMs)
 {
     m_serverAnswerTimer.setSingleShot(true);
     connect(&m_serverAnswerTimer, &QTimer::timeout, this, &DnsttProtocol::handleServerAnswer);
@@ -111,6 +111,11 @@ ErrorCode DnsttProtocol::startTunnel()
     // resolver that fails is changed in the config (the "resolvers" list) rather than guessed here.
     const dnstt::Resolver resolver = m_resolvers.first();
     logger.info() << "DNS tunnel via resolver" << dnstt::resolverToSpec(resolver);
+
+    m_rawConfig = dnstt::withDnsServersApartFrom(resolver.ip, m_configuration);
+    if (m_rawConfig != m_configuration) {
+        logger.info() << "The resolver is also a DNS server of the connection, which now uses" << dnsServers().join(", ");
+    }
 
     if (!addResolverRoute(resolver.ip)) {
         logger.warning() << "Could not add the route for the DNS resolver; continuing";

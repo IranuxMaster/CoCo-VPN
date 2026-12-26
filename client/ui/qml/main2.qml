@@ -116,7 +116,11 @@ Window  {
         target: PageController
 
         function onRaiseMainWindow() {
-            root.show()
+            if (root.visibility === Window.Minimized) {
+                root.showNormal() // show() leaves it minimized
+            } else {
+                root.show()
+            }
             root.raise()
             root.requestActivate()
         }

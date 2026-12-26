@@ -22,6 +22,7 @@ class WebpackUiController : public QObject
 {
     Q_OBJECT
 
+    Q_PROPERTY(bool shopEnabled READ shopEnabled CONSTANT)
     Q_PROPERTY(bool signedIn READ signedIn NOTIFY accountChanged)
     Q_PROPERTY(bool offline READ offline NOTIFY accountChanged)
     Q_PROPERTY(QString accountEmail READ accountEmail NOTIFY accountChanged)
@@ -39,6 +40,7 @@ class WebpackUiController : public QObject
 public:
     WebpackUiController(webpack::Integration *integration, InstallUiController *installUiController, QObject *parent = nullptr);
 
+    bool shopEnabled() const;
     bool signedIn() const;
     bool offline() const;
     QString accountEmail() const;

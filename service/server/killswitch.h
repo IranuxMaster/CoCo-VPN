@@ -16,6 +16,7 @@ public:
     bool refresh(bool enabled);
     bool disableKillSwitch();
     bool disableAllTraffic();
+    bool blockAfterFailure();
     bool enablePeerTraffic(const QJsonObject &configStr);
     bool enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex);
     bool resetAllowedRange(const QStringList &ranges);
@@ -30,7 +31,7 @@ public:
     bool isBlockedForTunnel() const { return m_isBlockedForTunnel; }
     // The WireGuard service takes such a block over.
     void handOverBlock();
-    // No app is connected to the service any more, so nobody could show or end such a block.
+    // No app is connected to the service any more, so nobody could show or end a block.
     void clientsGone();
     bool isStrictKillSwitchEnabled();
 
@@ -38,6 +39,7 @@ private:
     KillSwitch(QObject* parent);
     void endTunnelBlock();
     QStringList m_allowedRanges;
+    bool m_isBlockedAfterFailure = false;
     QSharedPointer<SecureQSettings> m_appSettigns;
     bool m_isBlockedForTunnel = false; // the block of blockTraffic() is in place
     QTimer m_reconnectBlockTimer;

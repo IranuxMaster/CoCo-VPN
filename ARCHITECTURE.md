@@ -108,7 +108,8 @@ flowchart LR
   a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
   when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
   DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`), so XRay then gets the address of a server
-  that its profile names (`addServerAddress`). OpenVPN and IKEv2 cannot start inside the block, so the app asks first
+  that its profile names (`addServerAddress`). A lost OpenVPN connection hands its own block (`disableAllTraffic`) over in
+  the same way on Windows; where it cannot, the request is refused. OpenVPN and IKEv2 cannot start inside the block, so the app asks first
   (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
   connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
   kill switch the internet stays closed without a tunnel, so nothing is asked.
@@ -117,7 +118,8 @@ flowchart LR
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass
   `DnsttInstaller`). Desktop: `DnsttProtocol` routes the chosen resolver around the tunnel, starts the
   unprivileged `dnstt-client` (Conan recipe `recipes/dnstt`, installed beside `tun2socks` on Windows) and wraps an
-  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs.
+  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs. The
+  connection's DNS servers are kept different from the resolver (`withDnsServersApartFrom`).
   Android: `VpnProto.DNSTT` runs `Dnstt.kt` (xray module) in the XRay service process; it starts `dnstt-client`
   (shipped as `libdnstt.so` in that module's jniLibs) as a child process, keeps CoCo's own app out of the VPN
   so the child's queries bypass the tunnel, and hands `Xray.instance` the config pointed at the local port.
@@ -149,7 +151,7 @@ flowchart LR
 | Create one client config | `PageShare.qml` -> `ExportController` (QML) = `ExportUiController` -> `core/.../exportController` -> the protocol's configurator adds the peer / user on the server over SSH and `usersController` updates the server's `clientsTable`. |
 | Batch accounts (CoCo) | `PageShare.qml` -> `ExportUiController::startAccountBatch` -> `createNextBatchAccount` (one account and protocol per step; each step runs `ExportController::generate*Config` and `UsersController::appendClient` on a private instance in a `QtConcurrent` worker, `handleBatchResult` updates the group on the GUI thread; `cancelAccountBatch` stops before the next step) -> group saved to `Sharing/accountGroups`. |
 | Share templates (CoCo) | `PageSettingsShareTemplates.qml` and `PageShare.qml` -> `ExportUiController` (`upsertShareTemplate`, `renderAccountsWithTemplates`, `openHtmlPreview`); the parts come from `client/ui/share/*.html`; tags are replaced in one pass. |
-| Buy a server (CoCo, webpack.ir) | `PageSetupWizardConfigSource.qml` -> `PageWebpackShop.qml` -> `WebpackController` = `WebpackUiController` -> `webpack::Shop` (plans, wallet; for a shortfall a checkout opened in the system browser and the balance polled) -> `webpack::Purchases::placeOrder` (wallet payment with this device's key and a CoCo-made login) -> order and `/access` polled until installed -> `PageWebpackServers.qml` Config -> `webpackSudoSetup` (host key pinned, `webpack_grant_sudo.sh`) -> `InstallUiController::setProcessedServerCredentials` -> `PageSetupWizardEasy` (the normal install). |
+| Buy a server (CoCo, webpack.ir) | Entry hidden in 0.1 (`CLIENT_ENABLE_WEBPACK_SHOP` is 0, read through `webpackShopPolicy.h`; saved purchases are not followed then). `PageSetupWizardConfigSource.qml` -> `PageWebpackShop.qml` -> `WebpackController` = `WebpackUiController` -> `webpack::Shop` (plans, wallet; for a shortfall a checkout opened in the system browser and the balance polled) -> `webpack::Purchases::placeOrder` (wallet payment with this device's key and a CoCo-made login) -> order and `/access` polled until installed -> `PageWebpackServers.qml` Config -> `webpackSudoSetup` (host key pinned, `webpack_grant_sudo.sh`) -> `InstallUiController::setProcessedServerCredentials` -> `PageSetupWizardEasy` (the normal install). |
 | Import | Text key, file, QR or `vpn://` link -> `ImportController` (QML) = `ImportUiController` -> `core/.../importController` (also parses vless/vmess/ss/trojan through `utils/serialization`). |
 | Amnezia Premium / Free (off) | `CLIENT_ENABLE_AMNEZIA_API` is 0 in `client/cmake/branding/common.cmake`, read through `core/utils/amneziaApiPolicy.h`. Then no gateway address or key is compiled in, `GatewayController` refuses every request before it looks up a host, imports of Amnezia subscriptions are refused, and a saved subscription is an ordinary list entry without protocols that cannot connect and can be removed. Android's `AmneziaVpnService.kt` also refuses a saved subscription configuration. With 1, the upstream path: `PageSetupWizardApiServicesList.qml` and the `PageSettingsApi*` pages -> `SubscriptionUiController` / `ServicesCatalogUiController` -> `core/controllers/api/*` -> `GatewayController`. Update checks use the same gateway (`updateController.cpp`). |
 
