@@ -10,6 +10,7 @@
 
 #include "core/utils/networkUtilities.h"
 #include "ipc.h"
+#include "openVpnFixedAddress.h"
 #include "openVpnProtocol.h"
 #include "core/utils/utilities.h"
 #include "core/protocols/protocolUtils.h"
@@ -161,8 +162,12 @@ void OpenVpnProtocol::readOpenVpnConfiguration(const QJsonObject &configuration)
         m_configData = configuration;
         QJsonObject jConfig = configuration.value(ProtocolUtils::key_proto_config_data(Proto::OpenVpn)).toObject();
 
+        QString config = jConfig.value(configKey::config).toString();
+#ifdef Q_OS_WIN
+        config = OpenVpnFixedAddress::addTo(config);
+#endif
         m_configFile.open();
-        m_configFile.write(jConfig.value(configKey::config).toString().toUtf8());
+        m_configFile.write(config.toUtf8());
         m_configFile.close();
         m_configFileName = m_configFile.fileName();
         qDebug().noquote() << QString("Set config data") << m_configFileName;

@@ -451,6 +451,11 @@ if(NOT ANDROID)
     target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
     add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
 
+    # CoCo: which OpenVPN profiles get a fixed address instead of DHCP on Windows
+    add_executable(test_openvpn_fixed_address testOpenVpnFixedAddress.cpp)
+    target_link_libraries(test_openvpn_fixed_address PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnFixedAddressTest COMMAND test_openvpn_fixed_address)
+
     # CoCo: a step that can fail for a moment is tried again for a short time
     add_executable(test_retry_for testRetryFor.cpp)
     target_link_libraries(test_retry_for PRIVATE Qt6::Test test_common)
