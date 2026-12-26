@@ -58,6 +58,9 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
     } finally {
         Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
     }
+    # windows-logs.ps1 looks for these in the logs.
+    Add-LogSecret 'private key' $config.clientPrivateKey
+    Add-LogSecret 'preshared key' $config.presharedKey
     return [pscustomobject]@{ Process = $process; Config = $config; Log = (Join-Path $OutputDirectory "peer-$port.err.log") }
 }
 
@@ -632,6 +635,22 @@ function Reset-OpenVpnAddress([string]$address) {
     for ($i = 0; $i -lt 20 -and (Get-NetIPAddress -IPAddress $address).AddressState -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
 }
 
+# When the app does not notice the end of OpenVPN: which steps it and the service logged since then. Only lines with one
+# of these texts, because the build log is public; none of them holds a key or an address.
+function Show-OpenVpnSteps([DateTime]$since) {
+    $texts = 'PrivilegedProcess (errorOccurred|stateChanged)', 'the connection ends with an error', 'mgmt port selected',
+        'VpnProtocol::setConnectionState', 'IpcServerProcess (started|errorOccurred)', 'IpcServer new connection',
+        'Reconnect (triggered|skipped)', 'QRemoteObjectHost::'
+    foreach ($who in $logFolders.Keys) {
+        foreach ($line in @(Read-Logs $who | ForEach-Object { $_.Text -split "`r?`n" })) {
+            if ($line -match '\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})Z\]' -and $Matches[1] -ge $since.ToString('yyyy-MM-dd HH:mm:ss.fff') -and
+                $line -match ($texts -join '|')) {
+                Note "  log of the ${who}: $($line.Substring(0, [Math]::Min($line.Length, 200)))"
+            }
+        }
+    }
+}
+
 # The app with the real OpenVPN program: a server that does not answer, a program that ends meanwhile, a server that
 # answers, one that sends a route which cannot be set (first after a restart of the server, then at once), and a program
 # that cannot start.
@@ -681,13 +700,20 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $app = [System.Diagnostics.Process]::Start($start)
         for ($i = 0; $i -lt 60 -and (Get-OpenVpnCount) -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
         Start-Sleep -Seconds 5
-        Get-Process -Name 'openvpn' | Stop-Process -Force
-        Check (Wait-AppText $app 'راه‌اندازی نشد' 30) "${name}: it gives a reason when OpenVPN ends before it is connected"
+        $before = @(Get-Process -Name 'openvpn')
+        $endedAt = [DateTime]::UtcNow
+        $before | Stop-Process -Force
+        $hasReason = Wait-AppText $app 'راه‌اندازی نشد' 30
+        if (-not $hasReason) {
+            Note "  OpenVPN before the end: $(($before | ForEach-Object { "$($_.Id) since $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss.fff'))" }) -join ', '); running now: $(@(Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue).Id -join ', ')"
+            Show-OpenVpnSteps $endedAt.AddSeconds(-10)
+        }
+        Check $hasReason "${name}: it gives a reason when OpenVPN ends before it is connected"
         Check (Wait-Internet $internetIp 15) "${name}: the internet works after that as well"
         $app.Kill(); $app.WaitForExit()
         $silent.Dispose(); $silent = $null
 
-        # The same program under another name, because the app ends every other openvpn.exe. It has no network adapter.
+        # The same program under another name, because this round ends every openvpn.exe. It has no network adapter.
         Copy-Item -LiteralPath $program.DirectoryName -Destination $directory -Recurse -Force
         Move-Item -LiteralPath (Join-Path $directory 'openvpn.exe') -Destination (Join-Path $directory 'openvpn-server.exe') -Force
         $serverConfig = @('dev null', 'proto udp', "lport $port", 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
@@ -774,6 +800,7 @@ function Test-AllTunnels {
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886' -Action Allow
     try {
+        Start-LogCheck
         Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
@@ -783,7 +810,9 @@ function Test-AllTunnels {
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        Test-Logs
     } finally {
+        Stop-LogCheck
         $rule | Remove-NetFirewallRule
     }
 }
