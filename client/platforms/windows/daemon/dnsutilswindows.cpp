@@ -20,7 +20,33 @@ constexpr uint32_t WINDOWS_NETSH_TIMEOUT_MSEC = 2000;
 
 namespace {
 Logger logger("DnsUtilsWindows");
+
+// CoCo: Windows asks the DNS servers of the adapter with the lowest metric
+// first, so the tunnel's adapter goes before every network card.
+void preferInterface(const NET_LUID& luid) {
+  for (const ADDRESS_FAMILY family : {AF_INET, AF_INET6}) {
+    MIB_IPINTERFACE_ROW row;
+    InitializeIpInterfaceEntry(&row);
+    row.InterfaceLuid = luid;
+    row.Family = family;
+    DWORD result = GetIpInterfaceEntry(&row);
+    if (result == ERROR_NOT_FOUND || result == ERROR_FILE_NOT_FOUND) {
+      continue;  // The adapter does not have this family.
+    }
+    if (result == NO_ERROR) {
+      row.UseAutomaticMetric = FALSE;
+      row.Metric = 0;
+      if (family == AF_INET) {
+        row.SitePrefixLength = 0;  // SetIpInterfaceEntry refuses others.
+      }
+      result = SetIpInterfaceEntry(&row);
+    }
+    if (result != NO_ERROR) {
+      logger.warning() << "Failed to set the interface metric:" << result;
+    }
+  }
 }
+}  // namespace
 
 DnsUtilsWindows::DnsUtilsWindows(QObject* parent) : DnsUtils(parent) {
   MZ_COUNT_CTOR(DnsUtilsWindows);
@@ -55,6 +81,7 @@ bool DnsUtilsWindows::updateResolvers(const QString& ifname,
   m_luid = entry.InterfaceLuid.Value;
 
   logger.debug() << "Configuring DNS for" << ifname;
+  preferInterface(entry.InterfaceLuid);
   if (m_setInterfaceDnsSettingsProcAddr == nullptr) {
     return updateResolversNetsh(entry.InterfaceIndex, resolvers);
   }
