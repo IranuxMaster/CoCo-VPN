@@ -33,6 +33,10 @@ servers bought from webpack with metrics and power actions, "Set up access" into
 wizard, notices and renewal, buying a server, and replacing the Amnezia service pages. W0, W1 and W5
 (buying and configuring a server) are implemented, not yet run on Windows.
 
+**Open point: bring back "Buy a server from webpack".** The entry is not part of 0.1: `CLIENT_ENABLE_WEBPACK_SHOP` is 0 in
+`client/cmake/branding/common.cmake`; the code stays and its tests keep running. Set it to 1 after one real purchase, from
+sign-in to a configured server, has gone through in the app, and adapt `WebpackShopOffTest` and `ui_add_server.py`.
+
 ### 3.2 Account management for VPN resellers (P1)
 
 CoCo's users share accounts with other people, so the account tools are the product's core.
@@ -73,7 +77,7 @@ CoCo's users share accounts with other people, so the account tools are the prod
 |---|---|---|
 | C1 | Android build with the CoCo identity: package id, icons, account tools and CI APK done; release key, phone test and store listing open | KI-09 |
 | C2 | macOS and Linux builds with the CoCo identity | KI-09 |
-| C3 | Persian onboarding and in-app help that matches the share-page guides | |
+| C3 | Persian onboarding and in-app help that matches the share-page guides | Bring back the links to the CoCo website (pages for adding a connection, tray menu, About, XRay settings, error messages, shared account files and texts): not part of 0.1, `CLIENT_ENABLE_WEBSITE_LINKS` is 0 in `client/cmake/branding/common.cmake`; set it to 1 when the pages behind them are ready, and adapt `WebsiteLinksOffTest` and `ui_add_server.py` |
 | C4 | Diagnostics bundle (logs without secrets) to send to support | logger already exists |
 
 ## 4. Owner decisions

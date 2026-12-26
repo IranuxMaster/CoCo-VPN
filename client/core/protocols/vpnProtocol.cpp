@@ -1,6 +1,7 @@
 #include <QDebug>
 #include <QTimer>
 
+#include "core/utils/constants/configKeys.h"
 #include "core/utils/errorStrings.h"
 #include "vpnProtocol.h"
 
@@ -106,6 +107,11 @@ QString VpnProtocol::vpnGateway() const
 QString VpnProtocol::vpnLocalAddress() const
 {
     return m_vpnLocalAddress;
+}
+
+QStringList VpnProtocol::dnsServers() const
+{
+    return { m_rawConfig.value(configKey::dns1).toString(), m_rawConfig.value(configKey::dns2).toString() };
 }
 
 VpnProtocol *VpnProtocol::factory(DockerContainer container, const QJsonObject &configuration)

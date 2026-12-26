@@ -120,6 +120,7 @@ Popup {
             spacing: 16
 
             Text {
+                textFormat: Text.PlainText
                 id: titleText
 
                 Layout.fillWidth: true

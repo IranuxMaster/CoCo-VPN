@@ -71,6 +71,7 @@ PageType {
             spacing: 0
 
             Text {
+                textFormat: Text.PlainText
 
                 horizontalAlignment: Text.AlignLeft
                 Layout.fillWidth: true
@@ -94,7 +95,7 @@ PageType {
                 BaseHeaderType {
                     Layout.fillWidth: true
                     headerText: qsTr("XRay VLESS settings")
-                    descriptionLinkText: qsTr("More about settings")
+                    descriptionLinkText: LanguageUiController.websiteLinksEnabled ? qsTr("More about settings") : ""
                     descriptionLinkUrl: LanguageUiController.getCurrentDocsUrl()
                 }
 

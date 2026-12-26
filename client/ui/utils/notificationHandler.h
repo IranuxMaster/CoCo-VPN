@@ -50,6 +50,7 @@ signals:
     void raiseRequested();
     void connectRequested();
     void disconnectRequested();
+    void closeApplicationRequested();
 
 protected:
     explicit NotificationHandler(QObject* parent);

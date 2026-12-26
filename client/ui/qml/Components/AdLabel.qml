@@ -78,7 +78,7 @@ Rectangle {
                 font.pixelSize: 14
                 font.weight: 700
 
-                textFormat: Text.RichText
+                textFormat: Text.PlainText
             }
 
             CaptionTextType {

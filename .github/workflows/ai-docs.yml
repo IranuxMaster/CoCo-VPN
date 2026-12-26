@@ -10,11 +10,16 @@ on:
       - "client/**"
       - "docs/ai/CODE_MAP.md"
       - "tools/codemap/**"
+      - "deploy/ci/qml_text_format.py"
       - ".github/workflows/ai-docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ai-docs-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   code-map:
@@ -27,3 +32,5 @@ jobs:
           fetch-depth: 1
       - name: Code map is current
         run: python3 -I tools/codemap/build_codemap.py --check
+      - name: Pages show text from outside the app as plain text
+        run: python3 -I deploy/ci/qml_text_format.py

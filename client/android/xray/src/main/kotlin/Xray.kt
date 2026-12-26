@@ -114,9 +114,7 @@ class Xray : Protocol() {
 
             addRoute(InetNetwork("0.0.0.0", 0))
             addRoute(InetNetwork("2000::0", 3))
-            config.getString("hostName").let {
-                excludeRoute(InetNetwork(it, 32))
-            }
+            // protect() keeps XRay's own sockets out of the VPN; the DNS tunnel keeps the whole app out (Dnstt.kt).
 
             config.optString("mtu").let {
                 if (it.isNotBlank()) setMtu(it.toInt())

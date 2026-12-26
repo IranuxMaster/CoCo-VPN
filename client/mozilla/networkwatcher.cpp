@@ -92,6 +92,12 @@ void NetworkWatcher::initialize() {
   m_reportUnsecuredNetwork = false; // Disable unsecured network alerts for Amnezia
 }
 
+void NetworkWatcher::logState() const {
+  if (m_impl) {
+    m_impl->logState();
+  }
+}
+
 void NetworkWatcher::settingsChanged() {
   // For Amnezia: Keep NetworkWatcher always active for sleep/wake monitoring
   logger.debug() << "NetworkWatcher settings changed - keeping sleep monitoring active";

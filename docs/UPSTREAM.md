@@ -61,7 +61,8 @@ library that our use reaches, or a connection method that stops working in Iran 
 - Upstream's licence file and copyright notices stay. The About page and the README say that CoCo is based on Amnezia
   VPN and was changed; the changelog and the git history are the record of changes.
 - Every released file maps to a tag, so anyone can get the exact source of a binary. No release without a tag.
-- Every bundled component is listed with its licence in `THIRD_PARTY_LICENSES.md`.
+- Every bundled component is listed with its licence in `THIRD_PARTY_LICENSES.md`; for the Go modules CI checks that
+  against the built files.
 - Amnezia's name and logo are its marks. We say "based on"; we do not use them as our brand, and the app must not
   present itself to the system as Amnezia. Internal code names (`Amnezia*`, `amnezia::`) stay, to keep ports cheap.
 

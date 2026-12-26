@@ -11,13 +11,19 @@ release. Publishing is the owner's own step, by hand, on GitHub.
 - `APP_ANDROID_VERSION_CODE` in the same file: +1 on every release. It continues Amnezia's count (2171), so it always
   rises although the visible version started again.
 
+## Changing the workflow or its script
+
+A pull request that changes `release.yml` or `deploy/release/` runs only the first job. When the change touches a later
+step (building, signing, notes, checksums), start one rehearsal on the branch once the change is ready, and name it in
+the pull request: `gh workflow run release.yml --ref <branch>`.
+
 ## Making a draft
 
-1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian, without its
-   `<!-- unfinished -->` line), the version in a `CHANGELOG.md` heading, and the ports table in `docs/UPSTREAM.md`.
-2. On the merged commit start `from-source.yml` and `android-emulator.yml` by hand. Both must pass on exactly that commit;
-   runs of a pull request do not count.
-3. Tag that commit, then rehearse and start:
+1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian and English,
+   without its `<!-- unfinished -->` line), the version in a `CHANGELOG.md` heading, and the ports table in `docs/UPSTREAM.md`.
+2. While that commit is the head of `main`, start `from-source.yml` and `android-emulator.yml` there by hand. Both must pass
+   on exactly that commit; runs of a pull request do not count.
+3. Only when both are green, tag that commit, then rehearse and start:
 
    ```bash
    gh workflow run release.yml --ref v0.1.0.0                      # rehearsal: everything, but no release

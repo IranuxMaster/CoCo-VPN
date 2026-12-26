@@ -135,6 +135,8 @@ class AmneziaActivity : QtActivity() {
                         }
                         QtAndroidController.onServiceError(msg.data?.getInt(MSG_ERROR_CODE, ERROR_CODE_VPN) ?: ERROR_CODE_VPN)
                     }
+
+                    ServiceEvent.NO_ANSWER -> QtAndroidController.onServiceNoAnswer()
                 }
             }
         }

@@ -3,9 +3,11 @@
 #include <QRemoteObjectNode>
 #include <QtNetwork/qlocalsocket.h>
 
+#include "serviceConnection.h"
+
 IpcClient::IpcClient(QObject *parent) : QObject(parent)
 {
-    m_node.connectToNode(QUrl("local:" + amnezia::getIpcServiceUrl()));
+    m_node.connectToNode(serviceConnection::url(amnezia::getIpcServiceUrl()));
     m_interface.reset(m_node.acquire<IpcInterfaceReplica>());
 }
 
@@ -42,9 +44,13 @@ QSharedPointer<IpcProcessInterfaceReplica> IpcClient::CreatePrivilegedProcess()
         }
 
         const int pid = createPrivilegedProcess.returnValue();
+        if (pid <= 0) {
+            qCritical() << "The service could not prepare a privileged process";
+            return nullptr;
+        }
 
         auto* node = new QRemoteObjectNode();
-        node->connectToNode(QUrl(QString("local:%1").arg(amnezia::getIpcProcessUrl(pid))));
+        node->connectToNode(serviceConnection::url(amnezia::getIpcProcessUrl(pid)));
 
         QSharedPointer<IpcProcessInterfaceReplica> rep(
             node->acquire<IpcProcessInterfaceReplica>(),

@@ -78,6 +78,10 @@ namespace amnezia::serialization
         // (OS-assigned). Throws std::runtime_error if a SOCKS inbound exists but binding
         // a local port on 127.0.0.1 fails (e.g. permissions or OS error).
         InboundCredentials EnsureInboundAuth(QJsonObject &xrayConfig);
+
+        // CoCo: adds one more SOCKS inbound under this tag, on 127.0.0.1 and a free port, with a new name and password.
+        // Throws like EnsureInboundAuth when no port is free.
+        InboundCredentials AddLocalInbound(QJsonObject &xrayConfig, const QString &tag);
     }
 }
 

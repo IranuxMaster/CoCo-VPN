@@ -4,9 +4,11 @@
 #include "localserver.h"
 #include "logger.h"
 #include "systemservice.h"
+#include "opensslFolders.h"
 #include "core/utils/utilities.h"
 
 #ifdef Q_OS_WIN
+#include "platforms/windows/daemon/protectedfolder.h"
 #include "platforms/windows/daemon/windowsdaemontunnel.h"
 
 namespace {
@@ -30,8 +32,9 @@ int runApplication(int argc, char** argv)
         }
 
         if (!tokens.empty() && tokens[0] == "tunneldaemon") {
-            WindowsDaemonTunnel *daemon = new WindowsDaemonTunnel();
-            daemon->run(tokens);
+            // This process belongs to one tunnel and ends with it.
+            WindowsDaemonTunnel daemon;
+            return daemon.run(tokens);
         }
     }
 #endif
@@ -44,7 +47,15 @@ int runApplication(int argc, char** argv)
 
 int main(int argc, char **argv)
 {
+#ifdef Q_OS_WIN
+    opensslFolders::setProtected();
+    // Gives the folder its rights, before anything is written there.
+    if (!ProtectedFolder::prepareLogFolder(Logger::systemLogDir())) {
+        Logger::disableServiceLog();
+    }
+#else
     Utils::initializePath(Logger::systemLogDir());
+#endif
     Logger::removeOldLog(true);
 
     if (argc >= 2) {
@@ -54,6 +65,8 @@ int main(int argc, char **argv)
     else {
         qInfo() << "Started as system service";
 #ifdef Q_OS_WIN
+        ProtectedFolder::repairInstallationFolder();
+        ProtectedFolder::removePrivateFiles();
         SystemService systemService(argc, argv);
         return systemService.exec();
 #else

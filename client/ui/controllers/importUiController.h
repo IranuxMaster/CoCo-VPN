@@ -45,11 +45,14 @@ public slots:
 signals:
     void importFinished();
     void importErrorOccurred(ErrorCode errorCode, bool goToPageHome);
+    void importRefused(const QString &message);
     void qrDecodingFinished();
     void restoreAppConfig(const QByteArray &data);
     void importConfigChanged();
 
 private:
+    void reportError(ErrorCode errorCode, const QJsonObject &config);
+
 #if defined Q_OS_ANDROID || defined Q_OS_IOS
     void stopDecodingQr();
 #endif

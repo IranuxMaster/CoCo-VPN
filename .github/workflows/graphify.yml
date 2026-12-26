@@ -24,7 +24,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}
-  cancel-in-progress: true
+  # One after the other, because each publishes the same branch. Of the waiting runs GitHub keeps the newest.
+  cancel-in-progress: false
 
 jobs:
   graph:

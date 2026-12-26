@@ -229,7 +229,11 @@ ErrorCode OpenVpnConfigurator::signCert(DockerContainer container, const ServerC
                                   .arg(ContainerUtils::containerToString(container))
                                   .arg(clientId);
 
-    QStringList scriptList { script_import, script_sign };
+    // CoCo: also brings back a server whose revocation list is about to end or has ended
+    QString script_renew = QString("sudo docker exec -i %1 bash -c \"%2\"")
+                                   .arg(ContainerUtils::containerToString(container), protocols::openvpn::renewRevocationList);
+
+    QStringList scriptList { script_import, script_sign, script_renew };
     QString script = m_sshSession->replaceVars(scriptList.join("\n"), amnezia::genBaseVars(credentials, container, dnsSettings.primaryDns, dnsSettings.secondaryDns));
 
     return m_sshSession->runScript(credentials, script);

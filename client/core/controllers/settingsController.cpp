@@ -130,8 +130,14 @@ int SettingsController::unsupportedFormatConfigsSkippedCount() const
 
 ErrorCode SettingsController::restoreAppConfigFromData(const QByteArray &data)
 {
+    const bool wasKillSwitchEnabled = m_appSettingsRepository->isKillSwitchEnabled();
     if (!m_appSettingsRepository->restoreAppConfig(data)) {
         return ErrorCode::RestoreBackupInvalidError;
+    }
+    // CoCo: on a computer a backup can turn the kill switch on but not off. Only the switch does that, after its question.
+    // Android and iOS, where the app has no such switch, store "off" further down.
+    if (wasKillSwitchEnabled && !m_appSettingsRepository->isKillSwitchEnabled()) {
+        m_appSettingsRepository->setKillSwitchEnabled(true);
     }
 
     m_serversRepository->invalidateCache();
@@ -178,8 +184,9 @@ ErrorCode SettingsController::restoreAppConfigFromData(const QByteArray &data)
     m_appSettingsRepository->setAutoConnect(false);
     m_appSettingsRepository->setStartMinimized(false);
     m_appSettingsRepository->setKillSwitchEnabled(false);
-    m_appSettingsRepository->setStrictKillSwitchEnabled(false);
 #endif
+    // CoCo: this version does not offer the strict option (PageSettingsKillSwitch.qml), so a backup cannot turn it on.
+    m_appSettingsRepository->setStrictKillSwitchEnabled(false);
 
     return ErrorCode::NoError;
 }

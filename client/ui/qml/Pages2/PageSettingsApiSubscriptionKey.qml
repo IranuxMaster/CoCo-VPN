@@ -73,6 +73,7 @@ PageType {
             }
 
             Label {
+                textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignLeft
                 Layout.fillWidth: true
                 Layout.leftMargin: 16
@@ -223,6 +224,7 @@ PageType {
                 }
 
                 TextArea {
+                    textFormat: TextEdit.PlainText
                     LayoutMirroring.enabled: false
                     horizontalAlignment: Text.AlignLeft
                     Layout.fillWidth: true

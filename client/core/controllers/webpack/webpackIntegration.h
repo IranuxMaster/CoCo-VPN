@@ -4,6 +4,9 @@
 #include <QObject>
 #include <memory>
 
+#include "webpackShopPolicy.h"
+
+class QNetworkAccessManager;
 class SecureQSettings;
 
 namespace webpack
@@ -23,9 +26,12 @@ namespace webpack
         Q_OBJECT
 
     public:
-        explicit Integration(SecureQSettings *settings, QObject *parent = nullptr);
+        // shopEnabled and network are for tests; the app uses the build's switch and its own network.
+        explicit Integration(SecureQSettings *settings, QObject *parent = nullptr, bool shopEnabled = isShopEnabled,
+                             QNetworkAccessManager *network = nullptr);
         ~Integration() override;
 
+        bool shopEnabled() const { return m_shopEnabled; }
         ApiClient *api() const { return m_api; }
         Session *session() const { return m_session; }
         DeviceKey *deviceKey() const { return m_deviceKey; }
@@ -34,6 +40,7 @@ namespace webpack
         Servers *servers() const { return m_servers; }
 
     private:
+        const bool m_shopEnabled;
         std::unique_ptr<Store> m_store;
         ApiClient *m_api;
         Session *m_session;

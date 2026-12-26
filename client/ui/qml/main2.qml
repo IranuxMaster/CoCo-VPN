@@ -116,7 +116,11 @@ Window  {
         target: PageController
 
         function onRaiseMainWindow() {
-            root.show()
+            if (root.visibility === Window.Minimized) {
+                root.showNormal() // show() leaves it minimized
+            } else {
+                root.show()
+            }
             root.raise()
             root.requestActivate()
         }
@@ -437,6 +441,92 @@ Window  {
         }
     }
 
+    // A drawer closes when the window loses the focus, so the question waits until the window has it: the tray menu asks
+    // while the window may be hidden.
+    property bool isOpenInternetQuestionDue: false
+    property bool isCloseQuestionDue: false
+
+    // Not every system takes the focus away from a hidden window.
+    readonly property bool isInFront: root.active && root.visible
+
+    onIsInFrontChanged: root.showDueQuestion()
+
+    Connections {
+        objectName: "connectionControllerConnections"
+
+        target: ConnectionController
+
+        function onOpenInternetQuestionRequested() {
+            root.isOpenInternetQuestionDue = true
+            root.isCloseQuestionDue = false
+            if (!root.isInFront) {
+                PageController.raiseMainWindow()
+            }
+            root.showDueQuestion()
+        }
+
+        function onCloseQuestionRequested() {
+            root.isCloseQuestionDue = true
+            root.isOpenInternetQuestionDue = false
+            if (!root.isInFront) {
+                PageController.raiseMainWindow()
+            }
+            root.showDueQuestion()
+        }
+    }
+
+    function showDueQuestion() {
+        if (!root.isInFront) {
+            return
+        }
+        if (root.isCloseQuestionDue) {
+            root.isCloseQuestionDue = false
+            if (ConnectionController.isTrafficBlocked || ConnectionController.isLongReconnectBlocked) {
+                root.showCloseQuestion()
+            }
+            return
+        }
+        if (!root.isOpenInternetQuestionDue) {
+            return
+        }
+        root.isOpenInternetQuestionDue = false
+        if (ConnectionController.isTrafficBlocked && !ConnectionController.isConnectionInProgress) {
+            root.showOpenInternetQuestion()
+        }
+    }
+
+    function showOpenInternetQuestion() {
+        let headerText = qsTr("Open the internet to connect?")
+        let descriptionText = qsTr("This connection method cannot start while the internet is blocked. If you continue, your internet is open without the VPN until it connects, and stays open if it does not connect.")
+        // The safe answer is the main button, and closing the drawer in any way does the same: nothing.
+        let yesButtonText = qsTr("Keep blocked")
+        let noButtonText = qsTr("Connect anyway")
+
+        let yesButtonFunction = function() {
+        }
+        let noButtonFunction = function() {
+            ConnectionController.connectAnyway()
+        }
+
+        showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction)
+    }
+
+    function showCloseQuestion() {
+        let headerText = qsTr("Close CoCo VPN?")
+        let descriptionText = qsTr("Your internet is blocked by KillSwitch. If you close CoCo VPN, your internet opens without the VPN.")
+        // As above: only the second button does something.
+        let yesButtonText = qsTr("Stay")
+        let noButtonText = qsTr("Close and open the internet")
+
+        let yesButtonFunction = function() {
+        }
+        let noButtonFunction = function() {
+            ConnectionController.closeAnyway()
+        }
+
+        showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction, true)
+    }
+
     function showUnsupportedConnectDrawer() {
         let headerText = qsTr("This server is from an Amnezia subscription")
         let descriptionText = qsTr("CoCo VPN does not work with Amnezia subscriptions, so it cannot connect to this server.\nRemove it from the app?")
@@ -459,11 +549,13 @@ Window  {
         showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction)
     }
 
-    function showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction) {
+    function showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction,
+                                isYesButtonDefault = false) {
         questionDrawer.headerText = headerText
         questionDrawer.descriptionText = descriptionText
         questionDrawer.yesButtonText = yesButtonText
         questionDrawer.noButtonText = noButtonText
+        questionDrawer.isYesButtonDefault = isYesButtonDefault
 
         questionDrawer.yesButtonFunction = function() {
             questionDrawer.closeTriggered()

@@ -12,10 +12,10 @@
 
 namespace webpack
 {
-    Integration::Integration(SecureQSettings *settings, QObject *parent)
-        : QObject(parent), m_store(std::make_unique<SecureSettingsStore>(settings))
+    Integration::Integration(SecureQSettings *settings, QObject *parent, bool shopEnabled, QNetworkAccessManager *network)
+        : QObject(parent), m_shopEnabled(shopEnabled), m_store(std::make_unique<SecureSettingsStore>(settings))
     {
-        m_api = new ApiClient(nullptr, this);
+        m_api = new ApiClient(network, this);
 #ifdef QT_DEBUG
         m_api->setAllowLoopbackHttp(true);
 #endif
@@ -33,6 +33,9 @@ namespace webpack
         m_purchases = new Purchases(m_api, m_deviceKey, m_store.get(), this);
         m_servers = new Servers(m_api, m_deviceKey, m_purchases, this);
 
+        if (!m_shopEnabled) {
+            return; // no request at start and no "your server is ready" message
+        }
         if (m_session->isSignedIn()) {
             m_purchases->resume();
         }

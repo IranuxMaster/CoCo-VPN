@@ -87,7 +87,7 @@ PageType {
                 isLeftImageHoverEnabled: false
 
                 clickedFunction: function() {
-                    PageController.closeApplication()
+                    ConnectionController.closeApplication()
                 }
             }
 

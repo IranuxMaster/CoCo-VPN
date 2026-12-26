@@ -44,6 +44,20 @@ PageType {
             headerText: qsTr("DNS Exceptions")
             descriptionText: qsTr("DNS servers listed here will remain accessible when KillSwitch is active")
         }
+
+        WarningType {
+            objectName: "listFromBackupNotice"
+
+            Layout.fillWidth: true
+            Layout.topMargin: 16
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+
+            visible: AllowedDnsController.isListFromBackup
+
+            iconPath: "qrc:/images/controls/alert-circle.svg"
+            textString: qsTr("This list came from the backup you restored. Requests to these servers can go outside the VPN.")
+        }
     }
 
     ListView {
