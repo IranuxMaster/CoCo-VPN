@@ -1,0 +1,26 @@
+# Temporary, never merged: how Windows' two commands print an adapter's interface metric of 0.
+name: Metric reading
+on:
+  push:
+    branches: [claude/measure-metric]
+permissions:
+  contents: read
+jobs:
+  Reading:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - shell: pwsh
+        run: |
+          function Show([string]$when) {
+            foreach ($family in 'IPv4', 'IPv6') {
+              $row = Get-NetIPInterface -InterfaceIndex 1 -AddressFamily $family
+              Write-Host "$when ${family}: PowerShell '$($row.InterfaceMetric)', is null $($null -eq $row.InterfaceMetric), automatic $($row.AutomaticMetric)"
+              (& netsh.exe interface $family.ToLowerInvariant() show interfaces) | Where-Object { $_ -match 'Idx|Loopback' } | ForEach-Object { Write-Host "  netsh: $_" }
+            }
+          }
+          Show 'as it is'
+          foreach ($metric in 7, 0) {
+            foreach ($family in 'ipv4', 'ipv6') { & netsh.exe interface $family set interface 1 metric=$metric }
+            Show "set to $metric with netsh"
+          }
