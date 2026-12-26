@@ -28,9 +28,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17897627465', copy: 1 }
-          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17897627465', copy: 2 }
-          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17897627465', copy: 3 }
+          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17900567340', copy: 1 }
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:
