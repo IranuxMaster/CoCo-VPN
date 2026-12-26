@@ -35,6 +35,7 @@
 
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serverConfigUtils.h"
+#include "logger.h"
 #include "vpnConnection.h"
 
 using namespace ProtocolUtils;
@@ -673,6 +674,9 @@ void VpnConnection::showServiceLoss()
 void VpnConnection::blockAfterServiceLoss()
 {
     m_serviceLoss = ServiceLoss::Handled;
+    if (m_appSettingsRepository && m_appSettingsRepository->isSaveLogs()) {
+        Logger::setServiceLogsEnabled(true); // the new service writes none until it is told so
+    }
     if (m_vpnProtocol) {
         m_vpnProtocol->disconnect(this);
         m_vpnProtocol->stop(); // before the block, which it could end
