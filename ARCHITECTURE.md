@@ -101,6 +101,12 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
+- **A DNS tunnel whose server falls silent (CoCo).** `dnstt-client` ends its session two to four minutes after the
+  server's last word, also when only the server program has started again, but it runs on. It says so in its output for
+  the next connection (`dnstt::isSessionLost`); `DnsttProtocol` then emits `reconnectNeeded`, and `VpnConnection` starts
+  the reconnect it also uses after a network change: one new client, which waits without a limit. After ten seconds of
+  any reconnect with the kill switch on the home page says on Windows that the internet is blocked meanwhile
+  (`ConnectionUiController::isLongReconnectBlocked`; not for IKEv2, which the kill switch does not cover).
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
   service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
   The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with

@@ -61,6 +61,11 @@ namespace amnezia::dnstt
     // dnstt-client arguments: "-udp ip:53 | -doh URL | -dot ip:853", "-pubkey KEY", DOMAIN, "127.0.0.1:PORT".
     QStringList clientArguments(const Resolver &resolver, const QString &publicKey, const QString &domain, int localPort);
 
+    // Whether this line of dnstt-client's output says that its session is over. After two to four minutes without a word
+    // from the server it ends the session for good but runs on, and writes such a line for every connection to its local
+    // port. DnsttTunnelTest checks this against the real client.
+    bool isSessionLost(const QByteArray &line);
+
     // The client config stored for a DNS tunnel account is an XRay client config plus a "dnstt" block. This returns
     // the XRay part for xray-core: the block removed and the VLESS outbound pointed at 127.0.0.1:localPort.
     // Empty when the config has no VLESS outbound.

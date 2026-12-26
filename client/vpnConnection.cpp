@@ -570,6 +570,8 @@ void VpnConnection::createProtocolConnections()
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficBlockedChanged, this, &VpnConnection::setTrafficBlocked);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficRouted, this, &VpnConnection::onTrafficRouted);
+    // Queued: a reconnect stops the protocol, which may be in the middle of a handler.
+    connect(m_vpnProtocol.data(), &VpnProtocol::reconnectNeeded, this, &VpnConnection::onReconnectNeeded, Qt::QueuedConnection);
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
 
 #ifdef AMNEZIA_DESKTOP
@@ -837,6 +839,15 @@ void VpnConnection::reconnectToVpn() {
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
     run(Operation::Reconnect, [this] { doReconnect(); });
+}
+
+// Only for the connection that asked: after a disconnect or in another reconnect the request is out of date. The
+// protocol asks again if it was just a busy moment.
+void VpnConnection::onReconnectNeeded()
+{
+    if (!isBusy() && m_connectionState == Vpn::ConnectionState::Connected) {
+        reconnectToVpn();
+    }
 }
 
 void VpnConnection::startProtocol()

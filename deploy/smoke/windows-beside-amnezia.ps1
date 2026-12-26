@@ -173,6 +173,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
     $service = $null
     $watchdog = $null
     $otherVpn = 'AmneziaWGTunnel$AmneziaVPN'
+    $since = (Get-Date).AddSeconds(-1)
     try {
         $internetIp = Get-InternetIp
         $peer = Start-Peer $peerExe $port $true
@@ -186,6 +187,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched through that tunnel"
         Send-Service $service @{ type = 'deactivate' }
         Check (Wait-TunnelGone) "${name}: disconnecting removes that tunnel"
+        Test-NoKeyForms $name 'after the disconnect' @($config.clientPrivateKey, $config.presharedKey) $since
         $service.Pipe.Dispose()
 
         # AmneziaVPN is connected: CoCo must not start a tunnel and must say why.
@@ -337,7 +339,8 @@ function Test-BesideAmnezia {
         $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
         $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
         $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
-        Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false
+        # The service writes no log here: "Save logs" is off again after the earlier rounds.
+        Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
         Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
         # Its tunnel service was stopped and started by this script, so that one line differs.

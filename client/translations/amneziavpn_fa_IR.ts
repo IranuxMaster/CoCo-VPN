@@ -538,6 +538,11 @@ Already installed containers were found on the server. All installed containers 
 <context>
     <name>PageHome</name>
     <message>
+        <location filename="../ui/qml/Pages2/PageHome.qml" line="0"/>
+        <source>Reconnecting… Your internet is blocked until the VPN is back, because KillSwitch is on. To use the internet without the VPN, disconnect.</source>
+        <translation>در حال اتصال دوباره… چون «قطع اضطراری اینترنت» روشن است، تا برگشتن ⁦VPN⁩ اینترنت شما بسته است. برای استفاده از اینترنت بدون ⁦VPN⁩، اتصال را قطع کنید.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="121"/>
         <source>Logging enabled</source>
         <translation>ثبت گزارش‌ها فعال شد.</translation>
@@ -559,8 +564,8 @@ Already installed containers were found on the server. All installed containers 
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="426"/>
-        <source>AWG 2.0 is outdated and no longer supported. Continued use requires a fresh installation of the AWG 3.1 container.</source>
-        <translation>⁦AWG⁩ 2.0 قدیمی است و دیگر پشتیبانی نمی‌شود. ادامه استفاده نیازمند نصب تازه کانتینر ⁦AWG⁩ 3.1 است.</translation>
+        <source>AWG 2.0 is outdated and no longer supported. To keep using it, install the AWG 3.1 container on the server.</source>
+        <translation>⁦AWG 2.0⁩ قدیمی است و دیگر پشتیبانی نمی‌شود. برای ادامهٔ استفاده، کانتینر ⁦AWG 3.1⁩ را روی سرور نصب کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="472"/>

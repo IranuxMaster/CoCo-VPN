@@ -476,6 +476,12 @@ if(NOT ANDROID)
     target_link_libraries(test_log_mask PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME LogMaskTest COMMAND test_log_mask)
 
+    # CoCo: how the settings of a tunnel are given to the tunnel service on Windows; needs only Qt Core
+    add_executable(test_tunnel_settings testTunnelSettings.cpp ../core/utils/tunnelSettings.cpp)
+    target_include_directories(test_tunnel_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..)
+    target_link_libraries(test_tunnel_settings PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME TunnelSettingsTest COMMAND test_tunnel_settings)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)

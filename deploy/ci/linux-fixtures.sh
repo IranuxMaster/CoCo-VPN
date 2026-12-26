@@ -25,7 +25,7 @@ echo "Packages"
 # Ubuntu starts unbound on install, and its port 53 listener would clash with the tunnel's.
 sudo systemctl mask unbound.service unbound-resolvconf.service
 sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sshpass unbound > /dev/null
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sshpass unbound openvpn faketime > /dev/null
 
 echo "Docker and kernel modules"
 # Google's mirror of Docker Hub: the anonymous Hub limit is shared by everyone on the same runner address.
