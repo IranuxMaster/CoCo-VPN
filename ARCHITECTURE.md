@@ -108,7 +108,10 @@ flowchart LR
   a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
   when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
   DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`), so XRay then gets the address of a server
-  that its profile names (`addServerAddress`); OpenVPN and IKEv2 end the block first.
+  that its profile names (`addServerAddress`). OpenVPN and IKEv2 cannot start inside the block, so the app asks first
+  (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
+  connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
+  kill switch the internet stays closed without a tunnel, so nothing is asked.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

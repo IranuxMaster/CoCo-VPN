@@ -24,6 +24,7 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
     connect(m_connectionController, &ConnectionController::trafficBlockedChanged, this, [this](bool blocked) {
         m_isTrafficBlocked = blocked;
         emit trafficBlockedChanged();
+        connectWhenOpen();
     });
 
     connect(m_connectionController, &ConnectionController::besideAmneziaVpnChanged, this, [this](bool isBeside) {
@@ -53,6 +54,11 @@ void ConnectionUiController::openConnection()
         return;
     }
 
+    // The tray menu comes here directly.
+    if (askBeforeOpeningInternet(serverId)) {
+        return;
+    }
+
     ErrorCode errorCode = m_connectionController->openConnection(serverId);
 
     if (errorCode != ErrorCode::NoError) {
@@ -63,7 +69,43 @@ void ConnectionUiController::openConnection()
 
 void ConnectionUiController::closeConnection()
 {
+    m_isConnectDue = false;
     m_connectionController->closeConnection();
+}
+
+// OpenVPN and IKEv2 cannot start while the kill switch blocks the internet, and only the user may open it.
+bool ConnectionUiController::askBeforeOpeningInternet(const QString &serverId)
+{
+    if (!m_isTrafficBlocked || m_connectionController->canStartBlocked(serverId)) {
+        return false;
+    }
+    if (m_state == Vpn::ConnectionState::Preparing) {
+        m_connectionController->setConnectionState(Vpn::ConnectionState::Disconnected);
+    }
+    emit openInternetQuestionRequested();
+    return true;
+}
+
+void ConnectionUiController::connectAnyway()
+{
+    if (isConnected() || isConnectionInProgress()) {
+        return;
+    }
+    // The default server may have changed since the question.
+    if (m_isTrafficBlocked && !m_connectionController->canStartBlocked(m_serversController->getDefaultServerId())) {
+        closeConnection();
+        m_isConnectDue = true;
+    } else {
+        toggleConnection();
+    }
+}
+
+void ConnectionUiController::connectWhenOpen()
+{
+    if (m_isConnectDue && !m_isTrafficBlocked && m_state == Vpn::ConnectionState::Disconnected) {
+        m_isConnectDue = false;
+        QMetaObject::invokeMethod(this, &ConnectionUiController::toggleConnection, Qt::QueuedConnection);
+    }
 }
 
 ErrorCode ConnectionUiController::getLastConnectionError()
@@ -124,6 +166,7 @@ void ConnectionUiController::onConnectionStateChanged(Vpn::ConnectionState state
     }
     }
     emit connectionStateChanged();
+    connectWhenOpen();
 }
 
 void ConnectionUiController::onTranslationsUpdated()
@@ -165,6 +208,10 @@ void ConnectionUiController::toggleConnection()
     } else {
         const QString serverId = m_serversController->getDefaultServerId();
         if (serverId.isEmpty()) {
+            return;
+        }
+
+        if (askBeforeOpeningInternet(serverId)) {
             return;
         }
 

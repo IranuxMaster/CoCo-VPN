@@ -40,6 +40,8 @@ public slots:
 
     void openConnection();
     void closeConnection();
+    // CoCo: the user's answer to openInternetQuestionRequested: disconnects, which opens the internet, and connects.
+    void connectAnyway();
 
     bool isRevokeBlockedDuringActiveConnection(const QString &serverId, int containerIndex, const QString &clientId) const;
 
@@ -60,11 +62,14 @@ signals:
     void preparingConfig();
     void prepareConfig();
     void unsupportedConnectDrawerRequested();
+    void openInternetQuestionRequested();
     void noInstalledContainers();
 
 private:
     Vpn::ConnectionState getCurrentConnectionState();
     void notifyConnectionBlocked(ErrorCode errorCode);
+    bool askBeforeOpeningInternet(const QString &serverId);
+    void connectWhenOpen();
 
     ConnectionController* m_connectionController;
     ServersController* m_serversController;
@@ -73,6 +78,7 @@ private:
     bool m_isConnected = false;
     bool m_isConnectionInProgress = false;
     bool m_isTrafficBlocked = false;
+    bool m_isConnectDue = false; // connectAnyway() waits for the end of the block
     bool m_isBesideAmneziaVpn = false;
     QString m_connectionStateText = tr("Connect");
 

@@ -125,8 +125,8 @@ their roles through `roleNames()`; read the header for those.
 ### `ConnectionUiController` (QML: `ConnectionController`)
 
 - Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isTrafficBlocked
-- Callable: closeConnection, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
-- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
+- Callable: closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
+- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
 
 ### `ContainersModel` (QML: `ContainersModel`, `DefaultServerContainersModel`)
 
@@ -576,7 +576,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 30 | 0 |
+| `client/tests` | 31 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |

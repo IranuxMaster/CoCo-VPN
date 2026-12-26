@@ -437,6 +437,52 @@ Window  {
         }
     }
 
+    // A drawer closes when the window loses the focus, so the question waits until the window has it: the tray menu asks
+    // while the window may be hidden.
+    property bool isOpenInternetQuestionDue: false
+
+    onActiveChanged: root.showDueQuestion()
+
+    Connections {
+        objectName: "connectionControllerConnections"
+
+        target: ConnectionController
+
+        function onOpenInternetQuestionRequested() {
+            root.isOpenInternetQuestionDue = true
+            if (!root.active) {
+                PageController.raiseMainWindow()
+            }
+            root.showDueQuestion()
+        }
+    }
+
+    function showDueQuestion() {
+        if (!root.active || !root.isOpenInternetQuestionDue) {
+            return
+        }
+        root.isOpenInternetQuestionDue = false
+        if (ConnectionController.isTrafficBlocked && !ConnectionController.isConnectionInProgress) {
+            root.showOpenInternetQuestion()
+        }
+    }
+
+    function showOpenInternetQuestion() {
+        let headerText = qsTr("Open the internet to connect?")
+        let descriptionText = qsTr("This connection method cannot start while the internet is blocked. If you continue, your internet is open without the VPN until it connects, and stays open if it does not connect.")
+        // The safe answer is the main button, and closing the drawer in any way does the same: nothing.
+        let yesButtonText = qsTr("Keep blocked")
+        let noButtonText = qsTr("Connect anyway")
+
+        let yesButtonFunction = function() {
+        }
+        let noButtonFunction = function() {
+            ConnectionController.connectAnyway()
+        }
+
+        showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction)
+    }
+
     function showUnsupportedConnectDrawer() {
         let headerText = qsTr("This server is from an Amnezia subscription")
         let descriptionText = qsTr("CoCo VPN does not work with Amnezia subscriptions, so it cannot connect to this server.\nRemove it from the app?")
