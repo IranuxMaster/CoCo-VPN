@@ -8,23 +8,38 @@
 # After that it is installed again and uninstalled while the app blocks the internet (windows-quit.ps1).
 # All the while, the background service may only end where a round ends it (windows-service-ends.ps1).
 # No part may take longer than its limit (windows-rounds.ps1, windows-guard.ps1).
+# -Part runs one piece of it, so that each can be a step of its own on GitHub, which keeps the log of a step that has ended
+# (windows-parts.ps1). All pieces in the order of $smokeParts are the whole test, which is also what runs without -Part.
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$InstallerPath,
     [Parameter(Mandatory)] [string]$OutputDirectory,
     [string]$InstallRoot = 'C:\CoCo VPN smoke',
-    [int]$AliveSeconds = 30
+    [int]$AliveSeconds = 30,
+    [ValidateSet('all', 'app', 'beside', 'beside-app', 'upgrade', 'blocked')] [string]$Part = 'all',
+    # The guard steps in when the machine has been offline for this long.
+    [int]$SecondsOffline = 240
 )
 
 $ErrorActionPreference = 'Stop'
 $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'smoke.txt'
-Set-Content -LiteralPath $report -Value "Windows smoke test of $([IO.Path]::GetFileName($InstallerPath)), $(Get-Date -Format s)" -Encoding utf8
+$isLaterPart = $Part -notin 'all', 'app'
+if (-not $isLaterPart) { Set-Content -LiteralPath $report -Value "Windows smoke test of $([IO.Path]::GetFileName($InstallerPath)), $(Get-Date -Format s)" -Encoding utf8 }
 $failures = New-Object System.Collections.Generic.List[string]
 
-function Note([string]$line) { Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8 }
+# GitHub stores the log of a running step in pieces of about 2.1 MB. With FILL_LOG set, lines without a meaning make a piece full
+# about once a minute.
+$fillClock = [System.Diagnostics.Stopwatch]::StartNew()
+$fillBytes = [byte[]]::new(3000)
+function Note([string]$line) {
+    Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8
+    if (-not $env:FILL_LOG -or $fillClock.Elapsed.TotalSeconds -lt 50) { return }
+    for ($i = 0; $i -lt 560; $i++) { [Random]::Shared.NextBytes($fillBytes); Write-Host ([Convert]::ToBase64String($fillBytes)) }
+    $fillClock.Restart()
+}
 function Check([bool]$passed, [string]$what) {
     if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) }
 }
@@ -79,8 +94,16 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 . (Join-Path $PSScriptRoot 'windows-service-access.ps1')
 . (Join-Path $PSScriptRoot 'windows-import.ps1')
 . (Join-Path $PSScriptRoot 'windows-openssl.ps1')
+. (Join-Path $PSScriptRoot 'windows-parts.ps1')
 
-Start-Guard
+if ($isLaterPart) {
+    Read-Parts
+    Start-Guard $SecondsOffline
+    Invoke-Part
+    exit (Complete-Part)
+}
+Remove-Item -LiteralPath $partsFile -Force -ErrorAction SilentlyContinue
+Start-Guard $SecondsOffline
 
 # 1. Install
 Start-Round 'installation' 1560
@@ -240,17 +263,6 @@ Check ($left.Count -eq 0) "no app or service process is left running$(if ($left)
 & sc.exe query CoCoVPNSplitTunnel | Out-Null
 Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $LASTEXITCODE)"
 
-# 6. The same beside an installed AmneziaVPN
-Test-BesideAmnezia
-
-# 7. Installing again and uninstalling with the app in the tray and the internet blocked
-Test-InstallWhileBlocked
-Test-ServiceEnds 'from the tunnel rounds to the end'
-
-Stop-Guard
-Show-JobNotes
-if ($failures.Count -gt 0) {
-    Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
-    exit 1
-}
-Note 'RESULT: PASSED'
+# 6. The other parts (windows-parts.ps1)
+if ($Part -eq 'all') { $smokeParts | Select-Object -Skip 1 | ForEach-Object { $script:Part = $_; Invoke-Part } }
+exit (Complete-Part)

@@ -253,6 +253,7 @@ function Start-BlockedApp($config, [string]$localIp, [string]$language, [string]
     # Still online: this also clears away the icons of programs that have ended.
     $null = Open-TrayMenu $app $quitTexts[$language].Quit
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Note "  the split tunnel driver: '$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)', apps chosen: $("$((Get-ItemProperty -LiteralPath $conf).appsSplitTunnelingEnabled)" -eq 'true')"
     @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     $null = Wait-TunnelGone
     Check (Invoke-AppButton $app $quitTexts[$language].Close) "${case}: the error message can be closed"
