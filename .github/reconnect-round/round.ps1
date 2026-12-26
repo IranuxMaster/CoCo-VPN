@@ -492,8 +492,20 @@ try {
                 } | Group-Object | Sort-Object Count -Descending | Select-Object -First 80 | ForEach-Object { Mark "refused $($_.Count) $($_.Name)" }
             }
             Note "  press ${try}: the button says '$state'; left: $((Get-Left) -join ', ')"
-            if ($state -eq 'Connected') { break }
-            Note "  internet without a connection: $(Test-Internet $internetIp)"
+            if ($state -eq 'Connected') {
+                $taking = Get-Answers $asker $pressed $ended
+                Check ($taking.Asked -gt 0 -and $taking.Other.Count -eq 0) "app opened again: nothing from outside reached the other program while it connected ($($taking.Asked) questions)"
+                break
+            }
+            # The block is held now. The app ends, and later opens again: when is the internet back, and what does the service say?
+            Start-Sleep -Seconds 5; $held = Get-Answers $asker $pressed (Get-Now)
+            Check ($held.Asked -gt 0 -and $held.Other.Count -eq 0) "failed start: nothing from outside reached the other program ($($held.Asked) questions)"
+            $app.Kill(); $app.WaitForExit(); $killed = Get-Now; Mark 'app ended while the internet was blocked'
+            Start-Sleep -Seconds 3
+            $app = Start-App @(); Mark 'app opened'; $button = Find-Button $app $states 60; Start-Sleep -Seconds 20
+            $after = @((Get-Answers $asker $killed (Get-Now)).Other)
+            Mark "answers from outside after the end of the app: $($after.Count), first $(if ($after) { $after[0].Time }), last $(if ($after) { $after[-1].Time })"
+            break
         }
         Check ($state -eq 'Connected') 'app opened again: it connects'
         $app.Refresh(); Save-Picture 'opened-again'; Check ($app.Responding) "app opened again: the app's window answers"
