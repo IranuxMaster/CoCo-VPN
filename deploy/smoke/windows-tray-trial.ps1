@@ -50,6 +50,39 @@ $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.
     Start-Sleep -Milliseconds 1200
 }
 
+# A new machine starts with "Do not disturb" on (the bell in the taskbar has a z), and then no notification is shown.
+function Disable-DoNotDisturb {
+    Start-Process 'ms-settings:notifications'
+    $everything = [System.Windows.Automation.Condition]::TrueCondition
+    $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'ApplicationFrameWindow'
+    $isDone = $false
+    for ($i = 0; $i -lt 20 -and -not $isDone; $i++) {
+        Start-Sleep -Seconds 1
+        foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $byName)) {
+            foreach ($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything)) {
+                $toggle = $null
+                if (-not $element.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { continue }
+                if ($element.Current.Name -notmatch 'disturb|^Notifications') { continue }
+                $isQuiet = $element.Current.Name -match 'disturb'
+                Note "  setting '$($element.Current.Name)' is $($toggle.Current.ToggleState)"
+                $wanted = if ($isQuiet) { 'Off' } else { 'On' }
+                if ("$($toggle.Current.ToggleState)" -ne $wanted) { $toggle.Toggle(); Start-Sleep -Seconds 1; Note "  now it is $($toggle.Current.ToggleState)" }
+                if ($isQuiet) { $isDone = $true }
+            }
+        }
+    }
+    $null = Save-Screenshot 'settings.png' -InLog
+    Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 2
+    Show-Notification $false
+    $null = Save-Screenshot 'notification.png' -InLog
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    $there = Get-WindowAt ([pscustomobject]@{ X = $screen.Bounds.Width - 200; Y = $screen.WorkingArea.Bottom - 70; Width = 4; Height = 4 })
+    Note "  in the corner is '$($there.Current.Name)' [$($there.Current.ClassName)]"
+    if ("$($there.Current.Name) $($there.Current.ClassName)" -notmatch 'notification|CoreWindow') { throw 'the notification for the test is not shown' }
+    Start-Sleep -Seconds 8
+}
+
 $app = $null; $peer = $null; $rule = $null
 Start-Guard
 try {
@@ -65,6 +98,7 @@ try {
     for ($i = 0; $i -lt 30 -and -not (Get-Process -Name $appName -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
     Start-Sleep -Seconds 5
     Get-Process -Name $appName | Stop-Process -Force
+    Disable-DoNotDisturb
     foreach ($i in 1..10) {
         $case = "round $i"
         Start-Round $case 300
