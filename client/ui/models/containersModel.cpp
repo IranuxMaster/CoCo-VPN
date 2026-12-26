@@ -151,6 +151,10 @@ bool ContainersModel::isInstallationAllowed(DockerContainer container)
         return false;
     }
 #endif
+    // CoCo: IKEv2 is not offered for new installs in this version. One that is on a server already stays usable.
+    if (container == DockerContainer::Ipsec) {
+        return false;
+    }
     return container != DockerContainer::Awg
            && !ContainerUtils::isUnsupportedContainer(container);
 }

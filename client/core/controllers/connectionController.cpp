@@ -214,6 +214,16 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
     return ErrorCode::NoError;
 }
 
+bool ConnectionController::canStartBlocked(const QString &serverId) const
+{
+    DockerContainer container = DockerContainer::None;
+    // Without a method there is nothing to start; openConnection() names the reason.
+    if (defaultContainerForServer(serverId, container) != ErrorCode::NoError || container == DockerContainer::None) {
+        return true;
+    }
+    return m_appSettingsRepository->isStrictKillSwitchEnabled() || VpnConnection::canStartBlocked(container);
+}
+
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
     // CoCo: the tray menu comes here without isConnectionSupported.

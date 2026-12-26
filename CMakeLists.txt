@@ -18,7 +18,7 @@ set(CMAKE_PROJECT_TOP_LEVEL_INCLUDES
 
 project(${PROJECT} VERSION ${AMNEZIAVPN_VERSION}
         DESCRIPTION "CoCo VPN"
-        HOMEPAGE_URL "https://iranux.site/cocovpn"
+        HOMEPAGE_URL "https://github.com/IranuxMaster/CoCo-VPN"
 )
 
 option(AMNEZIA_BUILD_TESTS "Build test executables" OFF)

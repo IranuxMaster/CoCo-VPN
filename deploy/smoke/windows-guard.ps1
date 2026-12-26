@@ -1,6 +1,6 @@
 # Runs windows-quick-clicks.ps1 in a process of its own. When that takes too long, or the machine has been offline for
 # too long, it ends the process, says what was in the way and repairs the network, so that the report arrives.
-param([string]$InstallerPath, [string]$OutputDirectory, [string]$KillSwitch, [int]$OfflineSeconds = 150, [int]$TotalSeconds = 780)
+param([string]$InstallerPath, [string]$OutputDirectory, [string]$KillSwitch, [int]$OfflineSeconds = 150, [int]$TotalSeconds = 960)
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'report.txt'
 $dns = Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses }

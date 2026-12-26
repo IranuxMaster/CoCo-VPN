@@ -79,6 +79,7 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::TunnelNetworkSetupFailed): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
     case (ErrorCode::ServerAddressNotFound): errorMessage = QObject::tr("The address of the server was not found. Check your internet connection, or try another network"); break;
     case (ErrorCode::OpenVpnAdaptersInUseError): errorMessage = QObject::tr("Can't connect: another VPN connection is active"); break;
+    case (ErrorCode::OpenVpnUnknownError): errorMessage = QObject::tr("The VPN connection ended unexpectedly. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server"); break;
     case (ErrorCode::OpenVpnTapAdapterError): errorMessage = QObject::tr("Can't setup OpenVPN TAP network adapter"); break;
     case (ErrorCode::AddressPoolError): errorMessage = QObject::tr("VPN pool error: no available addresses"); break;
     case (ErrorCode::TunnelActivationFailed): errorMessage = QObject::tr("The VPN tunnel could not be started. Check the server settings and try again"); break;

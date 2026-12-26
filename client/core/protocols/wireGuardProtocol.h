@@ -22,7 +22,8 @@ public:
     ErrorCode start() override;
     void stop() override;
     void stopForReconnect() override;
-    void keepTrafficBlocked() override;
+    bool keepTrafficBlocked() override;
+    bool takeTrafficBlock() override { return true; } // the service does it by itself
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();

@@ -74,13 +74,21 @@ they are large and rarely relevant.
   `feature/<slug>`), one PR, opened as a draft, with the template filled in. A push to `main`
   triggers the Windows installer build.
 - **Done** means: every check on the PR's latest commit is green (`linux-tests.yml`, `windows-build.yml`,
-  `android-build.yml`, `android-emulator.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
+  `android-build.yml`, `android-emulator.yml`, `from-source.yml` and `ai-docs.yml`, as far as the changed paths start them), a session that did not write the
   change has reviewed that commit, and the documents are updated. Only then is it merged. Never skip or weaken a
   test, or re-run a failed job, to get there. Starting a workflow by hand on a commit whose run failed counts as a re-run.
+- **A conflict only GitHub shows.** When GitHub reports a conflict that git does not have, take `main` in once more. The
+  new head may merge on the earlier checks if all of this holds: its tree id (`git rev-parse HEAD^{tree}`) is the one of
+  the checked head; every required check had ended green there, none skipped or still running; the PR names both heads,
+  the shared tree id and the green runs; and `main` has not moved since. If one file differs, the checks run again.
+  After the merge, look at the run on `main` as usual. This does not replace the source build before a release (below).
 - **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml`, `android-build.yml`,
-  `android-emulator.yml` and `release.yml` as a rehearsal. They publish nothing. A tag, and `release.yml` with
+  `android-emulator.yml`, `from-source.yml` and `release.yml` as a rehearsal. They publish nothing. A tag, and `release.yml` with
   `dry_run=false` (it makes a draft), only when a release was asked for; publishing is the owner's own step.
   `deploy.yml` is not to be started.
+- **Before a release build** starts, `from-source.yml` is green on the exact commit of the release. Start it by hand on
+  `main` when its head is the commit to be released, and create the tag only after it is green: a red run then costs a
+  new commit, not a tag.
 - **webpack.ir is another project.** CoCo calls its API (`docs/integration/WEBPACK.md`) and never changes it. This
   repository is public: write nothing here about other projects beyond the API calls CoCo makes.
 

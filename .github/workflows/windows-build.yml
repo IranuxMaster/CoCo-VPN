@@ -3,26 +3,49 @@ name: Windows build
 on:
   workflow_dispatch:
   workflow_call: # from release.yml
-    inputs:
-      release:
-        type: boolean
-        default: false
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
+    # Everything that goes into the app or the installer, and what the smoke test uses. A new file outside these that the
+    # Windows build reads has to be added here.
+    paths: &paths
+      - 'client/**'
+      - 'service/**'
+      - 'ipc/**'
+      - 'common/**'
+      - 'cmake/**'
+      - 'recipes/**'
+      - 'conanfile.py'
+      - 'CMakeLists.txt'
+      - 'version.h.in'
+      - '.gitmodules'
+      - '.gitattributes'
+      - 'deploy/build.bat'
+      - 'deploy/data/LICENSE.txt'
+      - 'deploy/data/windows/**'
+      - 'deploy/installer/**'
+      - 'deploy/licenses/**'
+      - 'deploy/smoke/**'
+      - '.github/workflows/windows-build.yml'
+      # Not in the Windows app: Android only, the Qt tests, which linux-tests.yml builds, and a script of from-source.yml
+      - '!client/android/**'
+      - '!client/platforms/android/**'
+      - '!client/cmake/android.cmake'
+      - '!client/tests/**'
+      - '!deploy/smoke/check-source-build.sh'
+      - '!**/*.md'
+      # Installed with the app
+      - 'THIRD_PARTY_LICENSES.md'
   push:
     branches:
       - main
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
+    paths: *paths
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-build-${{ inputs.release && 'release-' || '' }}${{ github.ref }}
+  # A new push to a pull request replaces its older run. Runs on main, by hand and for a release each have a group of
+  # their own: in a shared one GitHub would also drop a run that is still waiting.
+  group: windows-build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:

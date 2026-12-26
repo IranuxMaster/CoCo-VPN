@@ -4,6 +4,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QFile>
+#include <QRecursiveMutex>
 #include <QString>
 #include <QTextStream>
 
@@ -105,6 +106,8 @@ private:
 
     static QString userLogsDir();
 
+    // Threads share the log file. Recursive, because Qt can report a problem with the file through this logger.
+    static QRecursiveMutex m_fileMutex;
     static QFile m_file;
     static QTextStream m_textStream;
     static QString m_logFileName;

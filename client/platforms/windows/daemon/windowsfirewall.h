@@ -55,6 +55,12 @@ class WindowsFirewall final : public QObject {
   bool allowAllTraffic();
   bool allowTrafficRange(const QStringList& ranges);
 
+  // CoCo: dnstt-client runs beside the service, not inside it as XRay does.
+  bool allowDnsTunnelClient();
+  // CoCo: the state between connections with the strict kill switch. The new
+  // rules come first and the old ones go after that, so nothing gets out.
+  bool blockAfterConnection();
+
  private:
   static bool initSublayer();
   WindowsFirewall(HANDLE session, QObject* parent);

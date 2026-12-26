@@ -5156,7 +5156,22 @@ Create one from the current settings.</source>
     </message>
 </context>
 <context>
+    <name>ImportController</name>
+    <message>
+        <source>This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious scripts, so only add it if you fully trust the provider of this config.</source>
+        <translation>این فایل اتصال از نوع OpenVPN است. چنین فایلی می‌تواند دستورهای مخرب داشته باشد؛ آن را فقط وقتی اضافه کنید که به فرستنده‌اش کاملاً اعتماد دارید.</translation>
+    </message>
+    <message>
+        <source>In the imported configuration, potentially dangerous lines were found:</source>
+        <translation>این خط‌های فایل ممکن است خطرناک باشند:</translation>
+    </message>
+</context>
+<context>
     <name>PageSetupWizardConfigSource</name>
+    <message>
+        <source>Config files</source>
+        <translation>فایل‌های اتصال</translation>
+    </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="50"/>
         <source>Connection</source>
@@ -5201,6 +5216,11 @@ Create one from the current settings.</source>
         <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="142"/>
         <source>Copied</source>
         <translation>کپی شد</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="161"/>
+        <source>To use CoCo VPN you need your own server (VPS), or a key from someone you trust.</source>
+        <translation>برای استفاده از ⁦CoCo VPN⁩ به یک سرور شخصی (⁦VPS⁩) یا کلیدی از کسی که به او اعتماد دارید نیاز دارید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="161"/>
@@ -6482,6 +6502,11 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection ended unexpectedly. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
+        <translation>اتصال ⁦VPN⁩ ناگهان قطع شد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
         <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
     </message>
@@ -6499,6 +6524,10 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected</source>
         <translation>⁦AmneziaVPN⁩ وصل شد. دو ⁦VPN⁩ هم‌زمان کار نمی‌کنند، برای همین ⁦CoCo VPN⁩ قطع شد</translation>
+    </message>
+    <message>
+        <source>This legacy subscription format is no longer supported</source>
+        <translation>این اشتراک با قالب قدیمی ساخته شده و دیگر پشتیبانی نمی‌شود.</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
@@ -7321,7 +7350,7 @@ For more detailed information, you can
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
         <source>Your internet is blocked now, because the VPN connection was lost or failed and KillSwitch is on. Connect again, or disconnect to use the internet without the VPN.</source>
-        <translation>اینترنت شما الان بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
+        <translation>اینترنت شما اکنون بسته است، چون اتصال ⁦VPN⁩ قطع شد یا برقرار نشد و «قطع اضطراری اینترنت» روشن است. دوباره وصل شوید، یا برای استفاده از اینترنت بدون ⁦VPN⁩ اتصال را قطع کنید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Components/TrafficBlockedNotice.qml" line="0"/>
@@ -7507,6 +7536,26 @@ Remove it from the app?</source>
         <location filename="../ui/qml/main2.qml" line="407"/>
         <source>Cannot remove server during active connection</source>
         <translation>نمی‌توان سرور را در حین اتصال فعال حذف کرد.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Open the internet to connect?</source>
+        <translation>برای اتصال، اینترنت باز شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>This connection method cannot start while the internet is blocked. If you continue, your internet is open without the VPN until it connects, and stays open if it does not connect.</source>
+        <translation>این روش اتصال وقتی اینترنت بسته است نمی‌تواند شروع شود. اگر ادامه دهید، تا وقتی ⁦VPN⁩ وصل شود اینترنت شما بدون ⁦VPN⁩ باز است و اگر وصل نشود باز می‌ماند.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Keep blocked</source>
+        <translation>بسته بماند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Connect anyway</source>
+        <translation>با این حال وصل شو</translation>
     </message>
 </context>
 <context>

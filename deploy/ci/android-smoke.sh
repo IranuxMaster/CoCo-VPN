@@ -264,11 +264,9 @@ proto udp
 remote 192.0.2.10 1194
 OVPN
 open_file "$EVIDENCE/openvpn-only.ovpn"
-# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
-wait_for_text import-page 'منابع'
-tap_button connect
-# "protocol" and "device", from the message of error 909. Text recognition does not read every word there. If the file
-# were imported, the home page would open: it can show the first two words as well, but it never says "device".
+# "protocol" and "device", from the message of error 909. Text recognition does not read every word there. No other page
+# that could open here says "device". Nothing is tapped first: if the import page opened with its question whether to trust
+# the file, it would wait there and the message would not come.
 wait_for_text openvpn-refused 'OpenVPN' 'پروتکل' 'دستگاه'
 check_app
 
@@ -280,6 +278,7 @@ adb shell appops set "$PACKAGE" ACTIVATE_VPN allow
 adb shell am force-stop "$PACKAGE"
 save_logs
 open_file "$FIXTURE/client.conf"
+# "trusted sources", from the warning of PageSetupWizardViewConfig.qml
 wait_for_text awg-import-page 'منابع'
 PID=$(app_pid)
 [ -n "$PID" ] || fail "The app stopped while opening the file"

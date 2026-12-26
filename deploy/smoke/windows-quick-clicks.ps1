@@ -1,7 +1,8 @@
 # Presses the button of the installed Windows app in quick succession, against a real XRay server on this machine, and
 # checks that every round ends in one clear state with nothing left behind. windows-guard.ps1 starts it, in a job of its
 # own, because the machine is offline while the app is connected.
-# Not covered: OpenVPN, IKEv2, a press during a reconnect, a real sleep, a remote server, real mouse clicks (the button is pressed as a screen reader does).
+# Not covered: OpenVPN, IKEv2, a real sleep (only the notice Windows sends for it), a remote server, real mouse clicks (the
+# button is pressed as a screen reader does).
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
     [ValidateSet('true', 'false')] [string]$KillSwitch = 'true', [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
@@ -13,6 +14,7 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'report.txt'
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
+$begin = Get-Date
 
 # The log is public: no address, id or key.
 function Hide([string]$text) {
@@ -22,6 +24,7 @@ function Hide([string]$text) {
 }
 function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
+. (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -196,6 +199,7 @@ $xrayDir = Join-Path $env:RUNNER_TEMP 'xray-server'
 Expand-Archive $zip $xrayDir -Force
 Push-Location "$PSScriptRoot\xray-target"; & go build -o "$env:RUNNER_TEMP\xray-target.exe" . ; Pop-Location
 Push-Location "$PSScriptRoot\tunnel-peer"; & go build -mod=readonly -o "$env:RUNNER_TEMP\tunnel-peer.exe" . ; Pop-Location
+Push-Location "$PSScriptRoot\allow-program"; & go build -mod=readonly -o "$env:RUNNER_TEMP\allow-program.exe" . ; Pop-Location
 @{ log = @{ loglevel = 'none'; access = 'none'; error = 'none' }
    inbounds = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
    outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$xrayDir\server.json"
@@ -204,8 +208,10 @@ $rule2 = New-NetFirewallRule -DisplayName 'CoCo VPN test peer' -Direction Inboun
 $target = Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -NoNewWindow
 $xray = Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\x.out" -RedirectStandardError "$env:TEMP\x.err"
 $awg = (Start-Peer "$env:RUNNER_TEMP\tunnel-peer.exe" 31883 $true)
+# While the app reconnects it blocks the internet, and the server on this computer with it. A real server is elsewhere.
+$allow = Start-Process "$env:RUNNER_TEMP\allow-program.exe" -ArgumentList '-program', "`"$xrayDir\xray.exe`"" -PassThru -NoNewWindow -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
 Start-Sleep -Seconds 2
-Note "  servers run: xray $(-not $xray.HasExited), target $(-not $target.HasExited)"
+Note "  servers run: xray $(-not $xray.HasExited), target $(-not $target.HasExited), may be reached at any time $(-not $allow.HasExited)"
 
 $link = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#QuickXray"
 $c = $awg.Config
@@ -268,6 +274,22 @@ try {
     Disconnect-First
     Stop-App; Start-Sleep -Seconds 3
 
+    # The wake-up notice (windows-wake.ps1), and a press while the app reconnects.
+    $app = Start-App @('--connect', '1'); $button = Find-Button $app $states 60
+    $null = Watch-State $button
+    $round = 'wake-up'
+    if (Connect-First $round) {
+        Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True') "${round}: the service got the message"
+        Check (Wait-Text 'Reconnecting...' 15) "${round}: the app reconnects"
+        Check-End $round 'Connected'
+        $round = 'disconnect while reconnecting'
+        $null = Invoke-PowerWindow -Resume
+        Check (Wait-Text 'Reconnecting...' 15) "${round}: the app reconnects"
+        $null = Press $button
+        Check-End $round 'Connect'
+    }
+    Stop-App; Start-Sleep -Seconds 3
+
     # AmneziaWG, and nothing answers: the app is surely still connecting when the button is pressed.
     $round = 'cancelling a server that does not answer'
     $app = Start-App @('--connect', '0'); $button = Find-Button $app $states 60
@@ -301,7 +323,9 @@ try {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
     Stop-App
-    $xray, $target, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
+    Note '  unexpected ends of the service:'
+    Show-ServiceEnds $begin
+    $xray, $target, $allow, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
     $rule, $rule2 | Remove-NetFirewallRule
 }
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }

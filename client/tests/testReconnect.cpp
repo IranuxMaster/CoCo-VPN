@@ -31,10 +31,18 @@ public:
     ErrorCode start() override
     {
         ++starts;
-        setConnectionState(Vpn::ConnectionState::Connecting);
+        if (!waits) {
+            setConnectionState(Vpn::ConnectionState::Connecting);
+        }
         runOnce(duringStart);
         if (startError != ErrorCode::NoError) {
             return startError;
+        }
+        if (waits) {
+            isWaiting = true;
+            setConnectionState(Vpn::ConnectionState::Disconnected);
+            emit trafficRouted();
+            return ErrorCode::NoError;
         }
         if (!answers) {
             emit trafficBlockedChanged(blocks);
@@ -47,6 +55,7 @@ public:
     {
         ++stops;
         isStopping = true;
+        isWaiting = false;
         // OpenVPN and IKEv2 report both states, WireGuard and XRay only the last one.
         if (reportsDisconnecting) {
             setConnectionState(Vpn::ConnectionState::Disconnecting);
@@ -56,7 +65,11 @@ public:
         isStopping = false;
     }
 
+    bool isWaitingForServer() const override { return isWaiting; }
+
     bool answers = true;
+    bool waits = false; // the server of a reconnect has not answered yet
+    bool isWaiting = false;
     bool blocks = true; // the kill switch is on
     bool reportsDisconnecting = false;
     bool isStopping = false;
@@ -83,6 +96,7 @@ public:
     FakeConnection() : VpnConnection(nullptr, nullptr) { }
     using VpnConnection::onAmneziaVpnState;
     using VpnConnection::onServerChange;
+    using VpnConnection::checkUplink;
 
     bool isAmneziaVpnConnected() const override
     {
@@ -92,6 +106,9 @@ public:
         return otherVpnConnected;
     }
     bool isKillSwitchEnabled() const override { return killSwitch; }
+    QString uplink() const override { return network; }
+
+    QString network = "wifi"; // empty when there is none
 
     bool otherVpnConnected = false;
     bool killSwitch = false;
@@ -102,15 +119,18 @@ public:
         m_vpnProtocol = protocol;
         connect(protocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
         connect(protocol.data(), &VpnProtocol::trafficBlockedChanged, this, &FakeConnection::setTrafficBlocked);
+        connect(protocol.data(), &VpnProtocol::trafficRouted, this, &FakeConnection::onTrafficRouted);
     }
 
     // What happens while the real connection waits for the service after a new state.
     std::function<void()> duringStateChange;
+    QList<Vpn::ConnectionState> handledStates;
 
 protected:
     void onConnectionStateChanged(Vpn::ConnectionState state) override
     {
         VpnConnection::onConnectionStateChanged(state);
+        handledStates << state;
         if (const auto action = std::exchange(duringStateChange, nullptr)) {
             action();
         }
@@ -160,6 +180,113 @@ private slots:
         QCOMPARE(m_protocol->stops, 1);
         QCOMPARE(m_protocol->starts, 2);
         QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    // The server of a reconnect may stay away for long: the routes are there, the state is "Reconnecting", and a further
+    // network change starts again.
+    void aReconnectWaitsForTheServer()
+    {
+        m_protocol->waits = true;
+        m_connection->handledStates.clear();
+
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Reconnecting);
+        QVERIFY(m_connection->handledStates.contains(Vpn::ConnectionState::Connected));
+
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->stops, 2);
+        QCOMPARE(m_protocol->starts, 3);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Reconnecting);
+
+        m_protocol->isWaiting = false;
+        m_protocol->setConnectionState(Vpn::ConnectionState::Connected);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    // XRay keeps the network it was started with.
+    void theNetworkChangesWhileAReconnectWaits()
+    {
+        m_protocol->waits = true;
+        m_protocol->duringStart = [&] { m_connection->network = "cable"; }; // too early for a reconnect of its own
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_protocol->starts, 2);
+
+        m_connection->checkUplink();
+        QCOMPARE(m_protocol->starts, 2); // it may be gone the next moment
+        m_connection->checkUplink();
+        QCOMPARE(m_protocol->starts, 3);
+        m_connection->checkUplink();
+        m_connection->checkUplink();
+        QCOMPARE(m_protocol->starts, 3); // no change since
+    }
+
+    void theNetworkComesBackWhileAReconnectWaits()
+    {
+        m_protocol->waits = true;
+        m_connection->network.clear();
+        m_connection->reconnectToVpn();
+        m_connection->checkUplink();
+        m_connection->checkUplink();
+        QCOMPARE(m_protocol->starts, 2);
+
+        for (int starts = 3; starts < 5; ++starts) {
+            m_connection->network = "wifi"; // also the same one as before
+            m_connection->checkUplink();
+            m_connection->checkUplink();
+            QCOMPARE(m_protocol->starts, starts);
+            m_connection->network.clear();
+            m_connection->checkUplink();
+        }
+    }
+
+    void anUnsteadyNetworkIsLeftAlone()
+    {
+        m_protocol->waits = true;
+        m_connection->reconnectToVpn();
+        for (int i = 0; i < 6; ++i) {
+            m_connection->network = i % 2 ? "wifi" : "cable";
+            m_connection->checkUplink();
+        }
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    void aNetworkChangeOfAConnectionThatWorks()
+    {
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Connected);
+        m_connection->network = "cable";
+        m_connection->checkUplink();
+        m_connection->checkUplink();
+        QCOMPARE(m_protocol->starts, 2);
+    }
+
+    // The routes of the wait are removed before the next try, and set once per try.
+    void theRoutesOfAWaitingReconnect()
+    {
+        m_protocol->waits = true;
+        m_connection->reconnectToVpn();
+        m_connection->handledStates.clear();
+
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->handledStates.count(Vpn::ConnectionState::Disconnected), 1);
+        QVERIFY(m_connection->handledStates.indexOf(Vpn::ConnectionState::Disconnected)
+                < m_connection->handledStates.indexOf(Vpn::ConnectionState::Connected));
+
+        m_protocol->isWaiting = false;
+        m_protocol->setConnectionState(Vpn::ConnectionState::Connected);
+        QCOMPARE(m_connection->handledStates.count(Vpn::ConnectionState::Connected), 1);
+    }
+
+    void disconnectWhileAReconnectWaits()
+    {
+        m_protocol->waits = true;
+        m_connection->reconnectToVpn();
+
+        m_connection->disconnectFromVpn();
+
+        QCOMPARE(m_protocol->stops, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Disconnected);
     }
 
     // The user has seen the error, so nothing may start behind it.
@@ -516,6 +643,46 @@ private slots:
         QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
         QCOMPARE(m_connection->lastError(), ErrorCode::DisconnectedForAmneziaVpn);
         QCOMPARE(kept.count(), 0);
+    }
+
+    void aWaitingReconnectGivesWayToo()
+    {
+        m_protocol->waits = true;
+        m_connection->reconnectToVpn();
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Reconnecting);
+
+        m_connection->onAmneziaVpnState(true);
+
+        QCOMPARE(m_protocol->stops, 2);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::DisconnectedForAmneziaVpn);
+    }
+
+    // Nothing is protected yet, so the kill switch makes no difference.
+    void aFirstConnectionThatWaitsGivesWay_data()
+    {
+        QTest::addColumn<bool>("killSwitch");
+        QTest::newRow("kill switch off") << false;
+        QTest::newRow("kill switch on") << true;
+    }
+
+    void aFirstConnectionThatWaitsGivesWay()
+    {
+        QFETCH(bool, killSwitch);
+        m_connection->killSwitch = killSwitch;
+        m_protocol->setConnectionState(Vpn::ConnectionState::Connecting);
+
+        m_connection->onAmneziaVpnState(true);
+        QCOMPARE(m_protocol->stops, 0); // this protocol does not say that it waits
+
+        m_protocol->isWaiting = true;
+        m_connection->onAmneziaVpnState(false);
+        QCOMPARE(m_protocol->stops, 0);
+        m_connection->onAmneziaVpnState(true);
+
+        QCOMPARE(m_protocol->stops, 1);
+        QCOMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        QCOMPARE(m_connection->lastError(), ErrorCode::AmneziaVpnConnected);
     }
 
     // Ending this connection would open the internet. The user is told once.

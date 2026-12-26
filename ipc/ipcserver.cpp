@@ -218,6 +218,9 @@ void IpcServer::setLogsEnabled(bool enabled)
 
     if (enabled) {
         Logger::init(true);
+        if (onLogsEnabled) {
+            onLogsEnabled();
+        }
     } else {
         Logger::deInit();
     }
@@ -261,13 +264,32 @@ bool IpcServer::addKillSwitchAllowedRange(QStringList ranges)
     return KillSwitch::instance()->addAllowedRange(ranges);
 }
 
+bool IpcServer::allowDnsTunnel(const QString &resolverIp)
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::allowDnsTunnel";
+#endif
+
+    return KillSwitch::instance()->allowDnsTunnel(resolverIp);
+}
+
+bool IpcServer::blockTraffic(bool isForReconnect)
+{
+    Q_UNUSED(isForReconnect) // only for the log
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::blockTraffic" << (isForReconnect ? "for a reconnect" : "after a lost connection");
+#endif
+
+    return KillSwitch::instance()->blockTraffic();
+}
+
 bool IpcServer::disableAllTraffic()
 {
 #ifdef MZ_DEBUG
     qDebug() << "IpcServer::disableAllTraffic";
 #endif
 
-    return KillSwitch::instance()->disableAllTraffic();
+    return KillSwitch::instance()->blockAfterFailure();
 }
 
 bool IpcServer::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex)

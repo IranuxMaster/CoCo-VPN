@@ -5,6 +5,7 @@
 #include <QLocale>
 
 #include "core/controllers/settingsController.h"
+#include "core/utils/websiteLinksPolicy.h"
 #include "ui/models/languageModel.h"
 
 class LanguageUiController : public QObject
@@ -15,11 +16,14 @@ class LanguageUiController : public QObject
     Q_PROPERTY(int currentLanguageIndex READ getCurrentLanguageIndex NOTIFY translationsUpdated)
     Q_PROPERTY(int lineHeightAppend READ getLineHeightAppend NOTIFY translationsUpdated)
     Q_PROPERTY(bool persianUi READ isPersianUi NOTIFY translationsUpdated)
+    Q_PROPERTY(bool websiteLinksEnabled READ websiteLinksEnabled CONSTANT)
 
 public:
     explicit LanguageUiController(SettingsController* settingsController,
                                   LanguageModel* languageModel,
                                   QObject *parent = nullptr);
+
+    bool websiteLinksEnabled() const { return websiteLinksPolicy::isEnabled; }
 
 public slots:
     void changeLanguage(const LanguageSettings::AvailableLanguageEnum language);

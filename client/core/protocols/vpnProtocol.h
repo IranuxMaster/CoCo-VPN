@@ -63,8 +63,24 @@ public:
     // CoCo: a stop that start() follows at once, so a kill switch can stay closed in between.
     virtual void stopForReconnect() { stop(); }
 
-    // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
-    virtual void keepTrafficBlocked() {}
+    // CoCo: the service blocks all traffic until a new tunnel is set up, so the next clean-up leaves the firewall alone.
+    // For a protocol inside another one, which has asked the service for the block.
+    // isLost: the block follows a lost connection, and the app shows it.
+    virtual void setTrafficHeld(bool isHeld, bool isLost)
+    {
+        Q_UNUSED(isHeld)
+        Q_UNUSED(isLost)
+    }
+
+    // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry. False if it cannot.
+    virtual bool keepTrafficBlocked() { return false; }
+
+    // CoCo: such a retry begins with traffic blocked, and only the tunnel or the user ends that. False if it cannot.
+    virtual bool takeTrafficBlock() { return false; }
+
+    // CoCo: everything is set up as far as it can be, and only an answer of the server is missing. A first connection
+    // has a time limit for it. A reconnect waits for as long as it takes, and a further network change starts it again.
+    virtual bool isWaitingForServer() const { return false; }
 
     Vpn::ConnectionState connectionState() const;
     ErrorCode lastError() const;
@@ -74,6 +90,8 @@ public:
     QString routeGateway() const;
     QString vpnGateway() const;
     QString vpnLocalAddress() const;
+    // CoCo: the DNS servers of this connection, "dns1" and "dns2" of its configuration.
+    QStringList dnsServers() const;
 
     static VpnProtocol* factory(amnezia::DockerContainer container, const QJsonObject &configuration);
 
@@ -83,6 +101,8 @@ signals:
     void timeoutTimerEvent();
     void protocolError(amnezia::ErrorCode e);
     void trafficBlockedChanged(bool blocked);
+    // CoCo: a reconnect has set up the tunnel, but the server has not answered yet, so "Connected" comes later.
+    void trafficRouted();
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
 
 public slots:

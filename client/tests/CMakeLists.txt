@@ -394,7 +394,7 @@ enable_testing()
 
 if(NOT ANDROID)
     # CoCo: webpack.ir integration (client/core/controllers/webpack). No network: fakeNetwork.h.
-    foreach(_webpack_test Api Keys Shop)
+    foreach(_webpack_test Api Keys Shop ShopOff)
         string(TOLOWER "${_webpack_test}" _webpack_lower)
         add_executable(test_webpack_${_webpack_lower}
             webpack/testWebpack${_webpack_test}.cpp
@@ -417,10 +417,29 @@ if(NOT ANDROID)
     target_link_libraries(test_dnstt_protocol PRIVATE Qt6::Test test_common)
     add_test(NAME DnsttProtocolTest COMMAND test_dnstt_protocol)
 
+    # CoCo: whether the server behind XRay's local port answers, with a stand-in for that port
+    add_executable(test_server_answer_check testServerAnswerCheck.cpp)
+    target_link_libraries(test_server_answer_check PRIVATE Qt6::Test test_common)
+    add_test(NAME ServerAnswerCheckTest COMMAND test_server_answer_check)
+
+    # CoCo: XrayProtocol with a stand-in for the background service and for XRay's local port
+    add_executable(test_xray_protocol testXrayProtocol.cpp)
+    qt_add_repc_sources(test_xray_protocol
+        ../../ipc/ipc_interface.rep
+        ../../ipc/ipc_process_interface.rep
+    )
+    target_link_libraries(test_xray_protocol PRIVATE Qt6::Test test_common)
+    add_test(NAME XrayProtocolTest COMMAND test_xray_protocol)
+
     # CoCo: automatic reconnect (VpnConnection), with a fake protocol
     add_executable(test_reconnect testReconnect.cpp)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
+
+    # CoCo: connecting while the kill switch blocks the internet
+    add_executable(test_blocked_connect testBlockedConnect.cpp)
+    target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
+    add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
 
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
@@ -431,6 +450,21 @@ if(NOT ANDROID)
     add_executable(test_ssh_host_key_trust ssh/testSshHostKeyTrust.cpp)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
     add_test(NAME SshHostKeyTrustTest COMMAND test_ssh_host_key_trust)
+
+    # CoCo: how long the first OpenVPN connection waits for a server
+    add_executable(test_openvpn_answer_limit testOpenVpnAnswerLimit.cpp)
+    target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
+
+    # CoCo: which OpenVPN profiles get a fixed address instead of DHCP on Windows
+    add_executable(test_openvpn_fixed_address testOpenVpnFixedAddress.cpp)
+    target_link_libraries(test_openvpn_fixed_address PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnFixedAddressTest COMMAND test_openvpn_fixed_address)
+
+    # CoCo: a step that can fail for a moment is tried again for a short time
+    add_executable(test_retry_for testRetryFor.cpp)
+    target_link_libraries(test_retry_for PRIVATE Qt6::Test test_common)
+    add_test(NAME RetryForTest COMMAND test_retry_for)
 
     # CoCo: makes the backup file that BackupExportImportTest restores
     add_executable(test_backup_fixture testBackupFixture.cpp)
@@ -446,6 +480,11 @@ if(NOT ANDROID)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
 
+    # CoCo: several threads write to one log file
+    add_executable(test_log_threads testLogThreads.cpp)
+    target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME LogThreadsTest COMMAND test_log_threads)
+
     # CoCo: a double click on the connect button is one press
     add_executable(test_press_guard testPressGuard.cpp)
     target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
@@ -455,6 +494,11 @@ if(NOT ANDROID)
     add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
     target_link_libraries(test_amnezia_api_off PRIVATE Qt6::Test test_common)
     add_test(NAME AmneziaApiOffTest COMMAND test_amnezia_api_off)
+
+    # CoCo: the links to the website are off (client/core/utils/websiteLinksPolicy.h)
+    add_executable(test_website_links_off testWebsiteLinksOff.cpp ../images/images.qrc)
+    target_link_libraries(test_website_links_off PRIVATE Qt6::Test test_common)
+    add_test(NAME WebsiteLinksOffTest COMMAND test_website_links_off)
 
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)
