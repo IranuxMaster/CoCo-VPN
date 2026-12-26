@@ -30,7 +30,7 @@ jobs:
       matrix:
         include:
           - { method: xray, kill_switch: 'on', part: reconnect }
-          - { method: dnstt, kill_switch: 'on', part: reconnect }
+          - { method: dnstt, kill_switch: 'on', part: reopened }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -51,7 +51,7 @@ jobs:
             (cd xray-target && go build -o "$temp/xray-target.exe" .)
             curl -sSfL "$XRAY_URL" -o "$temp/xray.zip"
             echo "$XRAY_SHA256  $temp/xray.zip" | sha256sum -c -
-            unzip -q "$temp/xray.zip" -d "$temp/xray-server"
+            7z x -bso0 "$temp/xray.zip" "-o$temp/xray-server"
           else
             export CGO_ENABLED=0 GOOS=linux
             mkdir "$temp/peer"

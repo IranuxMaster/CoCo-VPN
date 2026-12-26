@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question')] [string]$Part)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened')] [string]$Part)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -382,6 +382,32 @@ try {
         $asker.Process.Kill()
     }
 
+    if ($Part -eq 'reopened') {
+        function Get-Left { @(Get-Process -Name 'tun2socks', 'dnstt-client', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object Name) + @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2' -and $_.Status -eq 'Up' } | ForEach-Object Name) }
+        $asker = Start-Asker 'reopened'
+        Start-Sleep -Seconds 2
+        $app.Kill(); $app.WaitForExit(); Mark "app ended, left: $((Get-Left) -join ', ')"
+        Start-Sleep -Seconds 5
+        $app = Start-App @(); $button = Find-Button $app $states 60
+        Start-Sleep -Seconds 3
+        foreach ($try in 1..3) {
+            Press $button
+            $null = Watch-Button $button 'Connect' 5 -Not
+            $deadline = (Get-Date).AddSeconds(75)
+            while ($button.Current.Name -notin 'Connect', 'Connected' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+            $state = $button.Current.Name
+            Start-Sleep -Seconds 3
+            Note "  press ${try}: the button says '$state'; left: $((Get-Left) -join ', ')"
+            if ($state -eq 'Connected') { break }
+            Note "  internet without a connection: $(Test-Internet $internetIp)"
+        }
+        Check ($state -eq 'Connected') 'app opened again: it connects'
+        if ($state -eq 'Connected') { Press $button; Check ((Watch-Button $button 'Connect' 30) -gt 0) 'app opened again: it disconnects' }
+        for ($i = 0; $i -lt 20 -and @(Get-Left).Count; $i++) { Start-Sleep -Milliseconds 500 }
+        Check (@(Get-Left).Count -eq 0) "app opened again: nothing is left after that$(if (@(Get-Left).Count) { ": $((Get-Left) -join ', ')" })"
+        $asker.Process.Kill()
+    }
+
     if ($Part -eq 'question') {
         $asker = Start-Asker 'question'; $from = Get-Now
         Start-Sleep -Seconds 2
@@ -486,7 +512,7 @@ try {
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Select-String 'blocked|allow|reconnect|kill|firewall|wake' | Set-Content "$OutputDirectory\service.txt" }
+        Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Set-Content "$OutputDirectory\service.txt" }
     Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
