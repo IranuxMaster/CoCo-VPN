@@ -49,6 +49,27 @@ function Read-State([string]$when) {
     } *>&1 | Out-File -LiteralPath $file -Encoding utf8 -Append
 }
 # What CoCo could leave behind: its filters by the names in its log, a rule for port 53, routes, DNS servers of the cards.
+function Save-Cards([string]$when) {
+    foreach ($card in Get-NetIPInterface -AddressFamily IPv4) {
+        $of = @{ InterfaceIndex = $card.ifIndex; ErrorAction = 'SilentlyContinue' }
+        $addresses = Get-NetIPAddress @of -AddressFamily IPv4 | ForEach-Object { "$($_.IPAddress) $($_.AddressState) $($_.PrefixOrigin)/$($_.SuffixOrigin)" }
+        $routes = Get-NetRoute @of | ForEach-Object { "$($_.DestinationPrefix)>$($_.NextHop)" }
+        $dns = Get-DnsClientServerAddress @of | Where-Object ServerAddresses | ForEach-Object { "$($_.AddressFamily): $($_.ServerAddresses -join ',')" }
+        Mark "cards, ${when}: $($card.InterfaceAlias) | $($card.ConnectionState) | $((Get-NetAdapter @of -IncludeHidden).Status) | IPv4 $($addresses -join '; ') | DNS $($dns -join '; ') | routes $($routes -join ' ')"
+    }
+}
+# What Windows itself shows for IPv6 on a card without a DNS server.
+$placeholders = 'fec0:0:0:ffff::1,fec0:0:0:ffff::2,fec0:0:0:ffff::3'
+# OpenVPN's card stays installed. After a disconnect nothing of the connection may be on it.
+function Test-OpenVpnCard([string]$when) {
+    $card = Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object InterfaceAlias -like 'Local Area Connection*' | Select-Object -First 1
+    if (-not $card) { Mark "${when}: no OpenVPN card"; return }
+    $of = @{ InterfaceIndex = $card.ifIndex; ErrorAction = 'SilentlyContinue' }
+    Check ("$($card.ConnectionState)" -eq 'Disconnected') "${when}: OpenVPN's card is not connected"
+    Check (@(Get-NetIPAddress @of -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*').Count -eq 0) "${when}: OpenVPN's card has no IPv4 address but one that Windows gave it"
+    Check (@(Get-DnsClientServerAddress @of | Where-Object { $_.ServerAddresses -and ($_.ServerAddresses -join ',') -ne $placeholders }).Count -eq 0) "${when}: OpenVPN's card has no DNS server"
+    Check (@(Get-NetRoute @of | Where-Object DestinationPrefix -notmatch '^(169\.254\.|224\.|255\.|fe80|ff00)').Count -eq 0) "${when}: no route leads to OpenVPN's card"
+}
 function Get-Left {
     $rules = "$env:TEMP\filters-left.xml"; & netsh.exe wfp show filters file="$rules" | Out-Null
     $titles = @(Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | Select-String -Pattern 'Filter added:\s+(.+?) : ' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
@@ -59,7 +80,7 @@ function Get-Left {
         Filters = @($items | Where-Object { "$($_.displayData.name)".Trim() -in $titles } | ForEach-Object { "filter $($_.displayData.name)" })
         Port53  = @($items | Where-Object { @($_.filterCondition.item | Where-Object { $_.fieldKey -eq 'FWPM_CONDITION_IP_REMOTE_PORT' -and $_.conditionValue.InnerText -match '(^|\D)53$' }).Count } | ForEach-Object { "port 53 $($_.displayData.name)" } | Sort-Object)
         Routes  = @(Get-NetRoute | Where-Object { $_.DestinationPrefix -notmatch '^(127\.|224\.|255\.|fe80|ff00|::1)' -and $_.InterfaceAlias -notlike 'vEthernet*' } | ForEach-Object { "route $($_.DestinationPrefix) $($_.InterfaceAlias) $($_.NextHop) $($_.RouteMetric)" } | Sort-Object -Unique)
-        Dns     = @(Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses -and $_.InterfaceAlias -notlike 'vEthernet*' -and $_.InterfaceAlias -notlike 'Loopback*' } | ForEach-Object { "dns $($_.InterfaceAlias) $($_.AddressFamily) $($_.ServerAddresses -join ',')" } | Sort-Object)
+        Dns     = @(Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses -and $_.InterfaceAlias -notlike 'vEthernet*' -and $_.InterfaceAlias -notlike 'Loopback*' -and ($_.ServerAddresses -join ',') -ne $placeholders } | ForEach-Object { "dns $($_.InterfaceAlias) $($_.AddressFamily) $($_.ServerAddresses -join ',')" } | Sort-Object)
     }
 }
 foreach ($file in 'windows-logs.ps1', 'windows-tunnel.ps1', 'windows-wake.ps1') { . (Join-Path $PSScriptRoot "..\..\deploy\smoke\$file") }
@@ -296,6 +317,7 @@ function Stop-Recording([string]$name) {
 }
 
 # --- install, with the internet still there
+Save-Cards 'nothing of CoCo is installed'
 if ($Part -ne 'linux') {   # 'linux': the app is never on this machine, and nothing is held back
 $p = Start-Process -FilePath $InstallerPath -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') -PassThru -RedirectStandardOutput "$env:TEMP\install.log" -RedirectStandardError "$env:TEMP\install.err"
 Check ($p.WaitForExit(600000) -and $p.ExitCode -eq 0) 'installed'
@@ -432,6 +454,7 @@ Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm
 
     & netsh.exe wfp set options netevents=on | Out-Null
     $leftBefore = Get-Left
+    Save-Cards 'before the first connection'
     & pktmon.exe comp list | Set-Content "$OutputDirectory\cards.txt"
     & pktmon.exe filter add names -p 53 | Out-Null
     & pktmon.exe filter add tls -p 853 | Out-Null
@@ -545,6 +568,13 @@ while ((Get-Date) -lt `$end) {
     Stop-Recording 'first'
     Check (Wait-Internet $internetIp 15) 'the internet is there after that'
     $left = Get-Left
+    if ($Method -eq 'openvpn') {
+        Save-Cards 'after the disconnect'
+        Test-OpenVpnCard 'after the disconnect'
+        Start-Sleep -Seconds 30
+        Save-Cards '30 s later'
+        Test-OpenVpnCard '30 s later'
+    }
     Check ($left.Titles -gt 5) "the log names the filters that CoCo adds: $($left.Titles)"
     foreach ($kind in 'Filters', 'Port53', 'Routes', 'Dns') {
         $more = @($left.$kind | Where-Object { $_ -notin $leftBefore.$kind }); $gone = @($leftBefore.$kind | Where-Object { $_ -notin $left.$kind })
