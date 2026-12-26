@@ -162,6 +162,15 @@ PageType {
                 text: qsTr("Insert the key, add a configuration file or scan the QR-code")
             }
 
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.rightMargin: 16
+                Layout.leftMargin: 16
+                Layout.bottomMargin: 24
+
+                text: qsTr("To use CoCo VPN you need your own server (VPS), or a key from someone you trust.")
+            }
+
             TextFieldWithHeaderType {
                 id: textKey
 
@@ -250,7 +259,7 @@ PageType {
                 Layout.alignment: Qt.AlignHCenter
                 implicitHeight: 32
 
-                visible: Qt.platform.os !== "ios" && !IsMacOsNeBuild
+                visible: LanguageUiController.websiteLinksEnabled && Qt.platform.os !== "ios" && !IsMacOsNeBuild
 
                 defaultColor: AmneziaStyle.color.transparent
                 hoveredColor: AmneziaStyle.color.translucentWhite
@@ -310,7 +319,7 @@ PageType {
         property string title: qsTr("Buy a server from webpack")
         property string description: qsTr("Buy a VPS inside the app; CoCo adds it and sets up the VPN")
         property string imageSource: "qrc:/images/controls/server.svg"
-        property bool isVisible: true
+        property bool isVisible: WebpackController.shopEnabled
         property var handler: function() {
             PageController.goToPage(PageEnum.PageWebpackShop)
         }
@@ -364,7 +373,7 @@ PageType {
         property string imageSource: "qrc:/images/controls/folder-search-2.svg"
         property bool isVisible: true
         property var handler: function() {
-            var nameFilter = "Config files (*.vpn *.ovpn *.conf *.json)"
+            var nameFilter = qsTr("Config files") + " (*.vpn *.ovpn *.conf *.json)"
             var fileName = SystemController.getFileName(qsTr("Open config file"), nameFilter)
             if (fileName !== "") {
                 if (ImportController.extractConfigFromFile(fileName)) {
@@ -413,7 +422,7 @@ PageType {
         property string title: qsTr("I have nothing")
         property string description: qsTr("")
         property string imageSource: "qrc:/images/controls/help-circle.svg"
-        property bool isVisible: PageController.isStartPageVisible() && Qt.platform.os !== "ios" && !IsMacOsNeBuild
+        property bool isVisible: LanguageUiController.websiteLinksEnabled && PageController.isStartPageVisible() && Qt.platform.os !== "ios" && !IsMacOsNeBuild
         property var handler: function() {
             Qt.openUrlExternally(LanguageUiController.getCurrentSiteUrl())
         }

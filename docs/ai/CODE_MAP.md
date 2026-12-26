@@ -57,7 +57,7 @@ for example `ExportController` in QML is `ExportUiController` in C++.
 | `TelemtConfigModel` | `TelemtConfigModel` | `client/ui/models/services/telemtConfigModel.h` | 2 |
 | `TorConfigModel` | `TorConfigModel` | `client/ui/models/services/torConfigModel.h` | 1 |
 | `UpdateController` | `UpdateUiController` | `client/ui/controllers/updateUiController.h` | 2 |
-| `WebpackController` | `WebpackUiController` | `client/ui/controllers/webpack/webpackUiController.h` | 2 |
+| `WebpackController` | `WebpackUiController` | `client/ui/controllers/webpack/webpackUiController.h` | 3 |
 | `WireGuardConfigModel` | `WireGuardConfigModel` | `client/ui/models/protocols/wireguardConfigModel.h` | 2 |
 | `XrayConfigModel` | `XrayConfigModel` | `client/ui/models/protocols/xrayConfigModel.h` | 7 |
 | `XrayConfigSnapshotsModel` | `XrayConfigSnapshotsModel` | `client/ui/models/protocols/xrayConfigSnapshotsModel.h` | 1 |
@@ -171,7 +171,7 @@ their roles through `roleNames()`; read the header for those.
 
 ### `LanguageUiController` (QML: `LanguageUiController`)
 
-- Properties: currentLanguageIndex, currentLanguageName, lineHeightAppend, persianUi
+- Properties: currentLanguageIndex, currentLanguageName, lineHeightAppend, persianUi, websiteLinksEnabled
 - Callable: changeLanguage, getCurrentDocsUrl, getCurrentHostUrl, getCurrentLanguageIndex, getCurrentLanguageName, getCurrentSiteUrl, getLineHeightAppend, getSystemLanguageEnum, isPersianUi, onAppLanguageChanged
 - Signals: translationsUpdated, updateTranslations
 
@@ -269,7 +269,7 @@ their roles through `roleNames()`; read the header for those.
 
 ### `WebpackUiController` (QML: `WebpackController`)
 
-- Properties: accountEmail, busy, gateways, hasPendingOrder, offline, paymentText, plans, purchases, servers, signedIn, waitingForPayment, walletCurrency, walletText
+- Properties: accountEmail, busy, gateways, hasPendingOrder, offline, paymentText, plans, purchases, servers, shopEnabled, signedIn, waitingForPayment, walletCurrency, walletText
 - Callable: buy, cancelGoogleSignIn, checkPaymentNow, configureServer, dismissPurchase, loadShop, openAccountOnWebsite, refreshServers, signIn, signInWithGoogle, signOut, stopWaitingForPayment
 - Signals: accountChanged, busyChanged, configReady, errorOccurred, notificationShown, orderPlaced, passwordNeeded, paymentChanged, plansChanged, purchasesChanged, serversChanged, signInFinished, walletChanged
 
@@ -349,7 +349,7 @@ their roles through `roleNames()`; read the header for those.
 | `Pages2/PageSetupWizardApiPremiumInfo.qml` | ApiBenefitsModel, ApiServicesModel, ApiSubscriptionPlansModel, LanguageUiController, PageController, SubscriptionUiController |
 | `Pages2/PageSetupWizardApiServicesList.qml` | ApiServicesModel, PageController |
 | `Pages2/PageSetupWizardApiTrialEmail.qml` | PageController, SubscriptionUiController |
-| `Pages2/PageSetupWizardConfigSource.qml` | ImportController, LanguageUiController, PageController, SettingsController, SubscriptionUiController, SystemController |
+| `Pages2/PageSetupWizardConfigSource.qml` | ImportController, LanguageUiController, PageController, SettingsController, SubscriptionUiController, SystemController, WebpackController |
 | `Pages2/PageSetupWizardCredentials.qml` | InstallController, LanguageUiController, PageController, ServersUiController, SshTrustController |
 | `Pages2/PageSetupWizardEasy.qml` | ContainersModel, InstallController, PageController, ServersUiController |
 | `Pages2/PageSetupWizardInstalling.qml` | ContainersModel, InstallController, PageController, ServersUiController |
@@ -504,7 +504,7 @@ their roles through `roleNames()`; read the header for those.
 - **TelemtConfigModel**: `Components/SettingsContainersListView.qml`, `Pages2/PageServiceTelemtSettings.qml`
 - **TorConfigModel**: `Pages2/PageServiceTorWebsiteSettings.qml`
 - **UpdateController**: `Pages2/PageSettingsAbout.qml`, `Pages2/PageUpdate.qml`
-- **WebpackController**: `Pages2/PageWebpackServers.qml`, `Pages2/PageWebpackShop.qml`
+- **WebpackController**: `Pages2/PageSetupWizardConfigSource.qml`, `Pages2/PageWebpackServers.qml`, `Pages2/PageWebpackShop.qml`
 - **WireGuardConfigModel**: `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`
 - **XrayConfigModel**: `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`
 - **XrayConfigSnapshotsModel**: `Pages2/PageProtocolXraySnapshots.qml`
@@ -527,7 +527,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/controllers` | 20 | 8 |
 | `client/core/controllers/api` | 8 | 0 |
 | `client/core/controllers/selfhosted` | 8 | 4 |
-| `client/core/controllers/webpack` | 24 | 0 |
+| `client/core/controllers/webpack` | 25 | 0 |
 | `client/core/diagnostics` | 3 | 0 |
 | `client/core/installers` | 24 | 12 |
 | `client/core/models` | 6 | 0 |
@@ -536,7 +536,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/models/selfhosted` | 6 | 0 |
 | `client/core/protocols` | 21 | 9 |
 | `client/core/repositories` | 4 | 2 |
-| `client/core/utils` | 30 | 7 |
+| `client/core/utils` | 31 | 7 |
 | `client/core/utils/api` | 4 | 0 |
 | `client/core/utils/constants` | 4 | 0 |
 | `client/core/utils/containers` | 2 | 0 |
@@ -576,13 +576,13 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 30 | 0 |
+| `client/tests` | 32 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |
 | `client/tests/ssh` | 1 | 0 |
 | `client/tests/utils` | 3 | 1 |
-| `client/tests/webpack` | 4 | 2 |
+| `client/tests/webpack` | 5 | 2 |
 | `client/ui/controllers` | 22 | 11 |
 | `client/ui/controllers/api` | 6 | 3 |
 | `client/ui/controllers/qml` | 6 | 3 |
