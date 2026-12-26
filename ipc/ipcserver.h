@@ -53,6 +53,7 @@ public:
     virtual bool xrayStart(const QString& cfg) override;
     virtual bool xrayStop() override;
     virtual bool isTunnelLeft() override;
+    virtual bool endLeftTunnel() override;
     virtual bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) override;
     virtual bool stopNetworkCheck() override;
     virtual bool isAmneziaVpnConnected() override;

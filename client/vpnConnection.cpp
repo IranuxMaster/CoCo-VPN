@@ -516,8 +516,9 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 #ifdef AMNEZIA_DESKTOP
     // The kill switch of an app that ended while connected still protects the user. This start replaces that tunnel, so
     // it begins like a retry: if it fails, the traffic stays blocked until the user disconnects.
-    const bool isTakeOver = std::exchange(m_isFirstStart, false) && !m_trafficBlocked && isKillSwitchEnabled()
-            && canStartBlocked(container) && isTunnelLeft();
+    const bool isFirstStart = std::exchange(m_isFirstStart, false);
+    const bool isTakeOver = isFirstStart && !m_trafficBlocked && isKillSwitchEnabled() && canStartBlocked(container)
+            && isTunnelLeft();
     if (m_trafficBlocked || isTakeOver) {
         setServerAddress(hostName, m_remoteAddress);
     }
@@ -525,6 +526,21 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 #endif
 
     appendSplitTunnelingConfig();
+
+#ifdef AMNEZIA_DESKTOP
+    // The service itself replaces a tunnel when WireGuard starts. The other methods read the gateway and the DNS servers of
+    // this computer first, and those must not be the ones of the old tunnel.
+    if (isFirstStart && container != DockerContainer::WireGuard && !ContainerUtils::isAwgContainer(container)) {
+        if (isTakeOver && !XrayProtocol::holdTraffic(m_vpnConfiguration, false)
+            && !m_appSettingsRepository->isStrictKillSwitchEnabled()) {
+            // Without the block, the end of the old tunnel would open the internet.
+            m_isFirstStart = true;
+            refuseConnection(ErrorCode::TunnelNetworkSetupFailed);
+            return;
+        }
+        endLeftTunnel();
+    }
+#endif
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
     m_vpnProtocol.reset(VpnProtocol::factory(container, m_vpnConfiguration));
@@ -898,15 +914,29 @@ bool VpnConnection::isAmneziaVpnConnected() const
 }
 
 // Whether the service still has a tunnel of XRay, the DNS tunnel or WireGuard. Asked before the first start only: later it could be the end of this app's own.
+// No answer counts as yes, so that the start begins with the block.
 bool VpnConnection::isTunnelLeft() const
 {
 #ifdef Q_OS_WIN
     return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
         QRemoteObjectPendingReply<bool> reply = iface->isTunnelLeft();
-        return reply.waitForFinished(2000) && reply.returnValue();
+        return !reply.waitForFinished(2000) || reply.returnValue();
     });
 #else
     return false;
+#endif
+}
+
+// The service does what it is asked in order, so without an answer in time the old tunnel still ends before the new one starts.
+void VpnConnection::endLeftTunnel() const
+{
+#ifdef Q_OS_WIN
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
+        QRemoteObjectPendingReply<bool> reply = iface->endLeftTunnel();
+        if (!reply.waitForFinished(10000) || !reply.returnValue()) {
+            qWarning() << "VpnConnection::endLeftTunnel: no answer yet, or a tunnel is still there";
+        }
+    });
 #endif
 }
 

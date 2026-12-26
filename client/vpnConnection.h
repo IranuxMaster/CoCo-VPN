@@ -90,6 +90,7 @@ protected:
     virtual bool isAmneziaVpnConnected() const;
     virtual bool isKillSwitchEnabled() const;
     bool isTunnelLeft() const;
+    void endLeftTunnel() const;
     bool m_isFirstStart = true; // since the app was started
     void onAmneziaVpnState(bool isConnected);
     // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.

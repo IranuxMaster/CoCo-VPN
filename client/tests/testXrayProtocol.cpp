@@ -211,6 +211,7 @@ public:
         return listen(m_socks, 0) && listen(m_checkSocks, 1) && !m_world.isXrayBroken;
     }
     bool isTunnelLeft() override { return false; }
+    bool endLeftTunnel() override { return true; }
     bool xrayStop() override
     {
         m_world.note("xrayStop");

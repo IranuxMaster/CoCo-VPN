@@ -398,18 +398,7 @@ try {
         $probes = Start-Probes
         Start-Sleep -Seconds 3
         $app = Start-App @('--import', $other.Import, '--connect', '1')
-        $isThere = (Get-TunnelPage $other.PageIp 45) -eq $other.Token
-        Note "  a page through XRay beside AmneziaWG: $isThere"
-        Start-Sleep -Seconds 5
-        Test-ProbesCount
-        $app.Kill()
-        $app.WaitForExit()
-        $app = Start-App @('--connect', '0')
-        Start-Sleep -Seconds 10
-        Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) 'a page was fetched through AmneziaWG at the end'
-        Check (Invoke-AppButton $app 'Connected') 'the app can be disconnected at the end'
-        Test-ProbesSee 'at the end'
-        Test-NothingLeft
+        Test-TakeOver $other 'the app with XRay'
     }
     Check (-not $foreign.HasExited) 'a program of the same name in another folder is still running'
     Check (-not (Test-Path -LiteralPath $rescueMark)) 'the app, not the rescue task, ended the connection'

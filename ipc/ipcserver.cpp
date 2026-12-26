@@ -356,6 +356,20 @@ bool IpcServer::isTunnelLeft()
     return Xray::getInstance().isRunning();
 }
 
+bool IpcServer::endLeftTunnel()
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::endLeftTunnel";
+#endif
+
+    Xray::getInstance().endLeftTunnel();
+#ifdef Q_OS_WIN
+    return WindowsDaemon::instance()->endLeftTunnel();
+#else
+    return true;
+#endif
+}
+
 bool IpcServer::isAmneziaVpnConnected()
 {
 #ifdef Q_OS_WIN

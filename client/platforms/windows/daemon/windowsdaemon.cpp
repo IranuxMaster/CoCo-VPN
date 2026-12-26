@@ -113,6 +113,17 @@ bool WindowsDaemon::deactivateForReconnect() {
   return deactivate();
 }
 
+// For a new connection that is not one of WireGuard. If traffic is blocked for
+// it, the block stays.
+bool WindowsDaemon::endLeftTunnel() {
+  if (!hasTunnel()) {
+    return true;
+  }
+  logger.info() << "Ending the tunnel of an earlier connection";
+  QScopedValueRollback<bool> activating(m_activating, true);
+  return deactivate(false);
+}
+
 bool WindowsDaemon::isKillSwitchActive() const {
   return std::any_of(
       m_connections.cbegin(), m_connections.cend(),
