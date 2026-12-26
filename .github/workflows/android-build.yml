@@ -165,6 +165,9 @@ jobs:
       - name: Check the APK's native libraries
         run: python3 -I deploy/ci/android_libraries.py deploy/artifacts/*.apk
 
+      - name: Check the licences of the Go code
+        run: python3 deploy/licenses/go_licenses.py check android deploy/artifacts/*.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
