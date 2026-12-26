@@ -238,6 +238,21 @@ function Invoke-SetupPages([System.Diagnostics.Process]$program, [int]$seconds, 
     return $state
 }
 
+# On the command line nobody can answer, so both refuse at once: they do not wait, and the app and the block stay.
+function Test-CommandLineWhileBlocked([System.Diagnostics.Process]$app, [string]$internetIp, [string]$name) {
+    $runs = [ordered]@{
+        'install-blocked' = @($InstallerPath, @('install', '--root', "`"$cocoDir`"", '--accept-licenses', '--default-answer', '--confirm-command'))
+        'uninstall-blocked' = @((Join-Path $cocoDir 'maintenancetool.exe'), @('purge', '--default-answer', '--confirm-command'))
+    }
+    foreach ($run in $runs.Keys) {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $exit = Run $run $runs[$run][0] $runs[$run][1] 30 # -1 when it has not ended by then
+        Check ($exit -notin 0, -1) "${name}, ${run} on the command line: it refuses and ends by itself (exit code $exit, $([int]$watch.Elapsed.TotalSeconds) s)"
+        Check (-not $app.HasExited -and (Test-Path -LiteralPath $appExe)) "${name}, ${run} on the command line: the app is still there and runs"
+        Check (-not (Test-Internet $internetIp)) "${name}, ${run} on the command line: the internet is still blocked"
+    }
+}
+
 # The app sits in the tray with the internet blocked when the user installs CoCo again, or uninstalls it. Both ask for the
 # app to be closed; Quit in the tray asks its question, and after the answer both go on without another wait.
 function Test-InstallWhileBlocked {
@@ -265,6 +280,7 @@ function Test-InstallWhileBlocked {
             $peer = Start-Peer $peerExe 31892 $true
             $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
             $window = Get-AppWindow $app
+            if ($step -eq 'installing again') { Test-CommandLineWhileBlocked $app $internetIp $name }
             $file = if ($step -eq 'uninstalling') { Join-Path $cocoDir 'maintenancetool.exe' } else { $InstallerPath }
             $setup = Start-Process -FilePath $file -PassThru
             $state = Invoke-SetupPages $setup 180 {
