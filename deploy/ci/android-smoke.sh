@@ -208,10 +208,10 @@ change_settings() {
 save_logs() { change_settings saveLogs=true "logEnableDate=$(date +%FT%T)"; }
 
 # through_tunnel ADDRESS ANSWER: true when the emulator gets the text of the file ANSWER from an address that exists
-# only inside the VPN server. It says something first: XRay drops a connection that is closed on this side before it
-# carried any data, as nc does with an empty input.
+# only inside the VPN server. The input stays open: when nc closes its sending side, XRay ends the connection at once, on
+# a connection that carried no data yet and always with "mux", which the DNS tunnel uses.
 through_tunnel() {
-    timeout 20 adb shell "su shell sh -c 'echo question | nc -w 5 -W 5 $1 8000'" < /dev/null 2> /dev/null | tr -d '\r' > "$EVIDENCE/answer.txt" || true
+    timeout 20 adb shell "su shell nc -w 5 -W 5 $1 8000" < <(sleep 20) 2> /dev/null | tr -d '\r' > "$EVIDENCE/answer.txt" || true
     cmp -s "$EVIDENCE/answer.txt" "$2"
 }
 
