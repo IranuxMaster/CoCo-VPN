@@ -54,6 +54,7 @@ private:
     static QStringList systemDnsServers();
     static int freeLocalPort();
 
+    const QJsonObject m_configuration; // as given; start() may change the DNS servers in m_rawConfig
     QJsonObject m_clientConfig; // XRay client config with the "dnstt" block
     QString m_domain;
     QString m_publicKey;
