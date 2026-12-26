@@ -517,7 +517,7 @@ while ((Get-Date) -lt `$end) {
     Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
     # The same encrypted report on a branch: when GitHub has given this machine up, no log arrives.
     $body = @{ message = 'Temporary: an encrypted report'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\all.pem")) } | ConvertTo-Json
-    $name = "$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:GITHUB_RUN_ID.pem"
+    $name = "$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:COPY-$env:GITHUB_RUN_ID.pem"
     for ($i = 0; $i -lt 40; $i++) {
         try { $null = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/$name" -Method Put -Headers @{ Authorization = "Bearer $env:REPORT_TOKEN" } -Body $body -ContentType 'application/json' -TimeoutSec 20; break } catch { Start-Sleep -Seconds (3 + (Get-Random -Maximum 5)) }
     }
