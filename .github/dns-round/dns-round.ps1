@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('wireguard', 'awg', 'xray', 'xray-name', 'dnstt', 'openvpn')] [string]$Method,
     [ValidateSet('public', 'router')] [string]$Dns = 'public',
-    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer, [switch]$DnsFromServer,
+    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer, [ValidateSet('profile', 'server', 'none')] [string]$DnsFrom = 'profile',
     [ValidateSet('all', 'open', 'open-slow', 'sites')] [string]$Case = 'all')   # 0: as Windows set it
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -302,7 +302,7 @@ try {
         Check ($LASTEXITCODE -eq 0) 'the OpenVPN server is installed'
         $serverIdentity = New-OpenVpnIdentity 'server'; $clientIdentity = New-OpenVpnIdentity 'client'
         $serverConfig = @('dev tun', 'proto udp', 'lport 31886', 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
-            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'route 10.77.0.0 255.255.255.0', 'keepalive 2 8', $(if ($DnsFromServer) { "push `"dhcp-option DNS $dns1`"`npush `"dhcp-option DNS $dns2`"" } else { '' }), 'log /tmp/openvpn.log',
+            'ifconfig 10.77.0.1 10.77.0.2', 'ifconfig-pool 10.77.0.4 10.77.0.251', 'route 10.77.0.0 255.255.255.0', 'keepalive 2 8', $(if ($DnsFrom -eq 'server') { "push `"dhcp-option DNS $dns1`"`npush `"dhcp-option DNS $dns2`"" } else { '' }), 'log /tmp/openvpn.log',
             "peer-fingerprint $($clientIdentity.Fingerprint)", $serverIdentity.Text, '') -join "`n"
         [System.IO.File]::WriteAllText("$env:TEMP\server.conf", $serverConfig)
         $path = (& wsl.exe -d tunnelpeer -u root wslpath -a ("$env:TEMP\server.conf" -replace '\\', '/')).Trim()
@@ -310,7 +310,7 @@ try {
         Remove-Item -LiteralPath "$env:TEMP\server.conf"
         $wsl = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', '/tmp/xray-target', '-web', '198.51.100.7:80', '-dns', '1.1.1.1:53,1.0.0.1:53', '-token', $token -PassThru -WindowStyle Hidden
         $hostPart = ($address -replace '\.', '-') + '.sslip.io'
-        $data = @('client', 'dev tun', 'proto udp', "remote $hostPart 31886", 'nobind', 'persist-key', 'persist-tun', 'redirect-private local', $(if ($DnsFromServer) { '' } else { "dhcp-option DNS $dns1`ndhcp-option DNS $dns2" }),
+        $data = @('client', 'dev tun', 'proto udp', "remote $hostPart 31886", 'nobind', 'persist-key', 'persist-tun', 'redirect-private local', $(if ($DnsFrom -eq 'profile') { "dhcp-option DNS $dns1`ndhcp-option DNS $dns2" } else { '' }),
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, $(if ($ProfileAsOwnServer) { 'block-outside-dns' } else { '' }), '') -join "`n"
     } else {
         $address = Start-Machine
@@ -371,7 +371,7 @@ while ((Get-Date) -lt `$end) {
     # Nothing else asks meanwhile.
     Save-State 'at-connected'
     foreach ($family in 'IPv4', 'IPv6') {
-        Get-NetIPInterface -AddressFamily $family | Where-Object { $_.InterfaceAlias -in 'CoCoVPN', 'tun2' -or $_.InterfaceIndex -eq $route.InterfaceIndex -or $_.InterfaceAlias -like '*TAP*' } |
+        Get-NetIPInterface -AddressFamily $family | Where-Object { $_.InterfaceAlias -in 'CoCoVPN', 'tun2' -or $_.InterfaceIndex -eq $route.InterfaceIndex -or $_.InterfaceAlias -like 'Local Area Connection*' } |
             ForEach-Object { Mark "metric $family $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric), $($_.ConnectionState)" }
     }
     $own = Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -in 'CoCoVPN', 'tun2'
@@ -401,6 +401,7 @@ while ((Get-Date) -lt `$end) {
     Check ((Watch-Button $button 'Connect' 30) -gt 0) 'the app disconnects'
     Check (Wait-Internet $internetIp 15) 'the internet is there after that'
     Save-State 'disconnected'
+    Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'Local Area Connection*' | ForEach-Object { Mark "after the disconnect, metric IPv4 $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric)" }
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
     $from = Get-Now; Start-Sleep -Seconds 8

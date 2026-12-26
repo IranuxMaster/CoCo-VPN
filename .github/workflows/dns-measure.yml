@@ -1,16 +1,16 @@
 # Temporary: a measurement of DNS in the installed Windows app with the kill switch on, for the connection methods.
-name: DNS measure OpenVPN
+name: DNS measure OpenVPN without DNS
 
 on:
   push:
-    branches: [claude/measure-openvpn-3]
+    branches: [claude/measure-openvpn-4]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: dns-openvpn-3
+  group: dns-openvpn-none
   cancel-in-progress: true
 
 env:
@@ -28,7 +28,9 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { card: 25, own: 'false', case: all, pushed: 'true' }
+          - { card: 25, own: 'false', case: all, dns: none }
+          - { card: 25, own: 'true', case: all, dns: none }
+          - { card: 25, own: 'true', case: all, dns: server }
     env:
       INSTALLER_ARTIFACT: 17889703650
     steps:
@@ -66,4 +68,4 @@ jobs:
       - name: Round
         shell: pwsh
         run: |
-          & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method openvpn -CardMetric ${{ matrix.card }} -ProfileAsOwnServer:$${{ matrix.own }} -DnsFromServer:$${{ matrix.pushed || 'false' }} -Case ${{ matrix.case }}
+          & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method openvpn -CardMetric ${{ matrix.card }} -ProfileAsOwnServer:$${{ matrix.own }} -DnsFrom ${{ matrix.dns || 'profile' }} -Case ${{ matrix.case }}
