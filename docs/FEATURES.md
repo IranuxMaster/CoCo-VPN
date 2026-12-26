@@ -17,7 +17,7 @@ page in the same pull request.
 | IKEv2 | off | off | Cannot be installed or used to connect in this version. On a server that already has it, it can still be managed; not tried |
 | OpenVPN over Cloak, Shadowsocks | off | off | Can no longer be installed or used to connect. A profile or server that has one is still listed, marked "no longer supported", and Connect says why (`ContainerUtils::isUnsupportedContainer`) |
 | Shadowsocks over XRay | profiles only | profiles only | Not tried |
-| Kill switch, split tunnelling | on | split tunnelling; blocking is a setting of Android itself | Kill switch: in CI on Windows with AmneziaWG, XRay and OpenVPN, also with all traffic in the tunnel; not with WireGuard from the app or the DNS tunnel. Split tunnelling: the app connects with it on; that a chosen app or site goes past the VPN is not tried on Windows. On the Android emulator the DNS tunnel ran for one chosen app |
+| Kill switch, split tunnelling | on; only sites can be chosen, choosing apps is not offered on Windows in this version | split tunnelling; blocking is a setting of Android itself | Kill switch: in CI on Windows with AmneziaWG, XRay and OpenVPN, also with all traffic in the tunnel; not with WireGuard from the app or the DNS tunnel. Split tunnelling: that a chosen site goes past the VPN is not tried. On the Android emulator the DNS tunnel ran for one chosen app |
 
 ## Your own server
 

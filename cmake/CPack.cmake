@@ -104,6 +104,8 @@ if(WIN32)
     install(FILES
         ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_install.cmd
         ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_uninstall.cmd
+        ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md
+        ${CMAKE_SOURCE_DIR}/deploy/licenses/GO-LICENSES.txt
         DESTINATION "."
         COMPONENT AmneziaVPN
     )

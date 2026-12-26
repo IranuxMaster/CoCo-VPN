@@ -94,3 +94,47 @@ function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
 }
+
+# The server goes silent while the app is connected, with the kill switch off, and the computer wakes up: the app connects
+# again, gets no answer and gives up. It must say in Persian that the VPN protects nothing any more, and leave nothing.
+# Only the address of the test server goes through this tunnel, so the internet is there all the time.
+function Test-LostServer([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
+    Start-Round $name
+    $peer = $null; $app = $null; $silent = $null
+    $internetIp = Get-InternetIp
+    try {
+        $peer = Start-Peer $peerExe $port $true
+        $config = $peer.Config
+        $app = Start-AppForService $config $localIp 'fa_IR' $false
+        Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected"
+        Start-Sleep -Seconds 3
+        $before = Get-TunnelProcessId
+        $service = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
+
+        $peer.Process.Kill()
+        Wait-Exit $peer.Process
+        $silent = [System.Net.Sockets.UdpClient]::new($port) # keeps the port open, so that nothing at all comes back
+        Check (Test-AppText $app 'متصل') "${name}: the app still shows the connection"
+        $answer = Invoke-PowerWindow -Resume
+        Check ($answer -eq 'windows: 1, sent: True True') "${name}: the service was told about the wake-up ($answer)"
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        for ($i = 0; $i -lt 60 -and (Get-TunnelProcessId) -in 0, $before; $i++) { Start-Sleep -Milliseconds 300 }
+        Check ((Get-TunnelProcessId) -notin 0, $before) "${name}: the app tries to connect again"
+        Check (Wait-AppText $app 'دیگر از اینترنت شما محافظت نمی‌کند' 75) "${name}: it says in Persian that the VPN protects nothing any more"
+        Note "  MEASURE seconds from the wake-up to the message: $([int]$watch.Elapsed.TotalSeconds)"
+        $null = Save-Screenshot 'lost-server-fa.png' -InLog
+        Check ($silent.Available -gt 0) "${name}: it had asked the server"
+        Check (Wait-TunnelGone) "${name}: no tunnel is left"
+        Check (Test-Internet $internetIp) "${name}: the internet is open"
+        Check (Wait-Lookup 10) "${name}: names can be looked up"
+        Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed"
+        Start-Sleep -Seconds 2
+        Check (-not (Test-AppText $app 'دیگر از اینترنت شما محافظت نمی‌کند')) "${name}: the message is gone"
+        Check ([int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId -eq $service) "${name}: the service is still the same process"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($silent) { $silent.Dispose() }
+        Clear-BlockedApp $app $peer $internetIp
+    }
+}
