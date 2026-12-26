@@ -25,6 +25,7 @@ public:
     // CoCo: a retry from the blocked state must not open the firewall first.
     void stopForReconnect() override;
     bool keepTrafficBlocked() override;
+    void leaveTrafficBlock() override;
 
     ErrorCode prepare() override;
     static QString defaultConfigFileName();

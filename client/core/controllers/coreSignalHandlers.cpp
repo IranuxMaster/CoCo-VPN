@@ -386,6 +386,9 @@ void CoreSignalHandlers::initStrictKillSwitchHandler()
         }
     });
 
+    connect(m_coreController->m_connectionUiController, &ConnectionUiController::closeApplicationRequested,
+            m_coreController->m_pageController, &PageController::closeApplication);
+
     // Without a server the app shows the setup page, which has no way to end the block.
     auto endBlockWithoutServers = [this]() {
         if (m_coreController->m_serversRepository->serversCount() == 0
@@ -474,6 +477,8 @@ void CoreSignalHandlers::initNotificationHandler()
             static_cast<void (ConnectionUiController::*)()>(&ConnectionUiController::openConnection));
     connect(m_coreController->m_notificationHandler, &NotificationHandler::disconnectRequested, m_coreController->m_connectionUiController,
             &ConnectionUiController::closeConnection);
+    connect(m_coreController->m_notificationHandler, &NotificationHandler::closeApplicationRequested,
+            m_coreController->m_connectionUiController, &ConnectionUiController::closeApplication);
     connect(m_coreController, &CoreController::translationsUpdated, m_coreController->m_notificationHandler, &NotificationHandler::onTranslationsUpdated);
 
     auto* trayHandler = qobject_cast<SystemTrayNotificationHandler*>(m_coreController->m_notificationHandler);

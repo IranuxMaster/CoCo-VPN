@@ -4525,7 +4525,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="60"/>
         <source>This list came from the backup you restored. Requests to these servers can go outside the VPN.</source>
-        <translation>این فهرست از پشتیبانی آمده که بازگردانده‌اید. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
+        <translation>این فهرست از فایل پشتیبانی که بازیابی کردید آمده است. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>
@@ -7626,6 +7626,26 @@ Remove it from the app?</source>
         <location filename="../ui/qml/main2.qml" line="0"/>
         <source>Connect anyway</source>
         <translation>با این حال وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Close CoCo VPN?</source>
+        <translation>⁦CoCo VPN⁩ بسته شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Your internet is blocked by KillSwitch. If you close CoCo VPN, your internet opens without the VPN.</source>
+        <translation>«قطع اضطراری اینترنت» اینترنت شما را بسته است. اگر ⁦CoCo VPN⁩ را ببندید، اینترنت شما بدون ⁦VPN⁩ باز می‌شود.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Stay</source>
+        <translation>می‌مانم</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Close and open the internet</source>
+        <translation>بستن و باز کردن اینترنت</translation>
     </message>
 </context>
 <context>

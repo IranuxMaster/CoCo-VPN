@@ -35,6 +35,7 @@
 
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serverConfigUtils.h"
+#include "logger.h"
 #include "vpnConnection.h"
 
 using namespace ProtocolUtils;
@@ -653,7 +654,12 @@ void VpnConnection::handleServiceLoss()
         showServiceLoss();
     }
     if (m_isServiceRunning) {
-        run(Operation::StateChange, [this] { blockAfterServiceLoss(); });
+        run(Operation::StateChange, [this] {
+            blockAfterServiceLoss();
+            if (m_serviceLoss == ServiceLoss::None && !m_pendingAction && isKillSwitchEnabled() && !m_trafficBlocked) {
+                refuseConnection(ErrorCode::ServiceStopped); // the message before this one has announced a block
+            }
+        });
     }
 }
 
@@ -669,19 +675,32 @@ void VpnConnection::showServiceLoss()
 }
 
 // The new service knows nothing of the connection or of a block. With the kill switch on it gets the block that also
-// follows a lost connection, and the user goes on from there.
+// follows a lost connection, and the user goes on from there. The programs and routes of the old tunnel can still be
+// there; they end under the block.
 void VpnConnection::blockAfterServiceLoss()
 {
     m_serviceLoss = ServiceLoss::Handled;
-    if (m_vpnProtocol) {
-        m_vpnProtocol->disconnect(this);
-        m_vpnProtocol->stop(); // before the block, which it could end
-        m_vpnProtocol.reset();
+    if (m_appSettingsRepository && m_appSettingsRepository->isSaveLogs()) {
+        Logger::setServiceLogsEnabled(true); // the new service writes none until it is told so
     }
     const bool isBlocked = isKillSwitchEnabled() && blockTraffic();
-    if (m_serviceLoss == ServiceLoss::Handled) { // otherwise the service has ended again, and its return starts this again
+    if (m_serviceLoss != ServiceLoss::Handled) {
+        return; // the service has ended again, and its return starts this again
+    }
+    setTrafficBlocked(isBlocked); // the end of the old tunnel can take a while, and a block needs its notice
+    if (m_vpnProtocol) {
+        m_vpnProtocol->disconnect(this);
+        if (isBlocked) {
+            m_vpnProtocol->leaveTrafficBlock();
+        }
+        m_vpnProtocol->stop();
+        m_vpnProtocol.reset();
+    }
+    endLeftTunnel();
+    if (m_serviceLoss == ServiceLoss::Handled) {
         m_serviceLoss = ServiceLoss::None;
-        setTrafficBlocked(isBlocked);
+    } else {
+        setTrafficBlocked(false); // it has ended with the service
     }
 }
 

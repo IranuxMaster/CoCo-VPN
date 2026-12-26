@@ -5,7 +5,12 @@
 # change it. A folder that is not empty and that others can write to is refused with exit code 2.
 # -Fixed are folders that the installer framework has built in (cmake/CPack.cmake reads them from it). Missing ones are made
 # empty and with the same rights. One that others can write to is moved aside, never deleted.
-param([string]$Target, [string[]]$Fixed = @())
+#
+# With -Last it runs once more, after the installer's last file. The installer moves some files in from the folder for
+# temporary files, and a file that is moved keeps its rights. What others could change gets the owner and the rights that the
+# folder passes on, and such a file is replaced by a copy of it. Everything else stays as it is, also what is stricter than the
+# folder. Links are named and left alone. The service has the same rule (protectedfolder.cpp).
+param([string]$Target, [string[]]$Fixed = @(), [switch]$Last)
 
 $ErrorActionPreference = 'Stop'
 $trusted = 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464' # the last: TrustedInstaller
@@ -29,6 +34,62 @@ function Test-Open([string]$path) {
 
 function Test-Empty([string]$path) { return @(Get-ChildItem -LiteralPath $path -Force).Count -eq 0 }
 
+# What the folder above passes on, and nothing else.
+function Reset-Rights($item) {
+    if ($item.PSIsContainer) {
+        $security = New-Object Security.AccessControl.DirectorySecurity
+        $security.SetSecurityDescriptorSddlForm('O:BAD:AI', 'Owner, Access')
+        [IO.Directory]::SetAccessControl($item.FullName, $security)
+    } else {
+        $security = New-Object Security.AccessControl.FileSecurity
+        $security.SetSecurityDescriptorSddlForm('O:BAD:AI', 'Owner, Access')
+        [IO.File]::SetAccessControl($item.FullName, $security)
+    }
+}
+
+# Whether the owner or an entry of the file or folder gives others more than reading.
+function Test-Changeable($item) {
+    $sid = [Security.Principal.SecurityIdentifier]
+    $acl = if ($item.PSIsContainer) { [IO.Directory]::GetAccessControl($item.FullName) } else { [IO.File]::GetAccessControl($item.FullName) }
+    if ($acl.GetOwner($sid).Value -notin $trusted) { return $true }
+    return @($acl.GetAccessRules($true, $true, $sid) | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $trusted -and ([int]$_.FileSystemRights -band -bnot $harmless)
+    }).Count -gt 0
+}
+
+# A program that has the old file open keeps the old file, not the new one.
+function Update-File([string]$path) {
+    $copy = $path + '.new-' + [guid]::NewGuid().ToString('N')
+    $old = $path + '.old-' + [guid]::NewGuid().ToString('N')
+    [IO.File]::Copy($path, $copy)
+    try {
+        [IO.File]::Move($path, $old)
+        try { [IO.File]::Move($copy, $path) } catch { [IO.File]::Move($old, $path); throw }
+    } catch {
+        [IO.File]::Delete($copy)
+        throw
+    }
+    [IO.File]::Delete($old)
+}
+
+function Reset-Content([string]$top) {
+    $replaced = 0
+    $reset = 0
+    $failed = 0
+    $folders = New-Object Collections.Generic.Queue[string]
+    $folders.Enqueue($top)
+    while ($folders.Count -gt 0) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $folders.Dequeue() -Force)) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { Write-Output "a link, left alone: $($item.Name)"; continue }
+            if ($item.PSIsContainer) { $folders.Enqueue($item.FullName) }
+            try { if (-not (Test-Changeable $item)) { continue } } catch { $failed++; Write-Output "rights not read: $($item.Name)"; continue }
+            try { if (-not $item.PSIsContainer) { Update-File $item.FullName; $replaced++ } } catch { $failed++; Write-Output "not replaced: $($item.Name)" }
+            try { Reset-Rights $item; $reset++ } catch { $failed++; Write-Output "rights not set: $($item.Name)" }
+        }
+    }
+    Write-Output "rights set: $reset, replaced files: $replaced, failed: $failed"
+}
+
 function New-Protection {
     $security = New-Object Security.AccessControl.DirectorySecurity
     $security.SetSecurityDescriptorSddlForm($rights, 'Owner, Group, Access')
@@ -36,6 +97,12 @@ function New-Protection {
 }
 
 try {
+    if ($Last) {
+        if ((Get-Item -LiteralPath $Target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 2 }
+        [IO.Directory]::SetAccessControl($Target, (New-Protection))
+        Reset-Content $Target
+        exit 0
+    }
     $isOpen = Test-Open $Target
     if ($isOpen -and ((Get-Item -LiteralPath $Target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { exit 2 }
     if ($isOpen -and -not (Test-Empty $Target)) { exit 2 }

@@ -10,6 +10,8 @@
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QUuid>
+#include <string>
+#include <vector>
 
 #include "logger.h"
 #include "opensslFolders.h"
@@ -117,6 +119,156 @@ bool prepare(const QString& path, bool isReadable) {
   return isProtected(path, isReadable);
 }
 
+bool isTrustedOwner(PSID sid) {
+  if (isSystemOrAdministrators(sid)) {
+    return true;
+  }
+  // Windows itself (TrustedInstaller) owns folders like Program Files.
+  LPWSTR text = nullptr;
+  if (!ConvertSidToStringSidW(sid, &text)) {
+    return false;
+  }
+  auto freeText = qScopeGuard([&] { LocalFree(text); });
+  return wcscmp(text,
+                L"S-1-5-80-956008885-3418522649-1831038044-1853292631-"
+                L"2271478464") == 0;
+}
+
+// Whether only the system and administrators can change the file or folder
+// itself. Entries that only what is made in a folder takes over count, too.
+bool isUnchangeableByOthers(const std::wstring& path) {
+  PSID owner = nullptr;
+  PACL acl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (GetNamedSecurityInfoW(
+          path.c_str(), SE_FILE_OBJECT,
+          OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+          nullptr, &acl, nullptr, &descriptor) != ERROR_SUCCESS) {
+    return false;
+  }
+  auto freeDescriptor = qScopeGuard([&] { LocalFree(descriptor); });
+  // Without a list everybody may do everything.
+  if (!owner || !acl || !isTrustedOwner(owner)) {
+    return false;
+  }
+  constexpr DWORD READ_ONLY = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE |
+                              GENERIC_READ | GENERIC_EXECUTE;
+  for (DWORD i = 0; i < acl->AceCount; ++i) {
+    ACCESS_ALLOWED_ACE* ace = nullptr;
+    if (!GetAce(acl, i, reinterpret_cast<void**>(&ace))) {
+      return false;
+    }
+    if (ace->Header.AceType == ACCESS_DENIED_ACE_TYPE) {
+      continue;
+    }
+    if (ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE ||
+        ((ace->Mask & ~READ_ONLY) && !isTrustedOwner(&ace->SidStart))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// The folder gets the rights that the installer gives it, and what is in it
+// takes them over.
+bool setInstallationRights(std::wstring path, bool isTop) {
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          READABLE_RIGHTS, SDDL_REVISION_1, &descriptor, nullptr)) {
+    return false;
+  }
+  auto freeDescriptor = qScopeGuard([&] { LocalFree(descriptor); });
+  PSID owner = nullptr;
+  PACL acl = nullptr;
+  BOOL isDefault = FALSE;
+  BOOL hasAcl = FALSE;
+  ACL nothing = {};
+  if (!GetSecurityDescriptorOwner(descriptor, &owner, &isDefault) ||
+      !GetSecurityDescriptorDacl(descriptor, &hasAcl, &acl, &isDefault) ||
+      !InitializeAcl(&nothing, sizeof(nothing), ACL_REVISION)) {
+    return false;
+  }
+  return SetNamedSecurityInfoW(
+             path.data(), SE_FILE_OBJECT,
+             OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION |
+                 (isTop ? PROTECTED_DACL_SECURITY_INFORMATION
+                        : UNPROTECTED_DACL_SECURITY_INFORMATION),
+             owner, nullptr, isTop ? acl : &nothing, nullptr) == ERROR_SUCCESS;
+}
+
+// Puts a copy in the place of the file. A program that has the old file open
+// keeps the old one. A copy gets the rights that the folder passes on.
+bool replaceByCopy(const std::wstring& path) {
+  const std::wstring id =
+      QUuid::createUuid().toString(QUuid::Id128).toStdWString();
+  const std::wstring copy = path + L".new-" + id;
+  const std::wstring old = path + L".old-" + id;
+  if (!CopyFileW(path.c_str(), copy.c_str(), TRUE)) {
+    return false;
+  }
+  if (!MoveFileExW(path.c_str(), old.c_str(), 0)) {
+    DeleteFileW(copy.c_str());
+    return false;
+  }
+  if (!MoveFileExW(copy.c_str(), path.c_str(), 0)) {
+    MoveFileExW(old.c_str(), path.c_str(), 0);
+    DeleteFileW(copy.c_str());
+    return false;
+  }
+  if (!DeleteFileW(old.c_str())) {
+    // A program that runs, perhaps this one.
+    setInstallationRights(old, false);
+    MoveFileExW(old.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+  }
+  return true;
+}
+
+struct RepairCount {
+  int repaired = 0;
+  int left = 0;
+};
+
+void repair(const std::wstring& path, bool isTop, RepairCount& count) {
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES) {
+    ++count.left;
+    return;
+  }
+  // The installer makes no links, and what one leads to is not ours.
+  if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+    logger.warning() << "A link in the installation folder is left alone:"
+                     << QFileInfo(QString::fromStdWString(path)).fileName();
+    return;
+  }
+  const bool isFolder = attributes & FILE_ATTRIBUTE_DIRECTORY;
+  if (!isUnchangeableByOthers(path)) {
+    const bool isReplaced = isFolder || replaceByCopy(path);
+    const bool isRepaired = setInstallationRights(path, isTop) && isReplaced &&
+                            isUnchangeableByOthers(path);
+    ++(isRepaired ? count.repaired : count.left);
+  }
+  if (!isFolder) {
+    return;
+  }
+  WIN32_FIND_DATAW entry;
+  HANDLE search = FindFirstFileW((path + L"\\*").c_str(), &entry);
+  if (search == INVALID_HANDLE_VALUE) {
+    ++count.left;
+    return;
+  }
+  // All names first, because copies come and go meanwhile.
+  std::vector<std::wstring> names;
+  do {
+    names.push_back(entry.cFileName);
+  } while (FindNextFileW(search, &entry));
+  FindClose(search);
+  for (const std::wstring& name : names) {
+    if (name != L"." && name != L"..") {
+      repair(path + L"\\" + name, false, count);
+    }
+  }
+}
+
 // Beside the program, in the installation folder.
 QString privateFolder() {
   return QString::fromStdWString(opensslFolders::programFolder() + L"\\run");
@@ -148,6 +300,15 @@ QString ProtectedFolder::writePrivateFile(const QByteArray& content) {
     return QString();
   }
   return path;
+}
+
+void ProtectedFolder::repairInstallationFolder() {
+  RepairCount count;
+  repair(opensslFolders::programFolder(), true, count);
+  if (count.repaired > 0 || count.left > 0) {
+    logger.warning() << "Rights in the installation folder repaired:"
+                     << count.repaired << "not repaired:" << count.left;
+  }
 }
 
 void ProtectedFolder::removePrivateFiles() {

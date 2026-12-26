@@ -2,17 +2,22 @@
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include "amneziaApplication.h"
+#include "core/controllers/connectionController.h"
+#include "ui/controllers/connectionUiController.h"
 #include "ui/controllers/languageUiController.h"
 #include "ui/controllers/qml/pageController.h"
 #include "ui/controllers/settingsUiController.h"
+#include "ui/utils/notificationHandler.h"
 #include "version.h"
 
-// Turning the kill switch off, in the real window with the real page, question and translations. Settings go to a
-// temporary folder, and there is no background service.
+// The questions before the kill switch is turned off and before the app is closed while the internet is blocked, in the
+// real window with the real page, question and translations. Settings go to a temporary folder, and there is no
+// background service.
 class TestKillSwitchQuestion : public QObject
 {
     Q_OBJECT
@@ -96,10 +101,55 @@ class TestKillSwitchQuestion : public QObject
         QVERIFY(!warning());
     }
 
+    // Each of these is the safe answer.
+    void giveAnswer(const QString &answer) const
+    {
+        if (answer == "the button") {
+            click(m_window->activeFocusItem());
+        } else if (answer == "Enter") {
+            QTest::keyClick(m_window, Qt::Key_Return);
+        } else if (answer == "Escape") {
+            QTest::keyClick(m_window, Qt::Key_Escape);
+        } else {
+            QTest::mouseClick(m_window, Qt::LeftButton, {}, { m_window->width() / 2, 20 });
+        }
+    }
+
+    static Texts closeTextsOf(LanguageSettings::AvailableLanguageEnum language)
+    {
+        if (language == LanguageSettings::AvailableLanguageEnum::Persian) {
+            return { "\u2066CoCo VPN\u2069 بسته شود؟",
+                     "«قطع اضطراری اینترنت» اینترنت شما را بسته است. اگر \u2066CoCo VPN\u2069 را ببندید، اینترنت شما بدون "
+                     "\u2066VPN\u2069 باز می‌شود.",
+                     "می‌مانم", "بستن و باز کردن اینترنت" };
+        }
+        return { "Close CoCo VPN?",
+                 "Your internet is blocked by KillSwitch. If you close CoCo VPN, your internet opens without the VPN.", "Stay",
+                 "Close and open the internet" };
+    }
+
+    // As after a failed connection
+    void setBlocked(bool isBlocked) const
+    {
+        auto *connections = m_connection->parent()->findChild<ConnectionController *>();
+        QVERIFY(connections);
+        emit connections->trafficBlockedChanged(isBlocked);
+        QCOMPARE(m_connection->isTrafficBlocked(), isBlocked);
+    }
+
+    // "Quit" in the tray menu
+    void quitFromTray() const
+    {
+        auto *tray = m_connection->parent()->findChild<NotificationHandler *>();
+        QVERIFY(tray);
+        emit tray->closeApplicationRequested();
+    }
+
     static constexpr int settleMs = 400; // the drawer moves for 200 ms
 
     QQuickWindow *m_window = nullptr;
     SettingsUiController *m_settings = nullptr;
+    ConnectionUiController *m_connection = nullptr;
 
 private slots:
     void initTestCase()
@@ -108,6 +158,8 @@ private slots:
         QVERIFY(m_window);
         m_settings = controller<SettingsUiController>("SettingsController");
         QVERIFY(m_settings);
+        m_connection = controller<ConnectionUiController>("ConnectionController");
+        QVERIFY(m_connection);
         m_window->show();
         m_window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(m_window));
@@ -130,6 +182,7 @@ private slots:
         if (isAsked()) {
             QMetaObject::invokeMethod(question(), "closeTriggered");
         }
+        setBlocked(false);
         QTest::qWait(settleMs);
     }
 
@@ -189,15 +242,7 @@ private slots:
             pressAndWaitForQuestion();
             QCOMPARE(m_window->activeFocusItem(), itemWith(question(), "clickedFunc"));
             QCOMPARE(m_window->activeFocusItem()->property("text").toString(), texts.keep);
-            if (answer == "the button") {
-                click(m_window->activeFocusItem());
-            } else if (answer == "Enter") {
-                QTest::keyClick(m_window, Qt::Key_Return);
-            } else if (answer == "Escape") {
-                QTest::keyClick(m_window, Qt::Key_Escape);
-            } else {
-                QTest::mouseClick(m_window, Qt::LeftButton, {}, { m_window->width() / 2, 20 });
-            }
+            giveAnswer(answer);
             QTRY_VERIFY(!isAsked());
             QTest::qWait(settleMs);
             QVERIFY(page());
@@ -214,6 +259,73 @@ private slots:
         QVERIFY(killSwitch()->property("checked").toBool());
         QTRY_VERIFY(isAsked());
         QVERIFY(m_settings->isKillSwitchEnabled());
+    }
+
+    void closingAsksWhileBlocked_data() { asksEveryTime_data(); }
+
+    void closingAsksWhileBlocked()
+    {
+        QFETCH(LanguageSettings::AvailableLanguageEnum, language);
+        controller<LanguageUiController>("LanguageUiController")->changeLanguage(language);
+        const Texts texts = closeTextsOf(language);
+        QSignalSpy close(m_connection, &ConnectionUiController::closeApplicationRequested);
+        setBlocked(true);
+
+        // Twice in a row, and with the window hidden
+        m_window->hide();
+        QTest::qWait(settleMs);
+        quitFromTray();
+        quitFromTray();
+        QTRY_VERIFY(m_window->isVisible() && m_window->isActive());
+        QTRY_VERIFY(isAsked());
+        quitFromTray();
+        QTest::qWait(settleMs);
+        QVERIFY(isAsked());
+        QCOMPARE(question()->property("headerText").toString(), texts.title);
+        QCOMPARE(question()->property("descriptionText").toString(), texts.text);
+        QVERIFY(button(texts.keep)->mapToScene({}).y() < button(texts.turnOff)->mapToScene({}).y());
+        QCOMPARE(close.count(), 0);
+
+        click(button(texts.turnOff));
+        QTRY_VERIFY(!isAsked());
+        QCOMPARE(close.count(), 1);
+        m_window->show(); // the test goes on after the app has closed its window
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+    }
+
+    void stayingChangesNothing_data() { staysOnUnlessTurnedOff_data(); }
+
+    void stayingChangesNothing()
+    {
+        QFETCH(QString, answer);
+        controller<LanguageUiController>("LanguageUiController")->changeLanguage(LanguageSettings::AvailableLanguageEnum::English);
+        const Texts texts = closeTextsOf(LanguageSettings::AvailableLanguageEnum::English);
+        QSignalSpy close(m_connection, &ConnectionUiController::closeApplicationRequested);
+        setBlocked(true);
+
+        for (int i = 0; i < 2; ++i) {
+            quitFromTray();
+            QTRY_VERIFY(isAsked());
+            QTest::qWait(settleMs);
+            QCOMPARE(m_window->activeFocusItem(), itemWith(question(), "clickedFunc"));
+            QCOMPARE(m_window->activeFocusItem()->property("text").toString(), texts.keep);
+            giveAnswer(answer);
+            QTRY_VERIFY(!isAsked());
+            QTest::qWait(settleMs);
+            QCOMPARE(close.count(), 0);
+            QVERIFY(m_window->isVisible());
+            QVERIFY(page());
+            QVERIFY(m_connection->isTrafficBlocked());
+        }
+    }
+
+    void closingAsksNothingOtherwise()
+    {
+        QSignalSpy close(m_connection, &ConnectionUiController::closeApplicationRequested);
+        quitFromTray();
+        QCOMPARE(close.count(), 1);
+        QTest::qWait(settleMs);
+        QVERIFY(!isAsked());
     }
 };
 

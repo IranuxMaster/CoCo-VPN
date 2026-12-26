@@ -398,6 +398,7 @@ bool IpcServer::endLeftTunnel()
 
     Xray::getInstance().endLeftTunnel();
 #ifdef Q_OS_WIN
+    Utils::killProcessByName(Utils::openVpnExecPath()); // only the one of this installation
     return WindowsDaemon::instance()->endLeftTunnel();
 #else
     return true;

@@ -3,12 +3,14 @@
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
 # itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, a wake-up
-# (windows-wake.ps1) and a service that starts again (windows-service-return.ps1). Not covered: the app's other
+# (windows-wake.ps1), a service that starts again (windows-service-return.ps1) and Quit in the tray while the internet is
+# blocked (windows-quit.ps1). Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
 
 . (Join-Path $PSScriptRoot 'windows-wake.ps1')
 . (Join-Path $PSScriptRoot 'windows-service-return.ps1')
+. (Join-Path $PSScriptRoot 'windows-quit.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -292,12 +294,13 @@ function Test-Internet([string]$ip) {
 }
 
 # Tries an address again and again in the background until Stop-Probe, which returns the number of tries and of successes.
-function Start-Probe([string]$ip) {
+# With an own address, it starts from there, so Windows sends it by that network card.
+function Start-Probe([string]$ip, [string]$from = '0.0.0.0') {
     $state = [hashtable]::Synchronized(@{ Stop = $false; Tries = 0; Successes = 0 })
-    $job = Start-ThreadJob -ArgumentList $ip, $state -ScriptBlock {
-        param($ip, $state)
+    $job = Start-ThreadJob -ArgumentList $ip, $state, $from -ScriptBlock {
+        param($ip, $state, $from)
         while (-not $state.Stop) {
-            $client = New-Object System.Net.Sockets.TcpClient
+            $client = [System.Net.Sockets.TcpClient]::new([System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse($from), 0))
             try { if ($client.ConnectAsync($ip, 443).Wait(500) -and $client.Connected) { $state.Successes++ } } catch { } finally { $client.Dispose() }
             $state.Tries++
             Start-Sleep -Milliseconds 100
@@ -520,7 +523,7 @@ function Test-KillSwitchPage {
             $isShown = $false
             for ($y = 700; $y -ge 420 -and -not $isShown; $y -= 40) {
                 Invoke-AppClick $app 300 $y
-                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از پشتیبانی آمده' } else { 'This list came from the backup' })
+                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از فایل پشتیبانی' } else { 'This list came from the backup' })
             }
             $null = Save-Screenshot "allowed-dns-$language.png" -InLog
             Check $isShown "${name}, ${language}: the list of allowed DNS servers says that it came from a backup"
@@ -1146,6 +1149,7 @@ function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, 
         } while (-not $isBlocked -and $watch.Elapsed.TotalSeconds -lt 20)
         $seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         $null = Stop-Probe $probe
+        Test-ServiceBlockTime $name (Get-ServiceBlock 5)
         Check ($isBlocked -and $seconds -le 10) "${name}: the internet is blocked within 10 s of the service's return ($seconds s)"
         Check (-not (Test-Internet $internetIp)) "${name}: no page loads"
         Check (Wait-AppText $app 'به‌طور غیرمنتظره متوقف شد' 20) "${name}: the app says that the service stopped"
@@ -1158,6 +1162,7 @@ function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connects from inside the block"
 
         Restart-ServiceProcess
+        Test-ServiceBlockTime "$name, the second time" (Get-ServiceBlock 10)
         Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed the second time"
         Start-Sleep -Seconds 5
         Check (-not (Test-Internet $internetIp)) "${name}: blocked the second time"
@@ -1239,6 +1244,9 @@ function Test-AllTunnels {
         Wait-OnlineBreak
         # It removes the imported servers.
         Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
+        Test-QuitWhileBlocked 'Quit while the internet is blocked' $peerExe $localIp 31892
         Start-Round 'a break with the internet open' 120
         Wait-OnlineBreak
         # Ten times, because the service must not end by itself in any of them. It removes the servers too.

@@ -54,6 +54,7 @@ public:
     void stop() override
     {
         ++stops;
+        steps << (leavesBlock ? "end the tunnel" : "end the tunnel and open the internet");
         isStopping = true;
         isWaiting = false;
         // OpenVPN and IKEv2 report both states, WireGuard and XRay only the last one.
@@ -65,8 +66,11 @@ public:
         isStopping = false;
     }
 
+    void leaveTrafficBlock() override { leavesBlock = true; }
     bool isWaitingForServer() const override { return isWaiting; }
 
+    QStringList steps; // what has been asked of the service, also by FakeConnection
+    bool leavesBlock = false;
     bool answers = true;
     bool waits = false; // the server of a reconnect has not answered yet
     bool isWaiting = false;
@@ -110,13 +114,16 @@ public:
     bool blockTraffic() override
     {
         ++blocks;
+        steps << "block";
         if (const auto action = std::exchange(duringTheBlock, nullptr)) {
             action();
         }
         return canBlock;
     }
+    void endLeftTunnel() override { steps << "end what is left"; }
+    QStringList steps;
     int blocks = 0;
-    bool canBlock = true; // not with the strict kill switch, which blocks by itself
+    bool canBlock = true; // the service's answer; no when it blocks by itself (strict)
     std::function<void()> duringTheBlock;
     QString uplink() const override { return network; }
 
@@ -843,22 +850,18 @@ private slots:
     {
         QTest::addColumn<bool>("killSwitch");
         QTest::addColumn<bool>("isLost");
-        QTest::addColumn<bool>("canBlock");
         QTest::addColumn<bool>("isBlocked");
-        QTest::newRow("connected") << true << false << true << true;
-        QTest::newRow("connected, kill switch off") << false << false << true << false;
-        QTest::newRow("connected, strict kill switch") << true << false << false << false;
-        QTest::newRow("a block was shown") << true << true << true << true;
+        QTest::newRow("connected") << true << false << true;
+        QTest::newRow("connected, kill switch off") << false << false << false;
+        QTest::newRow("a block was shown") << true << true << true;
     }
 
     void theServiceIsBack()
     {
         QFETCH(bool, killSwitch);
         QFETCH(bool, isLost);
-        QFETCH(bool, canBlock);
         QFETCH(bool, isBlocked);
         m_connection->killSwitch = killSwitch;
-        m_connection->canBlock = canBlock;
         QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
         if (isLost) {
             emit m_protocol->trafficBlockedChanged(true);
@@ -878,7 +881,7 @@ private slots:
         m_connection->onServiceState(true);
         m_connection->reconnectToVpn();
         QTRY_COMPARE(m_protocol->stops, 1);
-        QCOMPARE(m_connection->blocks, killSwitch ? 1 : 0);
+        QCOMPARE(m_connection->blocks, isBlocked ? 1 : 0);
         QCOMPARE(blocked.count(), isBlocked ? 1 : 0);
         m_connection->reconnectToVpn();
         QTest::qWait(50);
@@ -918,11 +921,81 @@ private slots:
         QTRY_COMPARE(m_connection->blocks, 1);
         QTest::qWait(50);
         QCOMPARE(blocked.count(), 0);
+        QCOMPARE(m_protocol->stops, 0); // only under a block
 
         m_connection->canBlock = true;
         m_connection->onServiceState(true);
         QTRY_COMPARE(blocked.count(), 1);
         QCOMPARE(m_connection->blocks, 2);
+        QCOMPARE(m_protocol->steps, QStringList("end the tunnel"));
+    }
+
+    void theOldTunnelEndsUnderTheBlock_data()
+    {
+        QTest::addColumn<bool>("killSwitch");
+        QTest::addColumn<bool>("canBlock");
+        QTest::addColumn<QStringList>("steps");
+        const QStringList withoutBlock { "end the tunnel and open the internet", "end what is left" };
+        QTest::newRow("kill switch on") << true << true
+                                        << QStringList { "block", "show the block", "end the tunnel", "end what is left" };
+        QTest::newRow("kill switch off") << false << true << withoutBlock;
+        QTest::newRow("the block fails") << true << false << (QStringList("block") + withoutBlock);
+    }
+
+    void theOldTunnelEndsUnderTheBlock()
+    {
+        QFETCH(bool, killSwitch);
+        QFETCH(bool, canBlock);
+        QFETCH(QStringList, steps);
+        m_connection->killSwitch = killSwitch;
+        m_connection->canBlock = canBlock;
+        QStringList &done = m_connection->steps;
+        connect(m_connection.data(), &VpnConnection::trafficBlockedChanged, this,
+                [&](bool isBlocked) { done << (isBlocked ? "show the block" : "hide the block"); });
+        // The network change that the new service reports must not start anything in the middle either.
+        m_protocol->duringStop = [&] {
+            done << m_protocol->steps;
+            m_connection->reconnectToVpn();
+        };
+        const int starts = m_protocol->starts;
+
+        m_connection->onServiceState(false);
+        QTRY_COMPARE(m_connection->connectionState(), Vpn::ConnectionState::Error);
+        m_connection->setConnectionState(Vpn::ConnectionState::Disconnected); // the user interface showed the message
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(done, steps);
+        QTest::qWait(50);
+        QCOMPARE(done, steps);
+        QCOMPARE(m_protocol->starts, starts);
+
+        // Without the announced block the app says that nothing protects the internet.
+        const bool isBlockMissing = killSwitch && !canBlock;
+        QCOMPARE(m_connection->connectionState(), isBlockMissing ? Vpn::ConnectionState::Error : Vpn::ConnectionState::Disconnected);
+        if (isBlockMissing) {
+            QCOMPARE(m_connection->lastError(), ErrorCode::ServiceStopped);
+        }
+    }
+
+    // The block that was just shown has ended with the service. Its return starts from the beginning.
+    void theServiceEndsAgainWhileTheOldTunnelEnds()
+    {
+        m_connection->killSwitch = true;
+        QSignalSpy blocked(m_connection.data(), &VpnConnection::trafficBlockedChanged);
+        m_protocol->duringStop = [&] { m_connection->onServiceState(false); };
+        m_connection->onServiceState(false);
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(m_protocol->stops, 1);
+        QTRY_COMPARE(blocked.count(), 2);
+        QCOMPARE(blocked.last().first().toBool(), false);
+
+        m_connection->onServiceState(true);
+        QTRY_COMPARE(blocked.count(), 3);
+        QCOMPARE(blocked.last().first().toBool(), true);
+        QCOMPARE(m_connection->blocks, 2);
+
+        m_connection->disconnectFromVpn(); // the notice's button
+        QTRY_COMPARE(blocked.count(), 4);
+        QCOMPARE(blocked.last().first().toBool(), false);
     }
 
     // The connection cannot start, but the block still comes when the service is back.

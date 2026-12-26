@@ -3,8 +3,9 @@
 # (componentscript.js), which a command-line install does not press, so this script starts them itself.
 # Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
 # During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
-# Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
+# Then it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
+# After that it is installed again and uninstalled while the app blocks the internet (windows-quit.ps1).
 # All the while, the background service may only end where a round ends it (windows-service-ends.ps1).
 # No part may take longer than its limit (windows-rounds.ps1, windows-guard.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
@@ -99,15 +100,12 @@ $appExe = Join-Path $InstallRoot "$appName.exe"
 Note "  app: $appName, service: $serviceName"
 Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
-# The service runs from this folder as the system, so only the system and administrators may change what is in it.
-$changers = @(@(Get-Item -LiteralPath $InstallRoot) + @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force) | ForEach-Object {
-    $acl = Get-Acl -LiteralPath $_.FullName
-    @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)
-    $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
-        $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band -bnot ([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize'))
-    } | ForEach-Object { $_.IdentityReference.Value }
-} | Sort-Object -Unique | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' })
-Check ($changers.Count -eq 0) "only the system and administrators can change the installed files (others: $($changers.Count))"
+# Before the service starts for the first time, because it repairs the folder, too: this is the installer's work alone.
+Check ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq 'Stopped') 'the service has not started yet'
+Test-FolderRights $InstallRoot 'after the installation'
+Get-Content -LiteralPath (Join-Path $InstallRoot 'InstallationLog.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Writing maintenance tool:|rights of the|replaced files|left alone' } |
+    ForEach-Object { Note "  installer: $_" }
+Test-LastStep
 Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
@@ -151,6 +149,8 @@ Test-ServiceDump
 Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
+
+Test-FolderRepair
 
 # This version does not offer the strict kill switch. If an earlier one left it on, the service switches it off when it
 # starts, instead of blocking the internet.
@@ -242,6 +242,9 @@ Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $L
 
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia
+
+# 7. Installing again and uninstalling with the app in the tray and the internet blocked
+Test-InstallWhileBlocked
 Test-ServiceEnds 'from the tunnel rounds to the end'
 
 Stop-Guard

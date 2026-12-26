@@ -157,11 +157,12 @@ namespace
         }
 
         const std::optional<QSet<QString>> permanent = permanentRoutes();
-        if (!permanent) {
-            qWarning() << "OpenVpnLeftovers: cannot tell which routes are permanent, nothing is removed";
-            return false;
-        }
         for (const MIB_IPFORWARD_ROW2 &route : routes) {
+            if (!permanent) {
+                qWarning().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
+                                     << "not removed, netsh did not say whether it is permanent";
+                continue;
+            }
             if (permanent->contains(nameOf(route))) {
                 continue;
             }
@@ -169,7 +170,7 @@ namespace
             qDebug().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
                                << (result == NO_ERROR ? "removed" : "not removed, error " + QString::number(result));
         }
-        return isInUse;
+        return isInUse && permanent;
     }
 }
 

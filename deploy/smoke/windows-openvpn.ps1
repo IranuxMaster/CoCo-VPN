@@ -165,6 +165,24 @@ function Add-OtherRoutes {
         'half of all traffic on the network adapter' = '128.0.0.0/1', $route.InterfaceIndex, $route.NextHop }
 }
 
+# GitHub ends a machine that it cannot hear for about 100 s, and it listens only now and then. So no stretch in which the
+# internet can be blocked may last longer than 80 s, and a break of more than a minute with the internet open follows.
+# When a stretch lasts too long all the same, a process of its own ends the app and the connection.
+function Start-Stretch {
+    $script:stretch = [System.Diagnostics.Stopwatch]::StartNew()
+    $script:watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-Command', "`"Start-Sleep 80; Get-Process -Name '$appName', '$serviceName', 'openvpn' | Stop-Process -Force`"")
+}
+
+function Stop-Stretch([bool]$isBreakNeeded = $true) {
+    Check (-not $watchdog.HasExited) "$([int]$stretch.Elapsed.TotalSeconds) s without the internet, or with it only for a moment: not longer than 80 s"
+    if (-not $watchdog.HasExited) { $watchdog.Kill() }
+    if (-not $isBreakNeeded) { return }
+    $online = 0
+    foreach ($i in 1..15) { Start-Sleep -Seconds 5; if (Test-RealPage '') { $online++ } }
+    Note "  a break of 75 s: the internet could be reached $online of 15 times"
+}
+
 $guest = $null
 $app = $null
 $watchdog = $null
@@ -192,14 +210,12 @@ try {
     Test-WaysOpen 'before'
 
     # Connected
-    # Without the service there is no block any more: the machine is online again even when this script hangs.
-    $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-Command', "`"Start-Sleep 900; Get-Process -Name '$serviceName', 'openvpn' | Stop-Process -Force`"")
+    Start-Stretch
     $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
     $start.WorkingDirectory = $InstallRoot
     @('--import', $guest.Profile, '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
     $app = [System.Diagnostics.Process]::Start($start)
-    $isLoaded = Wait-Page 'from the start of the app' 60
+    $isLoaded = Wait-Page 'from the start of the app' 40
     Show-Routes
     Check $isLoaded 'connected: 2 MB came whole from the page in the tunnel'
     if (-not $isLoaded) { throw 'the round needs a connection' }
@@ -222,8 +238,10 @@ try {
     Check (Invoke-AppButton $app 'Connected') 'the button disconnects'
     Check (Wait-OpenVpnGone) 'disconnected: OpenVPN has ended'
     Test-AdapterClean
+    Stop-Stretch
+    Start-Stretch
     Check (Invoke-AppButton $app 'Connect') 'the button connects'
-    Check (Wait-Page 'second connection' 60) 'second connection: the page comes whole'
+    Check (Wait-Page 'second connection' 40) 'second connection: the page comes whole'
 
     # OpenVPN is ended by force, as if it had crashed: the internet stays blocked, and the next connection works
     if ($Without -eq 'nothing') {
@@ -241,6 +259,7 @@ try {
             $isOpen = $false
             for ($t = 0; $t -lt 10 -and -not $isOpen; $t++) { if ($t) { Start-Sleep -Seconds 1 }; $isOpen = Test-RealPage '' }
             Check $isOpen "ended by force ${i}: the button ends the block"
+            if ($i -in 2, 4, 6) { Stop-Stretch; Start-Stretch }
             # An old way to the server, as after a change of the network: nothing answers there.
             $toServer = "$($guest.Address)/32", $route.InterfaceIndex, $route.NextHop
             $null = New-NetRoute -DestinationPrefix $toServer[0] -InterfaceIndex $toServer[1] -NextHop $toServer[2] -RouteMetric 0 -PolicyStore ActiveStore
@@ -273,7 +292,7 @@ try {
                 Check (-not $leftRunning.HasExited -and -not $ofOthers.HasExited) 'ended by force 6: two other openvpn.exe are running'
             }
             Check (Invoke-AppButton $app 'Connect') "ended by force ${i}: the button to connect"
-            $isLoaded = Wait-Page "connection after the forced end $i" 60
+            $isLoaded = Wait-Page "connection after the forced end $i" 40
             Check $isLoaded "ended by force ${i}: the page comes whole through the next connection"
             if (-not $isLoaded) { throw 'the round needs a connection' }
             # The service has removed the old routes, and only those
@@ -300,11 +319,11 @@ try {
     # Disconnected
     Check (Invoke-AppButton $app 'Connected') 'the app shows that it is connected, and can be disconnected'
     Check (Wait-OpenVpnGone) 'disconnected at the end: OpenVPN has ended'
+    Stop-Stretch $false
     Test-WaysOpen 'disconnected'
     Test-AdapterClean
     Check (-not (Test-Download $page)) 'disconnected: the page in the tunnel cannot be reached'
     Check (Wait-Lookup 10) 'disconnected: names can be looked up'
-    Check (-not $watchdog.HasExited) 'the app, not the watchdog, ended the connection'
 } catch {
     Check $false "stopped: $($_.Exception.Message)"
 } finally {

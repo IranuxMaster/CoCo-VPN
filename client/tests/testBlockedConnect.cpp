@@ -404,6 +404,37 @@ private slots:
         QTRY_COMPARE(app.prepare.count(), container == DockerContainer::OpenVpn ? 1 : 0); // no IKEv2 on Linux
     }
 
+    // "Stay" calls nothing, so the state after the question is also what it leaves.
+    void closingAsksWhileTheInternetIsBlocked()
+    {
+        App app(m_settings, DockerContainer::Xray);
+        QSignalSpy closeQuestion(&app.ui, &ConnectionUiController::closeQuestionRequested);
+        QSignalSpy close(&app.ui, &ConnectionUiController::closeApplicationRequested);
+
+        app.ui.closeApplication();
+        QCOMPARE(closeQuestion.count(), 0);
+        QCOMPARE(close.count(), 1);
+
+        app.block();
+        for (int i = 1; i <= 2; ++i) {
+            app.ui.closeApplication();
+            QTest::qWait(100);
+            QCOMPARE(closeQuestion.count(), i);
+            QCOMPARE(close.count(), 1);
+            QVERIFY(app.isUntouched());
+        }
+
+        app.ui.closeAnyway();
+        QCOMPARE(closeQuestion.count(), 2);
+        QCOMPARE(close.count(), 2);
+
+        app.ui.closeConnection();
+        QTRY_VERIFY(!app.ui.isTrafficBlocked());
+        app.ui.closeApplication();
+        QCOMPARE(closeQuestion.count(), 2);
+        QCOMPARE(close.count(), 3);
+    }
+
     void noQuestion_data()
     {
         QTest::addColumn<DockerContainer>("container");

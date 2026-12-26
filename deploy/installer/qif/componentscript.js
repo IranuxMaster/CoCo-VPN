@@ -46,6 +46,7 @@ function vcRuntimeIsInstalled()
 function Component()
 {
     component.loaded.connect(this, Component.prototype.componentLoaded);
+    installer.installationFinished.connect(this, Component.prototype.protectLastFiles);
     installer.installationFinished.connect(this, Component.prototype.installationFinishedPageIsShown);
     installer.finishButtonClicked.connect(this, Component.prototype.installationFinished);
 }
@@ -62,9 +63,37 @@ Component.prototype.installationFinishedPageIsShown = function()
     }
 }
 
-function icacls()
+// CoCo: runs protect-folders.ps1, which cmake/CPack.cmake puts in here. Returns what it wrote and its exit code.
+function runProtection(folder, more)
 {
-    return installer.environmentVariable("SystemRoot") + "\\System32\\icacls.exe"
+    const command = "$bytes = [byte[]]('COCO_PROTECT_FOLDERS_HEX' -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }); "
+            + "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($bytes))) -Target " + quoted(folder) + more; // no at sign: the installer reads it as a name
+    const powershell = installer.environmentVariable("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    return installer.execute(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
+}
+
+function quoted(text)
+{
+    return "'" + text.replace(/'/g, "''") + "'";
+}
+
+// CoCo: the installer writes the files of the uninstaller after all operations and says that the installation is finished only
+// after that, before its last page. This also runs when CoCo is installed from the command line. The service looks at the
+// folder again at each start (protectedfolder.cpp).
+Component.prototype.protectLastFiles = function()
+{
+    if (!runningOnWindows() || !installer.isInstaller() || installer.status !== QInstaller.Success) {
+        return;
+    }
+    try {
+        installer.gainAdminRights();
+        const result = runProtection(installer.value("TargetDir").replace(/\//g, '\\'), " -Last");
+        console.log("The rights of the last files are set (" + result[1] + "): " + result[0]);
+    } catch (error) {
+        console.log("The rights of the last files are not set: " + error);
+    } finally {
+        installer.dropAdminRights();
+    }
 }
 
 // CoCo: sets the rights of the installation folder, and of others that matter for changing or removing CoCo later
@@ -79,14 +108,12 @@ Component.prototype.beginInstallation = function()
     if (!installer.gainAdminRights()) {
         throw new Error("The rights of the installation folder cannot be set without administrator rights.");
     }
-    const quoted = function(text) { return "'" + text.replace(/'/g, "''") + "'"; };
     const folder = installer.value("TargetDir").replace(/\//g, '\\');
+    // The installer writes its log into the installation folder at the end, also when it stops here. Until the rights of the
+    // folder are set, the log goes elsewhere, so that a refused folder stays as it was.
+    installer.setValue("LogFileName", installer.environmentVariable("SystemRoot").replace(/\\/g, '/') + "/Logs/CoCoVPN-installation.txt");
     const fixed = [COCO_FIXED_FOLDERS];
-    const command = "$bytes = [byte[]]('COCO_PROTECT_FOLDERS_HEX' -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }); "
-            + "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($bytes))) -Target " + quoted(folder)
-            + (fixed.length > 0 ? " -Fixed " + fixed.map(quoted).join(", ") : ""); // no at sign: the installer reads it as a name
-    const powershell = installer.environmentVariable("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-    const result = installer.execute(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
+    const result = runProtection(folder, fixed.length > 0 ? " -Fixed " + fixed.map(quoted).join(", ") : "");
     const code = result.length < 2 ? -1 : Number(result[1]);
     if (code === 2) {
         throw new Error("The folder " + folder + " is not empty and other users of this PC can change it. Choose a new or an empty folder.");
@@ -94,6 +121,7 @@ Component.prototype.beginInstallation = function()
     if (code !== 0) {
         throw new Error("The rights of the installation folder cannot be set (" + code + "). " + (result.length < 1 ? "" : result[0]));
     }
+    installer.setValue("LogFileName", "InstallationLog.txt");
     console.log("The rights of the installation folder are set");
 }
 
@@ -125,9 +153,6 @@ Component.prototype.createOperations = function()
         }
 
         let pu_path = installer.value("TargetDir").replace(/\//g, '\\') + "\\"
-        // Everything in the folder takes over its rights, also what was there before.
-        component.addElevatedOperation("Execute", icacls(), pu_path.slice(0, -1), "/setowner", "*S-1-5-32-544", "/T", "/L", "/Q");
-        component.addElevatedOperation("Execute", icacls(), pu_path + "*", "/reset", "/T", "/L", "/Q");
         component.addElevatedOperation("Execute",
                                        ["sc", "create", serviceName(), "binpath=", "\"" + pu_path + serviceName() + ".exe\"",
                                         "start=", "auto", "depend=", "BFE/nsi"],
