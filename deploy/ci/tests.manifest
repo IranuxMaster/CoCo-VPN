@@ -24,6 +24,7 @@ BlockedConnectTest 21
 ReconnectTest 41
 NoAnswerTest 7
 OpenVpnAnswerLimitTest 23
+OpenVpnFixedAddressTest 14
 RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
