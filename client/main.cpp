@@ -17,6 +17,7 @@ void anchorOpenSSL() {
 
 #ifdef Q_OS_WIN
     #include "Windows.h"
+    #include "opensslFolders.h"
     #include "ui/utils/qAutoStart.h"
 #endif
 
@@ -39,6 +40,9 @@ bool isAnotherInstanceRunning()
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_WIN
+    opensslFolders::setProtected();
+#endif
     Migrations migrationsManager;
     migrationsManager.doMigrations();
 

@@ -274,6 +274,45 @@ private slots:
         QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Connected);
         QVERIFY(!dnstt.isWaitingForServer());
     }
+
+    void aLostSessionAsksForAReconnect_data()
+    {
+        QTest::addColumn<QByteArrayList>("output");
+        QTest::addColumn<int>("asked");
+        const QByteArray start = "2026/01/01 00:00:00 handle: session 0a0b0c0d opening stream: ";
+        QTest::newRow("lost") << QByteArrayList { start + "io: read/write on closed pipe\n" } << 1;
+        QTest::newRow("in two parts") << QByteArrayList { start.left(50), start.mid(50) + "io: read/write on closed pipe\n" } << 1;
+        QTest::newRow("many lines") << QByteArrayList { start + "EOF\n" + start + "EOF\n", start + "EOF\n" } << 1;
+        QTest::newRow("only slow") << QByteArrayList { start + "timeout\n" } << 0;
+        QTest::newRow("slow, in two parts") << QByteArrayList { start + "time", "out\n" } << 0;
+        QTest::newRow("slow, then lost") << QByteArrayList { start + "timeout\r\n" + start + "EOF\r\n" } << 1;
+        QTest::newRow("a stream as usual") << QByteArrayList { "begin stream 0a0b0c0d:5\nend stream 0a0b0c0d:5\n" } << 0;
+    }
+
+    void aLostSessionAsksForAReconnect()
+    {
+        QFETCH(QByteArrayList, output);
+        QFETCH(int, asked);
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        int count = 0;
+        connect(&dnstt, &VpnProtocol::reconnectNeeded, this, [&] { ++count; });
+
+        runInThreadLoop([&] {
+            for (const QByteArray &part : std::as_const(output)) {
+                dnstt.onDnsttClientOutput(part); // means nothing before the server's first answer
+            }
+            QCOMPARE(count, 0);
+            QCOMPARE(dnstt.startInner(), ErrorCode::NoError);
+            for (const QByteArray &part : std::as_const(output)) {
+                dnstt.onDnsttClientOutput(part);
+            }
+        });
+
+        QCOMPARE(count, asked);
+        QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Connected);
+        QCOMPARE(log.stops, 0);
+    }
 };
 
 QTEST_MAIN(TestDnsttProtocol)

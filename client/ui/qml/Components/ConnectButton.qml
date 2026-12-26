@@ -168,6 +168,7 @@ Button {
     }
 
     contentItem: Text {
+        textFormat: Text.PlainText
         height: 24
 
         font.family: AmneziaStyle.uiFontFamily

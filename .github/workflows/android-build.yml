@@ -13,23 +13,40 @@ on:
     paths:
       - 'client/**'
       - 'common/**'
+      - 'ipc/ipc.h'
       - 'cmake/**'
       - 'recipes/**'
       - 'conanfile.py'
       - 'CMakeLists.txt'
+      - 'version.h.in'
+      - '.gitmodules'
       - 'deploy/build.sh'
+      - 'deploy/ci/android_libraries.py'
       - '.github/workflows/android-build.yml'
   pull_request:
+    # What is compiled into the Android app. Resources alone (images, fonts, translations, scripts) are left to the
+    # Windows and Linux builds, which pack the same files. A new shared file outside these has to be added here.
     paths:
       - 'client/android/**'
       - 'client/platforms/android/**'
+      - 'client/platforms/ios/QRCodeReaderBase.*' # compiled everywhere but on iOS
       - 'client/cmake/**'
       - 'client/ui/**'
       - 'client/core/**'
+      - 'client/mozilla/**'
+      - 'client/3rd/**'
+      - 'client/CMakeLists.txt'
+      - 'client/*.cpp'
+      - 'client/*.h'
+      - 'common/**'
+      - 'ipc/ipc.h'
       - 'cmake/**'
       - 'recipes/**'
       - 'conanfile.py'
       - 'CMakeLists.txt'
+      - 'version.h.in'
+      - '.gitmodules'
+      - 'deploy/build.sh'
       - 'deploy/ci/android_libraries.py'
       - '.github/workflows/android-build.yml'
 

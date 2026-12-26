@@ -224,6 +224,12 @@ bool ConnectionController::canStartBlocked(const QString &serverId) const
     return m_appSettingsRepository->isStrictKillSwitchEnabled() || VpnConnection::canStartBlocked(container);
 }
 
+bool ConnectionController::isBlockedWhileReconnecting() const
+{
+    // The kill switch does not cover IKEv2, which Windows runs by itself.
+    return m_openedContainer != DockerContainer::Ipsec && m_appSettingsRepository->isKillSwitchEnabled();
+}
+
 ErrorCode ConnectionController::openConnection(const QString &serverId)
 {
     // CoCo: the tray menu comes here without isConnectionSupported.
@@ -244,6 +250,7 @@ ErrorCode ConnectionController::openConnection(const QString &serverId)
         PayloadSender::sendAll(apiV2->sendPayload);
     }
 
+    m_openedContainer = container;
     emit openConnectionRequested(serverId, container, vpnConfiguration);
     return ErrorCode::NoError;
 }

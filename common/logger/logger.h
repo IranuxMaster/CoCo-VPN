@@ -18,6 +18,7 @@ public:
     static Logger &Instance();
 
     static bool init(bool isServiceLogger);
+    static void disableServiceLog(); // CoCo: for this run, when its folder is not safe to write to
     static void deInit();
 
     static bool setServiceLogsEnabled(bool enabled);
@@ -109,6 +110,7 @@ private:
     // Threads share the log file. Recursive, because Qt can report a problem with the file through this logger.
     static QRecursiveMutex m_fileMutex;
     static QFile m_file;
+    static bool m_isServiceLogDisabled;
     static QTextStream m_textStream;
     static QString m_logFileName;
     static QString m_serviceLogFileName;

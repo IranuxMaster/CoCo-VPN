@@ -140,7 +140,7 @@ PageType {
                 Layout.fillWidth: true
 
                 text: qsTr("KillSwitch")
-                descriptionText: qsTr("Blocks network connections without VPN")
+                descriptionText: qsTr("Blocks the internet if the VPN connection drops")
                 rightImageSource: "qrc:/images/controls/chevron-right.svg"
 
                 clickedFunction: function() {

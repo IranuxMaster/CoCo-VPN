@@ -75,6 +75,10 @@ public:
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry. False if it cannot.
     virtual bool keepTrafficBlocked() { return false; }
 
+    // CoCo: the service blocks all traffic by a request of the app itself, so stop() and the destructor leave the firewall
+    // alone. A protocol whose stop() never touches it has nothing to do.
+    virtual void leaveTrafficBlock() { }
+
     // CoCo: such a retry begins with traffic blocked, and only the tunnel or the user ends that. False if it cannot.
     virtual bool takeTrafficBlock() { return false; }
 
@@ -103,6 +107,8 @@ signals:
     void trafficBlockedChanged(bool blocked);
     // CoCo: a reconnect has set up the tunnel, but the server has not answered yet, so "Connected" comes later.
     void trafficRouted();
+    // CoCo: the protocol runs on but cannot carry traffic again by itself, so it has to be started again.
+    void reconnectNeeded();
     void tunnelAddressesUpdated(const QString& gateway, const QString& localAddress);
 
 public slots:

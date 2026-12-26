@@ -78,6 +78,9 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::ConnectionConfigInvalid): errorMessage = QObject::tr("The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one"); break;
     case (ErrorCode::TunnelNetworkSetupFailed): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
     case (ErrorCode::ServerAddressNotFound): errorMessage = QObject::tr("The address of the server was not found. Check your internet connection, or try another network"); break;
+    case (ErrorCode::OpenVpnConfigNotAllowed): errorMessage = QObject::tr("This OpenVPN profile has a setting that CoCo VPN does not allow, such as a plugin or the path of another file. Ask the provider for a profile without it"); break;
+    case (ErrorCode::ServiceStopped): errorMessage = QObject::tr("CoCo VPN's background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again"); break;
+    case (ErrorCode::ServiceStoppedKillSwitchOn): errorMessage = QObject::tr("CoCo VPN's background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back"); break;
     case (ErrorCode::OpenVpnAdaptersInUseError): errorMessage = QObject::tr("Can't connect: another VPN connection is active"); break;
     case (ErrorCode::OpenVpnUnknownError): errorMessage = QObject::tr("The VPN connection ended unexpectedly. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server"); break;
     case (ErrorCode::OpenVpnTapAdapterError): errorMessage = QObject::tr("Can't setup OpenVPN TAP network adapter"); break;

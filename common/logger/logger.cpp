@@ -23,6 +23,7 @@
 
 QRecursiveMutex Logger::m_fileMutex;
 QFile Logger::m_file;
+bool Logger::m_isServiceLogDisabled = false;
 QTextStream Logger::m_textStream;
 QString Logger::m_logFileName = QString("%1.log").arg(APPLICATION_NAME);
 QString Logger::m_serviceLogFileName = QString("%1.log").arg(SERVICE_NAME);
@@ -61,8 +62,16 @@ Logger &Logger::Instance()
     return s;
 }
 
+void Logger::disableServiceLog()
+{
+    m_isServiceLogDisabled = true;
+}
+
 bool Logger::init(bool isServiceLogger)
 {
+    if (isServiceLogger && m_isServiceLogDisabled) {
+        return false;
+    }
     QString path = isServiceLogger ? systemLogDir() : userLogsDir();
     QString logFileName = isServiceLogger ? m_serviceLogFileName : m_logFileName;
     QDir appDir(path);
@@ -191,6 +200,9 @@ bool Logger::openLogsFolder(bool isServiceLogger)
 void Logger::clearLogs(bool isServiceLogger)
 {
     const QMutexLocker locker(&m_fileMutex);
+    if (isServiceLogger && m_isServiceLogDisabled) {
+        return;
+    }
     bool isLogActive = m_file.isOpen();
     m_file.close();
 
@@ -232,6 +244,9 @@ void Logger::cleanUp()
 
 void Logger::removeOldLog(bool isServiceLogger)
 {
+    if (isServiceLogger && m_isServiceLogDisabled) {
+        return;
+    }
     const QString path = isServiceLogger ? systemLogDir() : userLogsDir();
     if (path.isEmpty() || !QDir().mkpath(path)) {
         return;

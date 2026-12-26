@@ -14,6 +14,7 @@
 
 #include "leakdetector.h"
 #include "logger.h"
+#include "serviceInput.h"
 
 constexpr const char* JSON_ALLOWEDIPADDRESSRANGES = "allowedIPAddressRanges";
 constexpr int HANDSHAKE_POLL_MSEC = 250;
@@ -233,6 +234,21 @@ bool Daemon::delExclusionRoute(const IPAddress& prefix) {
 
 // static
 bool Daemon::parseConfig(const QJsonObject& obj, InterfaceConfig& config) {
+  // CoCo: the values become lines of the tunnel's settings.
+  for (auto it = obj.begin(); it != obj.end(); ++it) {
+    const QJsonArray values =
+        it.value().isArray() ? it.value().toArray() : QJsonArray{it.value()};
+    for (const QJsonValue& value : values) {
+      const QString text = value.isObject()
+                               ? value.toObject().value("address").toString()
+                               : value.toString();
+      if (!serviceInput::isTunnelValue(text)) {
+        logger.error() << "A value of the tunnel is refused: unusable character";
+        return false;
+      }
+    }
+  }
+
 #define GETVALUE(name, where, jsontype)                           \
   if (!obj.contains(name)) {                                      \
     logger.debug() << name << " missing in the jsonConfig input"; \

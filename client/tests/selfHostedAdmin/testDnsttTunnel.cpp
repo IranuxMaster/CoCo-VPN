@@ -17,6 +17,9 @@
 #include <QUdpSocket>
 #include <QUuid>
 
+#include <algorithm>
+#include <memory>
+
 #include <libssh/libssh.h>
 
 #include "utils/testCoreController.h"
@@ -58,6 +61,9 @@ private:
     QString m_xrayPath;
     QJsonObject m_clientConfig;
     QStringList m_containerIps;
+    std::unique_ptr<QProcess> m_leftClient; // a dnstt-client whose server has started again meanwhile
+    int m_leftClientPort = 0;
+    QByteArray m_leftClientOutput;
     QUdpSocket m_localDns; // like systemd-resolved: another DNS server, on an address the tunnel does not use
 
     struct Transfer
@@ -264,6 +270,18 @@ private:
         QVERIFY2(m_containerIps.contains(result.peer), "The connection should come from the tunnel's container");
     }
 
+    // Opens a connection to the client that was left running, and returns all it has written so far.
+    QByteArray askLeftClient()
+    {
+        QTcpSocket probe;
+        probe.setProxy(QNetworkProxy::NoProxy);
+        probe.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(m_leftClientPort));
+        probe.waitForConnected(500);
+        QTest::qWait(1000);
+        m_leftClientOutput += m_leftClient->readAll();
+        return m_leftClientOutput;
+    }
+
     QString publicKey() const
     {
         return m_clientConfig.value(QLatin1String(protocols::dnstt::block)).toObject()
@@ -402,6 +420,31 @@ private slots:
         verifyTunnelWorks(publicKey());
     }
 
+    // The client does not notice a server that starts again until minutes later. The other cases run meanwhile;
+    // theClientSaysThatItsSessionIsLost() looks at the end.
+    void theServerStartsAgain()
+    {
+        QVERIFY(!m_clientConfig.isEmpty());
+        const dnstt::Resolver resolver = dnstt::parseResolver(getEnvValue("COCO_TEST_DNS_RESOLVER"));
+        m_leftClientPort = freePort();
+        QVERIFY(m_leftClientPort > 0);
+        m_leftClient = std::make_unique<QProcess>();
+        m_leftClient->setProcessChannelMode(QProcess::MergedChannels);
+        m_leftClient->start(getEnvValue("COCO_TEST_DNSTT_CLIENT"),
+                            dnstt::clientArguments(resolver, publicKey(), m_domain, m_leftClientPort));
+        QVERIFY2(m_leftClient->waitForStarted(), "dnstt-client should start");
+        QTRY_VERIFY2_WITH_TIMEOUT(askLeftClient().contains("begin stream"), "The server should answer", refusedTimeoutMs);
+
+        const QString name = ContainerUtils::containerToString(DockerContainer::Dnstt);
+        const QString before = runDocker({ "exec", name, "pidof", "dnstt-server" });
+        QVERIFY(!before.isEmpty());
+        runDocker({ "exec", name, "killall", "dnstt-server" });
+        QTest::qWait(5000); // start.sh starts it again after two seconds
+        const QString after = runDocker({ "exec", name, "pidof", "dnstt-server" });
+        QVERIFY(!after.isEmpty() && after != before);
+        verifyTunnelWorks(publicKey());
+    }
+
     void theServerCheckFindsTheServer()
     {
         QVERIFY(!m_clientConfig.isEmpty());
@@ -490,6 +533,30 @@ private slots:
             QVERIFY2(result.peer.isEmpty(), "No connection should get through with another server's key");
         }
         // The server is still fine: only the key made the difference.
+        verifyTunnelWorks(publicKey());
+    }
+
+    // The app connects again when it reads this. Another wording in a new version of the client has to fail here.
+    // The line does not come from a tunnel that is only slow. Measured on 2026-12-26, a busy tunnel for 330 s each with
+    // 100, 30, 10 and 4 DNS packets a second, delayed by 0.2, 0.5, 1 and 1.5 s: never, while "opening stream: timeout",
+    // which isSessionLost() passes over, came 0, 3, 3 and 9 times.
+    void theClientSaysThatItsSessionIsLost()
+    {
+        QVERIFY(m_leftClient);
+        constexpr int noticedLimitMs = 270000; // four minutes and a little
+        QElapsedTimer timer;
+        timer.start();
+        bool isLost = false;
+        while (!isLost && timer.elapsed() < noticedLimitMs) {
+            const QList<QByteArray> lines = askLeftClient().split('\n');
+            isLost = std::any_of(lines.cbegin(), lines.cend(), dnstt::isSessionLost);
+            QTest::qWait(1000);
+        }
+        qInfo().noquote() << QString("DNS tunnel: a lost session seen %1 ms into this case").arg(timer.elapsed());
+        QVERIFY2(isLost, m_leftClientOutput.right(2000).constData());
+        QCOMPARE(m_leftClient->state(), QProcess::Running);
+        m_leftClient->kill();
+        m_leftClient->waitForFinished(5000);
         verifyTunnelWorks(publicKey());
     }
 

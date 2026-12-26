@@ -33,6 +33,11 @@ namespace amnezia
             constexpr bool defaultTlsAuth = true;
             constexpr char ncpDisableString[] = "ncp-disable";
             constexpr char tlsAuthString[] = "tls-auth /opt/amnezia/openvpn/ta.key 0";
+            // CoCo: the server refuses every client once its revocation list has ended, after 180 days unless told
+            // otherwise. 3650 days are also what easy-rsa gives the server's CA. Same number in run_container.sh. The
+            // running server reads the new list at the next connection; mv, so that it never finds half a file.
+            constexpr char renewRevocationList[] = "cd /opt/amnezia/openvpn && EASYRSA_CRL_DAYS=3650 easyrsa gen-crl && "
+                                                   "cp pki/crl.pem crl.new && chmod 644 crl.new && mv -f crl.new crl.pem";
 
             constexpr char defaultAdditionalClientConfig[] = "";
             constexpr char defaultAdditionalServerConfig[] = "";

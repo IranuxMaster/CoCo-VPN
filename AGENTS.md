@@ -82,7 +82,7 @@ they are large and rarely relevant.
   the checked head; every required check had ended green there, none skipped or still running; the PR names both heads,
   the shared tree id and the green runs; and `main` has not moved since. If one file differs, the checks run again.
   After the merge, look at the run on `main` as usual. This does not replace the source build before a release (below).
-- **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml`, `android-build.yml`,
+- **Workflows that may be started by hand:** `linux-tests.yml`, `windows-build.yml`, `windows-account.yml`, `android-build.yml`,
   `android-emulator.yml`, `from-source.yml` and `release.yml` as a rehearsal. They publish nothing. A tag, and `release.yml` with
   `dry_run=false` (it makes a draft), only when a release was asked for; publishing is the owner's own step.
   `deploy.yml` is not to be started.

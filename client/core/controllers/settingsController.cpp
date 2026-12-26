@@ -178,8 +178,9 @@ ErrorCode SettingsController::restoreAppConfigFromData(const QByteArray &data)
     m_appSettingsRepository->setAutoConnect(false);
     m_appSettingsRepository->setStartMinimized(false);
     m_appSettingsRepository->setKillSwitchEnabled(false);
-    m_appSettingsRepository->setStrictKillSwitchEnabled(false);
 #endif
+    // CoCo: this version does not offer the strict option (PageSettingsKillSwitch.qml), so a backup cannot turn it on.
+    m_appSettingsRepository->setStrictKillSwitchEnabled(false);
 
     return ErrorCode::NoError;
 }

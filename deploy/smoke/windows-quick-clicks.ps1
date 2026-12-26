@@ -1,6 +1,6 @@
 # Presses the button of the installed Windows app in quick succession, against a real XRay server on this machine, and
-# checks that every round ends in one clear state with nothing left behind. windows-guard.ps1 starts it, in a job of its
-# own, because the machine is offline while the app is connected.
+# checks that every round ends in one clear state with nothing left behind. windows-quick-clicks-guard.ps1 starts it, in a
+# job of its own, because the machine is offline while the app is connected.
 # Not covered: OpenVPN, IKEv2, a real sleep (only the notice Windows sends for it), a remote server, real mouse clicks (the
 # button is pressed as a screen reader does).
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
@@ -14,7 +14,6 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory 'report.txt'
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-$begin = Get-Date
 
 # The log is public: no address, id or key.
 function Hide([string]$text) {
@@ -25,6 +24,7 @@ function Hide([string]$text) {
 function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -125,6 +125,10 @@ function Start-App([string[]]$arguments) {
     $arguments | ForEach-Object { $start.ArgumentList.Add($_) }
     return [System.Diagnostics.Process]::Start($start)
 }
+# GitHub gives a machine up that cannot report for about 100 s. While the app is connected it cannot, so between the rounds
+# the machine is online for longer than the minute between two reports.
+$sinceBreak = [System.Diagnostics.Stopwatch]::StartNew()
+function Wait-Break { if ($sinceBreak.Elapsed.TotalSeconds -gt 30) { Note '  a break'; Start-Sleep -Seconds 65; $sinceBreak.Restart() } }
 function Stop-App { Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2 }
 
 # The end of a round: $wanted is 'Connect', 'Connected', or 'any' where the moment of the last press decides.
@@ -140,6 +144,7 @@ function Check-End([string]$round, [string]$wanted) {
     Check ($left.Count -eq 0) "${round}: nothing is left behind$(if ($left.Count) { ": $($left -join ', ')" })"
     Check $sameDns "${round}: the DNS servers are as before"
     Check (Test-Online 15) "${round}: names and the internet work"
+    Wait-Break
 }
 function Connect-First([string]$round) {
     if ($button.Current.Name -eq 'Connect') { $null = Press $button; $null = Watch-State $button }
@@ -147,7 +152,7 @@ function Connect-First([string]$round) {
     if (-not $ok) { Check $false "${round}: connected before the round" }
     return $ok
 }
-function Disconnect-First { if ($button.Current.Name -ne 'Connect') { $null = Press $button; $null = Watch-State $button } }
+function Disconnect-First { if ($button.Current.Name -ne 'Connect') { $null = Press $button; $null = Watch-State $button }; Wait-Break }
 function Wait-Text([string]$text, [int]$seconds) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt $seconds) { if ($button.Current.Name -eq $text) { return $true }; Start-Sleep -Milliseconds 10 }
@@ -186,6 +191,7 @@ $process = Start-Process -FilePath $InstallerPath -ArgumentList @('install', '--
     -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err"
 Check ($process.WaitForExit(600000)) 'the app was installed'
 $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $InstallRoot 'CoCoVPN.exe'
+Enable-ServiceDumps
 if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
 Stop-App
 $dnsBefore = Get-Dns
@@ -323,8 +329,7 @@ try {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
     Stop-App
-    Note '  unexpected ends of the service:'
-    Show-ServiceEnds $begin
+    try { Test-ServiceEnds 'during the rounds' } catch { Check $false "the service's ends: $($_.Exception.Message)" }
     $xray, $target, $allow, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
     $rule, $rule2 | Remove-NetFirewallRule
 }

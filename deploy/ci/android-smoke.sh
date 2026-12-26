@@ -193,6 +193,24 @@ through_tunnel() {
     cmp -s "$EVIDENCE/answer.txt" "$FIXTURE/answer"
 }
 
+# Listens on this machine, which the emulator reaches at 10.0.2.2, and notes every connection in listener.txt.
+start_listener() {
+    LISTENER_PORT=31990
+    python3 -I -u - "$LISTENER_PORT" > "$EVIDENCE/listener.txt" <<'PY' &
+import socket, sys
+server = socket.create_server(("127.0.0.1", int(sys.argv[1])))
+while True:
+    server.accept()[0].close()
+    print("connection")
+PY
+    LISTENER=$!
+    sleep 2
+    adb shell "nc -w 2 10.0.2.2 $LISTENER_PORT" < /dev/null > /dev/null 2>&1 || true
+    sleep 1
+    [ -s "$EVIDENCE/listener.txt" ] || fail "The listener does not notice a connection from the emulator"
+    : > "$EVIDENCE/listener.txt"
+}
+
 echo "Amnezia's gateway is not in the app"
 # The settings key beside the address in the source shows that the search works.
 [ "$(library_lines Conf/gatewayEndpoint)" -gt 0 ] || fail "Text cannot be found in the app's libraries"
@@ -312,6 +330,30 @@ done
 [ -z "$connected" ] || fail "The tunnel still works after disconnecting"
 wait_for_ring disconnected-page off
 check_app
+
+echo "Shows a server's name as text"
+# The name of a server holds an image tag, then a link. The app must not contact the image's address.
+start_listener
+for name in "<img src=\"http://10.0.2.2:$LISTENER_PORT/name\" width=\"40\" height=\"40\">" '<a href="x">link</a>'; do
+    adb shell am force-stop "$PACKAGE"
+    python3 -I - "$name" > "$EVIDENCE/name.vpn" <<'PY'
+import base64, json, sys
+server = {"description": sys.argv[1], "hostName": sys.argv[1], "defaultContainer": "amnezia-xray",
+          "containers": [{"container": "amnezia-xray", "xray": {"last_config": "{}"}}]}
+print("vpn://" + base64.urlsafe_b64encode(json.dumps(server).encode()).decode().rstrip("="), end="")
+PY
+    open_file "$EVIDENCE/name.vpn"
+    wait_for_text name-import-page 'منابع'
+    PID=$(app_pid)
+    tap_button connect
+    word=${name#<}
+    wait_for_text "name-${word%% *}" "${word%%=*}"
+    sleep 3
+    check_app
+    [ ! -s "$EVIDENCE/listener.txt" ] || fail "The app contacted the address in a server's name"
+done
+kill "$LISTENER"
+echo "The names are on screen as they are, and their address was not contacted"
 
 echo "Reads what the app and Android logged"
 adb logcat -d > "$FIXTURE/logs"

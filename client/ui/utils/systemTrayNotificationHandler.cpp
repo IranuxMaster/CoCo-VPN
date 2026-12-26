@@ -38,11 +38,10 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     });
     m_trayActionVisitWebSite->setVisible(websiteLinksPolicy::isEnabled);
 
-    // Quit action: disconnect VPN first on macOS NE, else quit directly
     m_trayActionQuit = m_menu.addAction(QIcon(":/images/tray/cancel.png"),
                                        tr("Quit") + " " + QGuiApplication::applicationDisplayName(),
                                        this,
-                                       [&](){ qApp->quit(); });
+                                       [this](){ emit closeApplicationRequested(); });
 
 #ifdef Q_OS_MAC
     // QSystemTrayIcon::setContextMenu crashes on macOS 14+: its menu-tracking

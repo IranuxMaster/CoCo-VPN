@@ -27,6 +27,7 @@
 #include "platforms/windows/daemon/windowsfirewall.h"
 #include "platforms/windows/daemon/windowssplittunnel.h"
 #include "windowsfirewall.h"
+#include "xray.h"
 
 #include "core/utils/networkUtilities.h"
 
@@ -63,6 +64,7 @@ WindowsDaemon::~WindowsDaemon() {
 }
 
 bool WindowsDaemon::activate(const InterfaceConfig& config) {
+  Xray::getInstance().endLeftTunnel();
   KillSwitch::instance()->handOverBlock();
   if (!config.m_killSwitchEnabled) {
     m_firewallManager->endBlock();
@@ -77,6 +79,12 @@ bool WindowsDaemon::activate(const InterfaceConfig& config) {
   openSplitTunnel(config);
 
   QScopedValueRollback<bool> activating(m_activating, true);
+  // A block has replaced the rules of a tunnel that is still up, and only a new
+  // interface brings them back.
+  if (isTrafficBlocked() && hasTunnel() && !deactivate(false)) {
+    emit activationFailure();
+    return false;
+  }
   if (!Daemon::activate(config)) {
     return false;
   }
@@ -103,6 +111,17 @@ bool WindowsDaemon::deactivateForReconnect() {
   QScopedValueRollback<bool> activating(m_activating, true);
   m_firewallManager->blockAll(m_allowedDnsServers);
   return deactivate();
+}
+
+// For a new connection that is not one of WireGuard. If traffic is blocked for
+// it, the block stays.
+bool WindowsDaemon::endLeftTunnel() {
+  if (!hasTunnel()) {
+    return true;
+  }
+  logger.info() << "Ending the tunnel of an earlier connection";
+  QScopedValueRollback<bool> activating(m_activating, true);
+  return deactivate(false);
 }
 
 bool WindowsDaemon::isKillSwitchActive() const {

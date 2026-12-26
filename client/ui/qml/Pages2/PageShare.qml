@@ -1207,7 +1207,7 @@ PageType {
                                     Layout.preferredHeight: 240
                                     readOnly: true
                                     wrapMode: TextEdit.Wrap
-                                    textFormat: root.shareFormatIndex === 0 ? TextEdit.RichText : TextEdit.PlainText
+                                    textFormat: TextEdit.PlainText
                                     text: root.sharePreview
                                     color: AmneziaStyle.color.paleGray
                                     selectionColor: AmneziaStyle.color.richBrown

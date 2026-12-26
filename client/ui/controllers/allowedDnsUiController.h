@@ -9,10 +9,16 @@
 class AllowedDnsUiController : public QObject
 {
     Q_OBJECT
+
+    // The list came with a restored backup and has not been changed since
+    Q_PROPERTY(bool isListFromBackup READ isListFromBackup NOTIFY isListFromBackupChanged)
+
 public:
     explicit AllowedDnsUiController(AllowedDnsController* allowedDnsController,
                                      AllowedDnsModel* allowedDnsModel,
                                      QObject *parent = nullptr);
+
+    bool isListFromBackup() const;
 
 public slots:
     void addDns(QString ip);
@@ -24,6 +30,7 @@ public slots:
     void updateModel();
 
 signals:
+    void isListFromBackupChanged();
     void errorOccurred(const QString &errorMessage);
     void finished(const QString &message);
 

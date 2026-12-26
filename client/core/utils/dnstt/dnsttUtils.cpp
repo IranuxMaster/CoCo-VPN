@@ -243,6 +243,14 @@ namespace amnezia::dnstt
         return args;
     }
 
+    bool isSessionLost(const QByteArray &line)
+    {
+        static const QByteArray mark = QByteArrayLiteral("opening stream: ");
+        const auto position = line.indexOf(mark);
+        // With "timeout" as the reason the session is only slow.
+        return position >= 0 && line.mid(position + mark.size()).trimmed() != "timeout";
+    }
+
     QJsonObject xrayConfigForLocalPort(const QJsonObject &clientConfig, int localPort)
     {
         QJsonObject config = clientConfig;

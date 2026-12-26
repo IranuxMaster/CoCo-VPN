@@ -176,42 +176,12 @@ void Ikev2Protocol::readIkev2Configuration(const QJsonObject &configuration)
     m_config = configuration.value(ProtocolUtils::key_proto_config_data(Proto::Ikev2)).toObject();
 }
 
+// CoCo: not reached in this version (ContainerUtils::isSupportedByCurrentPlatform). It expects the certificate of the
+// profile in the PC's store and no longer puts it there.
 ErrorCode Ikev2Protocol::start()
 {
-    QByteArray cert = QByteArray::fromBase64(m_config[configKey::cert].toString().toUtf8());
     setConnectionState(Vpn::ConnectionState::Connecting);
 
-    QTemporaryFile * certFile = new QTemporaryFile;
-    certFile->setAutoRemove(false);
-    certFile->open();
-    QString m_filename = certFile->fileName();
-    certFile->write(cert);
-    certFile->close();
-    delete certFile;
-
-    {
-        auto certInstallProcess = IpcClient::CreatePrivilegedProcess();
-
-        if (!certInstallProcess) {
-            setLastError(ErrorCode::AmneziaServiceConnectionFailed);
-            return ErrorCode::AmneziaServiceConnectionFailed;
-        }
-
-        certInstallProcess->waitForSource();
-        if (!certInstallProcess->isInitialized()) {
-            qWarning() << "IpcProcess replica is not connected!";
-            setLastError(ErrorCode::AmneziaServiceConnectionFailed);
-            return ErrorCode::AmneziaServiceConnectionFailed;
-        }
-        certInstallProcess->setProgram(PermittedProcess::CertUtil);
-
-        QStringList arguments({"-f", "-importpfx", "-p", m_config[configKey::password].toString(),
-            QDir::toNativeSeparators(m_filename), "NoExport"
-        });
-
-        certInstallProcess->setArguments(arguments);
-        certInstallProcess->start();
-    }
     // /*
     {
         if ( disconnect_vpn()){

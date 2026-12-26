@@ -191,12 +191,13 @@ class Screen:
 
 
 class App:
-    def __init__(self, build_dir: Path, folder: Path, screen: Screen):
+    def __init__(self, build_dir: Path, folder: Path, screen: Screen, *arguments: str):
+        """Started again with the same folder, it finds its settings."""
         self.screen = screen
         home = folder / "home"
-        home.mkdir()
+        home.mkdir(exist_ok=True)
         runtime = folder / "runtime"
-        runtime.mkdir(mode=0o700)
+        runtime.mkdir(mode=0o700, exist_ok=True)
         binary = next(f for f in (build_dir / "client").glob("*VPN") if f.is_file())  # the name depends on the branding
         env = {**os.environ, "DISPLAY": DISPLAY, "HOME": str(home), "XDG_RUNTIME_DIR": str(runtime),
                "LANG": "en_US.UTF-8", "QT_QPA_PLATFORM": "xcb", "QT_QUICK_BACKEND": "software",
@@ -204,7 +205,7 @@ class App:
         for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "SELF_HOSTED_SERVER_PASSWORD"):
             env.pop(name, None)
         self.log = open(folder / "app.log", "w")
-        self.process = subprocess.Popen([str(binary)], env=env, stdout=self.log, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen([str(binary), *arguments], env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.screen.window = self.find_window()
         screen.key("windowsize", "--sync", screen.window, str(WIDTH), str(HEIGHT))
         screen.key("windowmove", screen.window, "0", "0")
