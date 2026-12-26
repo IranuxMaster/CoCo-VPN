@@ -27,6 +27,8 @@ XrayProtocolTest 40
 BlockedConnectTest 29
 StrictOptionOffTest 7
 KillSwitchQuestionTest 9
+AllowedDnsRestoreTest 7
+AllowedDnsPageTest 4
 ReconnectTest 56
 NoAnswerTest 8
 OpenVpnAnswerLimitTest 23

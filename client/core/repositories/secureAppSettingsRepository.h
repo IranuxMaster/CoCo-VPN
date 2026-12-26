@@ -30,6 +30,7 @@ public:
     bool useAmneziaDns() const;
     void setUseAmneziaDns(bool enabled);
     QStringList getAllowedDnsServers() const;
+    bool areAllowedDnsServersFromBackup() const; // and not changed since
     void setAllowedDnsServers(const QStringList &servers);
     QString primaryDns() const;
     void setPrimaryDns(const QString &dns);

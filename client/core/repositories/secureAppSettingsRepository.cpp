@@ -18,6 +18,9 @@
 using namespace amnezia;
 
 namespace {
+    // Not under "Conf/", so that backups do not carry it
+    constexpr char allowedDnsServersFromBackupKey[] = "Restored/allowedDnsServers";
+
 #if CLIENT_ENABLE_AMNEZIA_API
     constexpr char gatewayEndpoint[] = "http://gw.amnezia.org:80/";
 #else
@@ -73,7 +76,13 @@ QStringList SecureAppSettingsRepository::getAllowedDnsServers() const
 void SecureAppSettingsRepository::setAllowedDnsServers(const QStringList &servers)
 {
     setValue("Conf/allowedDnsServers", servers);
+    setValue(allowedDnsServersFromBackupKey, false);
     emit allowedDnsServersChanged(servers);
+}
+
+bool SecureAppSettingsRepository::areAllowedDnsServersFromBackup() const
+{
+    return value(allowedDnsServersFromBackupKey, false).toBool();
 }
 
 QString SecureAppSettingsRepository::primaryDns() const
@@ -464,7 +473,14 @@ QByteArray SecureAppSettingsRepository::backupAppConfig() const
 
 bool SecureAppSettingsRepository::restoreAppConfig(const QByteArray &cfg)
 {
-    return m_settings->restoreAppConfig(cfg);
+    if (!m_settings->restoreAppConfig(cfg)) {
+        return false;
+    }
+    if (QJsonDocument::fromJson(cfg).object().contains("Conf/allowedDnsServers")) {
+        setValue(allowedDnsServersFromBackupKey, !getAllowedDnsServers().isEmpty());
+    }
+    emit allowedDnsServersChanged(getAllowedDnsServers());
+    return true;
 }
 
 void SecureAppSettingsRepository::clearSettings()
@@ -472,6 +488,7 @@ void SecureAppSettingsRepository::clearSettings()
     auto uuid = getInstallationUuid(false);
     m_settings->clearSettings();
     m_settings->setValue("Conf/installationUuid", uuid);
+    emit allowedDnsServersChanged(getAllowedDnsServers());
     emit settingsCleared();
 }
 

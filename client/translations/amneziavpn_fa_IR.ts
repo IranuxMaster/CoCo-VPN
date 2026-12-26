@@ -4523,6 +4523,11 @@ Create one from the current settings.</source>
         <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند</translation>
     </message>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="60"/>
+        <source>This list came from the backup you restored. Requests to these servers can go outside the VPN.</source>
+        <translation>این فهرست از پشتیبانی آمده که بازگردانده‌اید. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>
         <source>Delete </source>
         <translation>حذف </translation>

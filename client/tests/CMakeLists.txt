@@ -462,6 +462,21 @@ if(NOT ANDROID)
     target_link_libraries(test_kill_switch_question PRIVATE Qt6::Test test_common)
     add_test(NAME KillSwitchQuestionTest COMMAND test_kill_switch_question)
 
+    # CoCo: the list of allowed DNS servers after a backup is restored and after a reset
+    add_executable(test_allowed_dns_restore testAllowedDnsRestore.cpp)
+    target_link_libraries(test_allowed_dns_restore PRIVATE Qt6::Test test_common)
+    add_test(NAME AllowedDnsRestoreTest COMMAND test_allowed_dns_restore)
+
+    # CoCo: the page of that list, in the real app window
+    qt_add_executable(test_allowed_dns_page testAllowedDnsPage.cpp
+        ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
+    qt_add_lrelease(LRELEASE_TARGET test_allowed_dns_page_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_allowed_dns_page_qm)
+    qt_add_resources(test_allowed_dns_page test_allowed_dns_page_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_allowed_dns_page_qm})
+    target_link_libraries(test_allowed_dns_page PRIVATE Qt6::Test test_common SortFilterProxyModel)
+    add_test(NAME AllowedDnsPageTest COMMAND test_allowed_dns_page)
+
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
     target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)

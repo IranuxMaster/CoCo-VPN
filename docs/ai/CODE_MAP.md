@@ -69,8 +69,9 @@ their roles through `roleNames()`; read the header for those.
 
 ### `AllowedDnsUiController` (QML: `AllowedDnsController`)
 
+- Properties: isListFromBackup
 - Callable: addDns, exportDns, importDns, removeDns, updateModel
-- Signals: errorOccurred, finished, saveFile
+- Signals: errorOccurred, finished, isListFromBackupChanged, saveFile
 
 ### `AllowedDnsModel` (QML: `AllowedDnsModel`)
 
@@ -576,7 +577,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 42 | 0 |
+| `client/tests` | 44 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |
