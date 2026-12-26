@@ -235,7 +235,9 @@ try {
         if ($AllowServer) {
             $servers += Start-Process "$env:RUNNER_TEMP\allow.exe" -ArgumentList '-program', "`"$xrayDir\xray.exe`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
             Start-Sleep -Seconds 2
-            Check ("$(Get-Content "$env:TEMP\allow.out")" -eq 'allowed') "the test server may be reached at any time $(Get-Content "$env:TEMP\allow.err")"
+            Check ("$(Get-Content "$env:TEMP\allow.out")" -eq 'allowed') 'the helper says that the test server may be reached at any time'
+            Mark "helper: $(Get-Content "$env:TEMP\allow.err")"
+            Mark "server: $((Get-Process -Name 'xray').Path)"
         }
         Check (-not ($servers | Where-Object HasExited)) 'the test server runs'
         $hostPart = if ($Part -eq 'again') { ($localIp -replace '\.', '-') + '.sslip.io' } else { $localIp }
@@ -480,6 +482,15 @@ try {
             $state = $button.Current.Name
             $ended = Get-Now; Start-Sleep -Seconds 5
             if ($try -eq 1) { Check ($state -eq 'Connected') 'app opened again: the first press connects' }
+            if ($try -eq 1) {
+                # What the firewall refused since the press, for the encrypted report.
+                & netsh.exe wfp show netevents file="$env:TEMP\events.xml" timewindow=$([int](((Get-Now) - $pressed) / 1000) + 5) | Out-Null
+                $events = [xml](Get-Content "$env:TEMP\events.xml" -Raw)
+                @($events.SelectNodes('//item[header/appId/asString]')) | ForEach-Object {
+                    $name = (($_.header.appId.asString) -replace '\.(?=.)', '') -replace '\s', ''
+                    "$($_.type) $name $($_.header.localAddrV4):$(if ([int]$_.header.localPort -lt 49152) { $_.header.localPort } else { 'x' }) $($_.header.remoteAddrV4):$(if ([int]$_.header.remotePort -lt 49152) { $_.header.remotePort } else { 'x' }) $($_.classifyDrop.msFwpDirection) filter $($_.classifyDrop.filterId) layer $($_.classifyDrop.layerId)"
+                } | Group-Object | Sort-Object Count -Descending | Select-Object -First 80 | ForEach-Object { Mark "refused $($_.Count) $($_.Name)" }
+            }
             Note "  press ${try}: the button says '$state'; left: $((Get-Left) -join ', ')"
             if ($state -eq 'Connected') { break }
             Note "  internet without a connection: $(Test-Internet $internetIp)"

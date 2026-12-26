@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"os"
 	"time"
 
 	"github.com/tailscale/wf"
@@ -46,6 +47,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	fmt.Fprintln(os.Stderr, "rule for", app)
 	fmt.Println("allowed")
 	for {
 		time.Sleep(time.Minute)
