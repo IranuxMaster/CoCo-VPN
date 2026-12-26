@@ -72,9 +72,24 @@ and is the first candidate for a test once it moves out of the UI controller (KN
 | `android-emulator.yml` | pull requests touching Android code, its native recipes or the import code; manual | Builds an x86_64 test APK with a throwaway key and starts it on an Android 14 emulator with the system language set to Persian (`deploy/ci/android-smoke.sh`): the app must start, open its second page after a tap, show readable Persian text there (`tesseract`), stay up, refuse an OpenVPN file opened from another app with a message in Persian, then open an AmneziaWG file, connect, and fetch a text from an address that exists only inside the server's container; the same fetch must fail before connecting and after disconnecting. For this connection the app's own log switch is on, and at the end the app's log files and Android's log must not contain the keys of the connection file. The server (`deploy/ci/android-awg-server.sh`) runs on the runner from the app's own files in `client/server_scripts/awg`. Its screen process must not have loaded a library written in Go (`android_libraries.py` reads the APK, the test then reads the running process). Evidence (screenshots, logcat) in the `android-emulator` artifact, 7 days. It checks the same sources as the phone APK, not the same file: arm64 still needs a run on a phone. Not covered: Android's own VPN question (granted in advance), other protocols, traffic to the internet through the tunnel, a network change. |
 | `from-source.yml` | pull requests changing `recipes/`, `conanfile.py`, `cmake/recipes_bootstrap.cmake` or this file; monthly (the 2nd, 03:17 UTC); manual, on the exact commit of a release before its release build (`AGENTS.md`) | Builds the Windows installer and the Android APK with `COCO_CONAN_NO_PREBUILTS=1` and Amnezia's package server blocked, so every recipe compiles in the run. `deploy/smoke/check-source-build.sh` lists where each package came from and fails if one came from that server. Keeps no output. Amnezia's source repositories on GitHub are still needed. The outputs are not installed or started. Windows takes about 90 minutes. A red scheduled run is a task, like a red `main`. |
 | `deploy.yml` | manual | Upstream's full multi-platform build and test matrix. Fails in this repository today (missing secrets and self-hosted runners such as `android-runner`); see KNOWN_ISSUES KI-06. |
-| `release.yml` | manual on a tag; as a rehearsal on pull requests changing it or `deploy/release/` | Runs the Linux, Windows and Android workflows on the tag, signs the APK with the release key and creates a draft release (`docs/ai/RELEASE.md`). A rehearsal does the same with a throwaway key and creates nothing, so it proves the checks, the signing and the files, but not the step that creates the draft; `deploy/release/test_release.py` covers that step with a stand-in for GitHub. |
+| `release.yml` | manual on a tag, or as a rehearsal on a branch; on pull requests changing it or `deploy/release/` only its first job (the script's tests and the list of what stands against a release) | Runs the Linux, Windows and Android workflows on the tag, signs the APK with the release key and creates a draft release (`docs/ai/RELEASE.md`). A rehearsal does the same with a throwaway key and creates nothing, so it proves the checks, the signing and the files, but not the step that creates the draft; `deploy/release/test_release.py` covers that step with a stand-in for GitHub. |
 | `ai-docs.yml` | pull requests touching `client/` or the code map | `tools/codemap/build_codemap.py --check` |
 | `graphify.yml` | push to `main` touching source | Rebuilds the Graphify graph and publishes it to the `graphify` branch |
+
+The `paths:` lists in the workflows are exact, the table is short:
+
+- `windows-build.yml` starts for what goes into the Windows app or installer and for `deploy/smoke/`, not for the Android
+  code in `client/` or for `client/tests/`.
+- `android-build.yml` starts for everything compiled into the Android app, also the shared files in `common/`,
+  `ipc/ipc.h`, `client/mozilla/` and `client/3rd/`. On a pull request it does not start for resources alone (images,
+  fonts, translations, server scripts), which the Windows and Linux builds pack too.
+
+A pull request has only the checks its changed paths start; GitHub looks at the whole pull request, not at the last push.
+A check that is not in the list did not run: it neither blocks the merge nor counts as passed. So before a merge compare
+the changed files with the `paths:` of the workflows, and start a workflow by hand when the change can break what it
+covers although no path matched. A new push cancels the older runs of the same pull request. Runs on `main`, by hand and
+for a release are not cancelled once they run; only `graphify.yml` and `release.yml` queue, and there GitHub keeps one
+waiting run. The exception is `from-source.yml`: a second start on the same branch cancels the first.
 
 ## What an agent can check without a build
 
