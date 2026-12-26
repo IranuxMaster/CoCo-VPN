@@ -71,6 +71,7 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
+. (Join-Path $PSScriptRoot 'measure-restart.ps1')
 
 # 1. Install
 $exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
@@ -102,6 +103,7 @@ Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object {
 # 2. Service
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 Check ($null -ne $service) "the Windows service $serviceName is registered"
+Show-RecoverySettings 'after the command line install'
 if ($null -ne $service -and $service.Status -ne 'Running') {
     Note "  NOT TESTED the installer's own service start: status after install is $($service.Status); this script starts it"
     try { Start-Service -Name $serviceName; $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Note "  start failed: $($_.Exception.Message)" }
