@@ -20,6 +20,7 @@
 #ifdef AMNEZIA_DESKTOP
     #include "core/utils/ipcClient.h"
     #include <core/protocols/wireGuardProtocol.h>
+    #include <core/protocols/xrayProtocol.h>
     #include <QRemoteObjectPendingCallWatcher>
 #endif
 
@@ -513,7 +514,11 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     }
 
 #ifdef AMNEZIA_DESKTOP
-    if (m_trafficBlocked) {
+    // The kill switch of an app that ended while connected still protects the user. This start replaces that tunnel, so
+    // it begins like a retry: if it fails, the traffic stays blocked until the user disconnects.
+    const bool isTakeOver = std::exchange(m_isFirstStart, false) && !m_trafficBlocked && isKillSwitchEnabled()
+            && canStartBlocked(container) && isTunnelLeft();
+    if (m_trafficBlocked || isTakeOver) {
         setServerAddress(hostName, m_remoteAddress);
     }
     appendKillSwitchConfig();
@@ -535,6 +540,9 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
             return;
         }
         endTrafficBlock();
+    }
+    if (isTakeOver && XrayProtocol::holdTraffic(m_vpnConfiguration, false)) {
+        m_vpnProtocol->takeTrafficBlock();
     }
 #elif defined Q_OS_ANDROID
     androidVpnProtocol = createDefaultAndroidVpnProtocol();
@@ -882,6 +890,19 @@ bool VpnConnection::isAmneziaVpnConnected() const
 #ifdef Q_OS_WIN
     return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
         QRemoteObjectPendingReply<bool> reply = iface->isAmneziaVpnConnected();
+        return reply.waitForFinished(2000) && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
+// Whether the service still has a tunnel of XRay, the DNS tunnel or WireGuard. Asked before the first start only: later it could be the end of this app's own.
+bool VpnConnection::isTunnelLeft() const
+{
+#ifdef Q_OS_WIN
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        QRemoteObjectPendingReply<bool> reply = iface->isTunnelLeft();
         return reply.waitForFinished(2000) && reply.returnValue();
     });
 #else

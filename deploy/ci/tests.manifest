@@ -19,11 +19,12 @@ PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
-XrayProtocolTest 33
+XrayProtocolTest 40
 BlockedConnectTest 27
 ReconnectTest 42
 NoAnswerTest 7
 OpenVpnAnswerLimitTest 23
+OpenVpnFixedAddressTest 14
 RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31

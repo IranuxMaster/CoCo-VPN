@@ -432,8 +432,14 @@ void DnsttProtocol::handleClientFailure()
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
 {
+    const QString program = Utils::executable(QStringLiteral("dnstt-client"), true);
+#ifdef Q_OS_WIN
+    // What an app that ended while connected has left. The tunnel first, because it needs this program.
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) { iface->xrayStop().waitForFinished(); });
+    Utils::killProcessByName(program);
+#endif
     m_dnsttProcess.reset(new QProcess());
-    m_dnsttProcess->setProgram(Utils::executable(QStringLiteral("dnstt-client"), true));
+    m_dnsttProcess->setProgram(program);
     m_dnsttProcess->setArguments(dnstt::clientArguments(resolver, m_publicKey, m_domain, localPort));
     m_dnsttProcess->setProcessChannelMode(QProcess::MergedChannels);
 

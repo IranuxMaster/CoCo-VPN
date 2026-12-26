@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QRemoteObjectHost>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -23,6 +24,8 @@
 
 using namespace amnezia;
 
+static QStringList logged;
+
 // What the tests choose and what the background service was asked to do.
 struct World
 {
@@ -31,7 +34,10 @@ struct World
     std::atomic<int> inbounds { 0 };
     std::atomic<bool> isXrayBroken { false };
     std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
+    std::atomic<bool> isAdapterSilent { false }; // tun2socks runs, but says nothing
     std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
+    std::atomic<int> logLines { 0 }; // that tun2socks writes at once after its start
+    std::atomic<int> logReads { 0 };
     std::atomic<bool> isAdapterBusy { false }; // the same, but another try may help
 
     std::atomic<bool> isBlockRefused { false }; // as with the strict kill switch
@@ -64,6 +70,8 @@ struct World
     {
         isServerThere = true;
         isAnsweredAround = false;
+        logLines = logReads = 0;
+        isAdapterSilent = false;
         isBlockRefused = isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
         QMutexLocker lock(&m_mutex);
         m_calls.clear();
@@ -84,14 +92,33 @@ public:
     {
         m_world.note("tun2socks");
         QTimer::singleShot(20, this, [this]() {
+            if (m_world.isAdapterSilent) {
+                return;
+            }
             if (m_world.isAdapterBroken || m_world.isAdapterBusy) {
+                emit readyReadStandardError();
+                emit readyReadStandardError();
                 emit finished(1, QProcess::NormalExit);
             } else {
                 emit readyReadStandardError();
+                for (int i = 0; i < m_world.logLines; ++i) {
+                    emit readyReadStandardError();
+                }
             }
         });
     }
-    QByteArray readAllStandardError() override { return "[STACK] tun://tun2 <-> socks5://127.0.0.1\n"; }
+    QByteArray readAllStandardError() override
+    {
+        ++m_world.logReads;
+        if (m_world.isAdapterBroken) {
+            static const QByteArrayList lines { "first li", "ne\n[TCP] a connection\nsecond line\nthe reason" };
+            return lines.value(m_reads++);
+        }
+        if (m_world.isAdapterBusy) {
+            return {};
+        }
+        return m_reads++ == 0 ? "[STACK] tun://tun2 <-> socks5://127.0.0.1\n" : "[TCP] a connection\n";
+    }
     QByteArray readAllStandardOutput() override { return m_world.isAdapterBusy ? "resource busy" : ""; }
     QByteArray readAll() override { return {}; }
     void terminate() override { }
@@ -110,6 +137,7 @@ public:
 
 private:
     World &m_world;
+    int m_reads = 0;
 };
 
 // Stands in for the background service, with XRay's local port inside. That port reports success for every connection
@@ -182,6 +210,7 @@ public:
         };
         return listen(m_socks, 0) && listen(m_checkSocks, 1) && !m_world.isXrayBroken;
     }
+    bool isTunnelLeft() override { return false; }
     bool xrayStop() override
     {
         m_world.note("xrayStop");
@@ -218,7 +247,11 @@ public:
         m_world.note(isForReconnect ? "block" : "block without limit");
         return !m_world.isBlockRefused;
     }
-    bool enablePeerTraffic(const QJsonObject &) override { return true; }
+    bool enablePeerTraffic(const QJsonObject &config) override
+    {
+        m_world.note(QString("rules of the tunnel, network adapter %1").arg(config["inetAdapterIndex"].toInt()));
+        return true;
+    }
     bool enableKillSwitch(const QJsonObject &, int) override { return true; }
     bool updateResolvers(const QString &, const QList<QHostAddress> &) override { return true; }
     bool restoreResolvers() override { return true; }
@@ -258,6 +291,20 @@ public:
     using DnsttProtocol::waitForServer;
     void answer() { onDnsttClientOutput("2026/01/01 00:00:00 begin stream 0a0b0c0d:3\n"); }
     void exitClient() { onDnsttClientExited(1); }
+    void setAdapterTimeout(int limitMs) { m_adapterTimeoutMs = limitMs; }
+
+protected:
+    VpnProtocol *createInnerProtocol(const QJsonObject &configuration) override
+    {
+        VpnProtocol *const inner = DnsttProtocol::createInnerProtocol(configuration);
+        if (m_adapterTimeoutMs > 0) {
+            static_cast<XrayProtocol *>(inner)->setAdapterTimeout(m_adapterTimeoutMs);
+        }
+        return inner;
+    }
+
+private:
+    int m_adapterTimeoutMs = 0;
 };
 
 // The real XrayProtocol with a stand-in for the background service, which lives in its own thread because the protocol
@@ -448,11 +495,54 @@ private slots:
     void anAdapterThatDoesNotStart()
     {
         m_world.isAdapterBroken = true;
+        logged.clear();
+        const QtMessageHandler before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &text) {
+            logged << text; // only from this thread: the stand-in for the service logs nothing
+        });
+        const auto restore = qScopeGuard([before]() { qInstallMessageHandler(before); });
         XrayProtocol xray(configuration("site.example"));
         QCOMPARE(xray.start(), ErrorCode::NoError);
         QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
         QCOMPARE(xray.lastError(), ErrorCode::Tun2SockExecutableCrashed);
         QVERIFY(!m_world.isXrayRunning());
+
+        // The lines of tun2socks are in the log, whole and up to the last one, but not those about the user's connections.
+        QCOMPARE(logged.filter("[tun2socks]"),
+                 QStringList({ "[tun2socks]: \"first line\"", "[tun2socks]: \"second line\"", "[tun2socks]: \"the reason\"" }));
+        QVERIFY(logged.filter("a connection").isEmpty());
+    }
+
+    void anAdapterThatNeverComes()
+    {
+        m_world.isAdapterSilent = true;
+        XrayProtocol xray(configuration("site.example"));
+        xray.setAdapterTimeout(1000);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+        QCOMPARE(xray.lastError(), ErrorCode::Tun2SockExecutableCrashed);
+        QCOMPARE(m_world.count("tun2socks"), 1);
+        QVERIFY(!m_world.isXrayRunning());
+
+        // The limit of one start does not end the next one.
+        m_world.isAdapterSilent = false;
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QTest::qWait(1500);
+        QVERIFY(xray.isConnected());
+        xray.stop();
+    }
+
+    void anAdapterThatStartsAtTheSecondTry()
+    {
+        m_world.isAdapterBusy = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(m_world.count("tun2socks"), 1, 10000);
+        QTest::qWait(100);
+        m_world.isAdapterBusy = false;
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 5000);
+        QCOMPARE(m_world.count("tun2socks"), 2);
+        xray.stop();
     }
 
     // In a reconnect the adapter is started by start() itself, which returns the error.
@@ -503,6 +593,27 @@ private slots:
         m_world.isServerThere = true;
         QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
         QCOMPARE(m_world.count("tun2socks"), 2);
+    }
+
+    // tun2socks writes a line for each connection of the user. A wait for each of them, one inside the other, would use
+    // up the stack.
+    void manyLinesOfTheAdapterAtOnce()
+    {
+        m_world.logLines = 300;
+        XrayProtocol xray(configuration("site.example"));
+        int deepest = 0;
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, this, [&deepest]() { deepest = qMax(deepest, QThread::currentThread()->loopLevel()); });
+        watch.start(0);
+
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QTest::qWait(1000);
+
+        QVERIFY(xray.isConnected());
+        QVERIFY(m_world.logReads >= 2); // the lines after the first one are read too
+        QVERIFY2(deepest <= 5, qPrintable(QString("%1 event loops inside each other").arg(deepest)));
+        xray.stop();
     }
 
     void aReconnectHoldsTheTraffic_data()
@@ -574,6 +685,88 @@ private slots:
 
         xray.stop();
         QCOMPARE(firewallCallsAfter(before).last(2), QStringList({ "open", "deleteTun" }));
+    }
+
+    // The service keeps the block of a reconnect for as long as it takes, so a start that hangs has to end here.
+    void anAdapterThatNeverComesInAReconnect_data()
+    {
+        QTest::addColumn<bool>("isDnsTunnel");
+        QTest::newRow("XRay") << false;
+        QTest::newRow("DNS tunnel") << true;
+    }
+
+    void anAdapterThatNeverComesInAReconnect()
+    {
+        QFETCH(bool, isDnsTunnel);
+        const QJsonObject config = configuration("site.example", true);
+        XrayProtocol xray(config);
+        TestableDnstt dnstt(config);
+        VpnProtocol &protocol = isDnsTunnel ? static_cast<VpnProtocol &>(dnstt) : xray;
+        xray.setAdapterTimeout(1000);
+        dnstt.setAdapterTimeout(1000);
+        const auto start = [&]() { return isDnsTunnel ? dnstt.startInnerProtocol(config) : xray.start(); };
+        dnstt.answer();
+        QCOMPARE(start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(protocol.isConnected(), 20000);
+
+        bool isBlocked = false;
+        connect(&protocol, &VpnProtocol::trafficBlockedChanged, this, [&isBlocked](bool blocked) { isBlocked = blocked; });
+        const qsizetype before = m_world.calls().size();
+        m_world.isAdapterSilent = true;
+        protocol.stopForReconnect();
+        QCOMPARE(start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(protocol.connectionState(), Vpn::ConnectionState::Error, 10000);
+        QCOMPARE(protocol.lastError(), ErrorCode::TunnelActivationFailedTrafficBlocked);
+        QVERIFY(isBlocked);
+        QVERIFY(!firewallCallsAfter(before).contains("open"));
+        QVERIFY(!m_world.isXrayRunning());
+
+        protocol.stop();
+        QVERIFY(firewallCallsAfter(before).contains("open"));
+    }
+
+    void aReconnectBeforeTheNetworkIsBack_data()
+    {
+        QTest::addColumn<int>("vpnAdapterIndex");
+        QTest::newRow("the adapter of the tunnel is there") << 7;
+        QTest::newRow("it is missing too") << -1;
+    }
+
+    // Only the rules of the new tunnel end the block, so they must go in without a network adapter too.
+    void aReconnectBeforeTheNetworkIsBack()
+    {
+        QFETCH(int, vpnAdapterIndex);
+        XrayProtocol xray(configuration("site.example", true));
+        xray.setAdapters(3, 7);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QCOMPARE(m_world.count("rules of the tunnel, network adapter 3"), 1);
+
+        bool isBlocked = false;
+        connect(&xray, &VpnProtocol::trafficBlockedChanged, this, [&isBlocked](bool blocked) { isBlocked = blocked; });
+        QSignalSpy routed(&xray, &VpnProtocol::trafficRouted);
+        const qsizetype before = m_world.calls().size();
+        m_world.isServerThere = false;
+        xray.setAdapters(-1, vpnAdapterIndex);
+        xray.stopForReconnect();
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        if (vpnAdapterIndex == -1) {
+            QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+            QCOMPARE(xray.lastError(), ErrorCode::TunnelActivationFailedTrafficBlocked);
+            QVERIFY(isBlocked);
+            QCOMPARE(m_world.count("rules of the tunnel, network adapter -1"), 0);
+            QCOMPARE(firewallCallsAfter(before), QStringList({ "block", "deleteTun", "createTun", "block without limit", "deleteTun" }));
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(routed.count(), 1, 10000);
+            QTest::qWait(500);
+            QCOMPARE(m_world.count("rules of the tunnel, network adapter -1"), 1);
+            QVERIFY(xray.isWaitingForServer());
+            QVERIFY(xray.connectionState() != Vpn::ConnectionState::Error);
+            QVERIFY(!isBlocked);
+        }
+        QVERIFY(!firewallCallsAfter(before).contains("open"));
+        xray.stop();
+        QVERIFY(firewallCallsAfter(before).contains("open"));
     }
 
     void aLostTunnel_data()

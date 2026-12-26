@@ -2,9 +2,12 @@
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
-# itself, the kill switch when a connection ends or fails, and the app with the real OpenVPN program. Not covered: the app's other
+# itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, and a wake-up
+# (windows-wake.ps1). Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
+
+. (Join-Path $PSScriptRoot 'windows-wake.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -742,7 +745,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $watchdog = Start-Watchdog 780
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
-        $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun',
+        $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
             # The server is on this machine, so it needs no route around the tunnel.
             'redirect-private local',
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
@@ -804,7 +807,11 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
-        Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
+        $tunnelAddress = @(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue)
+        Check ($tunnelAddress.Count -eq 1) "${name}: the tunnel has its address"
+        Check ($tunnelAddress.Count -eq 1 -and $tunnelAddress[0].PrefixOrigin -eq 'Manual') "${name}: OpenVPN set the address itself, without DHCP"
+        $tunnelDns = @($tunnelAddress | ForEach-Object { (Get-DnsClientServerAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).ServerAddresses })
+        Check ($tunnelDns -contains '10.77.0.1') "${name}: the tunnel has the profile's DNS server"
         $null = Save-Screenshot 'openvpn-connected.png' -InLog
         Start-Sleep -Seconds 70
         Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
@@ -920,6 +927,8 @@ function Test-AllTunnels {
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        # After both: it removes their servers and sets the language to English.
+        Test-WakeUp 'wake-up' $peerExe $localIp 31881
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Show-ServiceEnds $startedAt
         Test-Logs

@@ -218,6 +218,9 @@ void IpcServer::setLogsEnabled(bool enabled)
 
     if (enabled) {
         Logger::init(true);
+        if (onLogsEnabled) {
+            onLogsEnabled();
+        }
     } else {
         Logger::deInit();
     }
@@ -341,6 +344,16 @@ bool IpcServer::xrayStop()
 #endif
 
     return Xray::getInstance().stopXray();
+}
+
+bool IpcServer::isTunnelLeft()
+{
+#ifdef Q_OS_WIN
+    if (WindowsDaemon::instance()->hasTunnel()) {
+        return true;
+    }
+#endif
+    return Xray::getInstance().isRunning();
 }
 
 bool IpcServer::isAmneziaVpnConnected()
