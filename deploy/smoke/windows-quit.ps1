@@ -26,6 +26,22 @@ public static bool IsActiveInThread(System.IntPtr window) {
     uint process; var info = new ThreadInfo(); info.Size = System.Runtime.InteropServices.Marshal.SizeOf(info);
     return GetGUIThreadInfo(GetWindowThreadProcessId(window, out process), ref info) && info.Active == window;
 }
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string type, string title);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(System.IntPtr window, out Area area);
+[System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(System.IntPtr window, int what, out int value, int size);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Area { public int Left, Top, Right, Bottom; }
+// A window of Windows' own surface (notifications are such windows) that is shown at this place. UI Automation does not
+// find a notification by its place: it names the window behind it.
+public static System.IntPtr FindSurfaceAt(int x, int y, out Area area) {
+    var window = System.IntPtr.Zero; int hidden;
+    while ((window = FindWindowExW(System.IntPtr.Zero, window, "Windows.UI.Core.CoreWindow", null)) != System.IntPtr.Zero) {
+        if (!IsWindowVisible(window) || !GetWindowRect(window, out area)) continue;
+        if (DwmGetWindowAttribute(window, 14, out hidden, 4) == 0 && hidden != 0) continue; // DWMWA_CLOAKED
+        if (x >= area.Left && x < area.Right && y >= area.Top && y < area.Bottom) return window;
+    }
+    area = new Area(); return System.IntPtr.Zero;
+}
 public static uint GetFrontProcess() { uint process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
 '@
     }
@@ -54,37 +70,32 @@ function Find-OnTaskbar([scriptblock]$filter) {
     }
 }
 
-# The window at this place of the screen, as the mouse would meet it.
-function Get-WindowAt($area) {
-    try {
-        $element = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($area.X + $area.Width / 2, $area.Y + $area.Height / 2))
-        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-        $root = [System.Windows.Automation.AutomationElement]::RootElement
-        while ($element) {
-            $above = $walker.GetParent($element)
-            if ($null -eq $above -or $above -eq $root) { return $element }
-            $element = $above
-        }
-    } catch { Write-Host "  what is there: $($_.Exception.Message)" } # it can go while it is read
-}
-
 # Windows shows a notification above the part behind the arrow, and a right click meant for an icon opens its menu, which
 # keeps it there. This waits until the notification has gone, and presses its cross when it stays. The part behind the arrow
-# may have closed meanwhile: then the answer is no, and the caller opens it again.
+# may have closed meanwhile, so the answer is no when it had to wait, and the caller looks for the icons again.
 function Wait-Reachable($area) {
+    $x = [int]($area.X + $area.Width / 2); $y = [int]($area.Y + $area.Height / 2)
+    $place = New-Object Smoke.Window+Area
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $first = $null
     for ($i = 0; $watch.Elapsed.TotalSeconds -lt 12; $i++) {
-        $window = Get-WindowAt $area
-        if ($window -and $window.Current.ClassName -in $trayWindows) { return $true }
-        if ($first -and (-not $window -or $window.Current.ClassName -ne $first)) { Note "  it has gone after $([int]$watch.Elapsed.TotalSeconds) s"; return $false }
-        if ($window) {
-            $first = $window.Current.ClassName
-            $over = $window.Current.BoundingRectangle
-            if ($i -eq 0) { Note "  over the icon is '$($window.Current.Name)' [$($window.Current.ClassName)] of $((Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue).Name) at $over" }
-            if ($i -eq 5) { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
-            if ($i -in 6, 10 -and $over.Width -lt 500 -and $over.Height -lt 300) { Invoke-RealClick ([pscustomobject]@{ X = $over.Right - 29; Y = $over.Top + 19; Width = 4; Height = 4 }) }
+        $window = [Smoke.Window]::FindSurfaceAt($x, $y, [ref]$place)
+        if ($window -eq [IntPtr]::Zero) {
+            if ($i -eq 0) { return $true }
+            Note "  it has gone after $([int]$watch.Elapsed.TotalSeconds) s"
+            return $false
         }
+        try {
+            $element = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+            if ($i -eq 0) {
+                Note "  over the icon is '$($element.Current.Name)' at $($place.Left),$($place.Top) to $($place.Right),$($place.Bottom)"
+                [System.Windows.Forms.SendKeys]::SendWait('{ESC}') # its menu, from a click that came too early
+            }
+            if ($i -ge 7) {
+                $isCross = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty), 'DismissButton'
+                $cross = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isCross)
+                if ($cross) { Note '  pressing its cross'; Invoke-RealClick $cross.Current.BoundingRectangle } else { Note '  its cross was not found' }
+            }
+        } catch { Write-Host "  the notification: $($_.Exception.Message)" } # it can go while it is read
         $null = [Smoke.Mouse]::SetCursorPos(500, 5) # a notification stays while the mouse is on it
         Start-Sleep -Seconds 1
     }
@@ -109,11 +120,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
             if ($icons.Count -eq 0) { continue }
         }
         if ($next -ge $icons.Count) { $next = 0 }
-        if (-not (Wait-Reachable $icons[$next])) {
-            $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
-            if ($arrow.Count) { Invoke-RealClick $arrow[0]; Start-Sleep -Seconds 1 }
-            continue
-        }
+        if (-not (Wait-Reachable $icons[$next])) { continue }
         Invoke-RealClick $icons[$next] -Right
         for ($i = 0; $i -lt 4; $i++) {
             Start-Sleep -Milliseconds 300

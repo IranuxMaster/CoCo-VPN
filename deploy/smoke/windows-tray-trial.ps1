@@ -56,8 +56,12 @@ function Show-Notification {
 
 function Get-WindowInCorner {
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-    $there = Get-WindowAt ([pscustomobject]@{ X = $screen.Bounds.Width - 100; Y = $screen.WorkingArea.Bottom - 60; Width = 4; Height = 4 })
-    "'$($there.Current.Name)' [$($there.Current.ClassName)]"
+    $place = New-Object Smoke.Window+Area
+    $window = [Smoke.Window]::FindSurfaceAt($screen.Bounds.Width - 100, $screen.WorkingArea.Bottom - 60, [ref]$place)
+    if ($window -eq [IntPtr]::Zero) { return 'nothing' }
+    $element = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+    $buttons = $element.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.AutomationId)='$($_.Current.Name)'" }
+    "'$($element.Current.Name)' with $($buttons -join ', ')"
 }
 
 # A new machine starts with "Do not disturb" on (the bell in the taskbar has a z), and then no notification is shown.
@@ -129,6 +133,12 @@ try {
             $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 1
             Show-Notification
+            if ($i % 3 -eq 0) { # its menu is open, as after a click that came too early: it stays until the cross is pressed
+                $bounds = [System.Windows.Forms.Screen]::PrimaryScreen
+                Invoke-RealClick ([pscustomobject]@{ X = $bounds.Bounds.Width - 200; Y = $bounds.WorkingArea.Bottom - 60; Width = 4; Height = 4 }) -Right
+                Start-Sleep -Seconds 1
+                $null = Save-Screenshot "menu-$i.png" -InLog
+            }
             $watch.Restart()
             $entry = Open-TrayMenu $app $quitTexts['en_US'].Quit
             Check ($null -ne $entry) "${case}: the tray menu opened with the window hidden"
