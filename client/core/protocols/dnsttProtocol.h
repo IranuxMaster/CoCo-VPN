@@ -30,6 +30,7 @@ public:
     void stop() override;
     void stopForReconnect() override;
     bool keepTrafficBlocked() override;
+    void leaveTrafficBlock() override;
     bool takeTrafficBlock() override;
     bool isWaitingForServer() const override;
 

@@ -14,12 +14,10 @@ public:
     void addDnsList(const QStringList &dnsServers, bool replaceExisting);
     void removeDns(int index);
     QStringList getCurrentDnsServers() const;
+    bool isListFromBackup() const;
 
 private:
-    void fillDnsServers();
-
     SecureAppSettingsRepository* m_appSettingsRepository;
-    QStringList m_dnsServers;
 };
 
 #endif // ALLOWEDDNSCONTROLLER_H

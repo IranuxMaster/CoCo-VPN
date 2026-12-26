@@ -37,6 +37,7 @@ public:
 
     void setTrafficHeld(bool isHeld, bool isLost) override;
     bool keepTrafficBlocked() override;
+    void leaveTrafficBlock() override;
     bool takeTrafficBlock() override;
     // Asks the service to block all traffic until the next tunnel is set up: in a reconnect, or after a lost connection.
     // False if it does not, for example because the kill switch is off.

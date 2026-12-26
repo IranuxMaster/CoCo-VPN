@@ -92,6 +92,22 @@ private slots:
                  QStringList { "The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server." });
     }
 
+    void theEndOfTheServiceIsNotifiedOnce()
+    {
+        for (const ErrorCode error : { ErrorCode::ServiceStopped, ErrorCode::ServiceStoppedKillSwitchOn }) {
+            FakeNotifications notifications;
+            notifications.setConnectionState(Vpn::ConnectionState::Connected);
+            notifications.messages.clear();
+
+            notifications.onConnectionError(error);
+            notifications.setConnectionState(Vpn::ConnectionState::Disconnected);
+
+            QCOMPARE(notifications.messages.size(), 1);
+            QVERIFY(notifications.messages.first().startsWith("CoCo VPN's background service stopped unexpectedly"));
+            QCOMPARE(notifications.messages.first().contains("KillSwitch"), error == ErrorCode::ServiceStoppedKillSwitchOn);
+        }
+    }
+
     void aFailedFirstConnectionIsNotNotified()
     {
         FakeNotifications notifications;

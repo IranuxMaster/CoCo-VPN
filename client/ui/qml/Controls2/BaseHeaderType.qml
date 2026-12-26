@@ -9,7 +9,7 @@ Item {
     id: root
 
     property string headerText
-    property int headerTextFormat: Text.AutoText
+    property int headerTextFormat: Text.PlainText
     property int headerHorizontalAlignment: Text.AlignLeft
     property int headerTextMaximumLineCount: 2
     property int headerTextElide: Qt.ElideRight

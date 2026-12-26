@@ -118,7 +118,9 @@ jobs:
 
       # Installs the installer just built, opens the app, takes a screenshot and uninstalls (deploy/smoke/windows-smoke.ps1).
       # After the upload, so a smoke failure never costs the installer.
+      # Each part has a limit of its own (windows-rounds.ps1); this one is for the whole.
       - name: Smoke test (install, open, uninstall)
+        timeout-minutes: 90
         shell: pwsh
         run: |
           $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
@@ -127,6 +129,13 @@ jobs:
           } finally {
             Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
           }
+
+      # When the smoke test was cut off or a part of it ran out of time: ends what is left of the connection and prints the record.
+      - name: Where the smoke test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\smoke" -Finish'
 
       - name: Upload smoke test evidence
         if: always()
@@ -142,7 +151,7 @@ jobs:
   Network:
     needs: Build-Windows
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -159,7 +168,14 @@ jobs:
           merge-multiple: true
 
       - name: Network off and on (${{ matrix.method }})
+        timeout-minutes: 50
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
           & .\deploy\smoke\windows-network.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\network" -Method ${{ matrix.method }}
+
+      - name: Where the network test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\network" -Finish'
