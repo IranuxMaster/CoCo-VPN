@@ -26,6 +26,11 @@ func answer(question []byte) []byte {
 		reply[7] = 1
 		reply = append(reply, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 1, 0, 4, 198, 51, 100, 7)
 	}
+	if reply[7] == 0 && len(question) > 13 && question[13] == 's' {
+		// Names that start with "s": "no such address" as a public server says it, with the zone's record.
+		reply[9] = 1
+		reply = append(reply, 0xc0, 12, 0, 6, 0, 1, 0, 0, 0, 1, 0, 24, 0xc0, 12, 0xc0, 12, 0, 0, 0, 1, 0, 0, 0, 60, 0, 0, 0, 60, 0, 0, 0, 60, 0, 0, 0, 1)
+	}
 	return reply
 }
 

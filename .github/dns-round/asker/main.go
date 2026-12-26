@@ -115,6 +115,7 @@ func main() {
 		if number%3 == 0 {
 			go lookUp(number, "lookup", "ip")
 			go lookUp(number, "lookup4", "ip4")
+			go lookUp(number, "soalookup", "ip")
 			go page()
 		}
 		time.Sleep(200 * time.Millisecond)
