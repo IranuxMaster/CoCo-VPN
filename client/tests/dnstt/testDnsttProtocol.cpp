@@ -57,7 +57,17 @@ class TestableDnstt : public DnsttProtocol
 public:
     explicit TestableDnstt(InnerLog &log) : DnsttProtocol(QJsonObject()), m_log(log) { }
 
-    ErrorCode startInner() { return startInnerProtocol(QJsonObject()); }
+    // As after the server's answer
+    ErrorCode startInner()
+    {
+        answer();
+        return startInnerProtocol(QJsonObject());
+    }
+    void answer() { onDnsttClientOutput("2026/01/01 00:00:00 begin stream 0a0b0c0d:3\n"); }
+    using DnsttProtocol::onDnsttClientOutput;
+    using DnsttProtocol::setServerTimeout;
+    using DnsttProtocol::startInnerProtocol;
+    using DnsttProtocol::waitForServer;
     void exitClient() { onDnsttClientExited(1); }
 
 protected:
@@ -168,6 +178,140 @@ private slots:
 
         QCOMPARE(log.stops, 1);
         QCOMPARE(dnstt.lastError(), ErrorCode::DnsttClientFailed);
+    }
+
+    void theInnerProtocolWaitsForTheServer()
+    {
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        int startsBefore = -1;
+
+        runInThreadLoop([&] {
+            QCOMPARE(dnstt.waitForServer(QJsonObject()), ErrorCode::NoError);
+            dnstt.onDnsttClientOutput("begin session 0a0b0c0d\n");
+            QTimer::singleShot(50, this, [&] {
+                startsBefore = log.starts;
+                // The line in two parts
+                dnstt.onDnsttClientOutput("begin st");
+                dnstt.onDnsttClientOutput("ream 0a0b0c0d:3\n");
+            });
+        }, 200);
+
+        QCOMPARE(startsBefore, 0);
+        QCOMPARE(log.starts, 1);
+        QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Connected);
+    }
+
+    void aServerThatDoesNotAnswer()
+    {
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        dnstt.setServerTimeout(50);
+
+        runInThreadLoop([&] { QCOMPARE(dnstt.waitForServer(QJsonObject()), ErrorCode::NoError); }, 200);
+
+        QCOMPARE(log.starts, 0);
+        QCOMPARE(dnstt.lastError(), ErrorCode::TunnelNoAnswer);
+        QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Error);
+    }
+
+    void stopWhileWaitingForTheServer()
+    {
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        dnstt.setServerTimeout(50);
+
+        runInThreadLoop([&] {
+            QCOMPARE(dnstt.waitForServer(QJsonObject()), ErrorCode::NoError);
+            dnstt.stop();
+            dnstt.answer();
+        }, 200);
+
+        QCOMPARE(log.starts, 0);
+        QCOMPARE(dnstt.lastError(), ErrorCode::NoError);
+    }
+
+    void clientExitsWhileWaitingForTheServer()
+    {
+        InnerLog log;
+        TestableDnstt dnstt(log);
+
+        runInThreadLoop([&] {
+            QCOMPARE(dnstt.waitForServer(QJsonObject()), ErrorCode::NoError);
+            dnstt.exitClient();
+        });
+
+        QCOMPARE(log.starts, 0);
+        QCOMPARE(dnstt.lastError(), ErrorCode::DnsttClientFailed);
+    }
+
+    // The tunnel is up first and "Connected" comes with the answer, without a limit.
+    void aReconnectSaysConnectedLast()
+    {
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        dnstt.setServerTimeout(20);
+        int routed = 0;
+        connect(&dnstt, &VpnProtocol::trafficRouted, this, [&] { ++routed; });
+        bool isWaiting = false;
+        bool isConnectedEarly = false;
+
+        runInThreadLoop([&] {
+            QCOMPARE(dnstt.startInner(), ErrorCode::NoError);
+            dnstt.stopForReconnect();
+            dnstt.start(); // fails without a config, but begins as in the app
+            QCOMPARE(dnstt.startInnerProtocol(QJsonObject()), ErrorCode::NoError);
+            QTimer::singleShot(100, this, [&] {
+                isWaiting = dnstt.isWaitingForServer();
+                isConnectedEarly = dnstt.connectionState() == Vpn::ConnectionState::Connected;
+                dnstt.answer();
+            });
+        }, 250);
+
+        QCOMPARE(routed, 1);
+        QVERIFY(isWaiting);
+        QVERIFY(!isConnectedEarly);
+        QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Connected);
+        QVERIFY(!dnstt.isWaitingForServer());
+    }
+
+    void aLostSessionAsksForAReconnect_data()
+    {
+        QTest::addColumn<QByteArrayList>("output");
+        QTest::addColumn<int>("asked");
+        const QByteArray start = "2026/01/01 00:00:00 handle: session 0a0b0c0d opening stream: ";
+        QTest::newRow("lost") << QByteArrayList { start + "io: read/write on closed pipe\n" } << 1;
+        QTest::newRow("in two parts") << QByteArrayList { start.left(50), start.mid(50) + "io: read/write on closed pipe\n" } << 1;
+        QTest::newRow("many lines") << QByteArrayList { start + "EOF\n" + start + "EOF\n", start + "EOF\n" } << 1;
+        QTest::newRow("only slow") << QByteArrayList { start + "timeout\n" } << 0;
+        QTest::newRow("slow, in two parts") << QByteArrayList { start + "time", "out\n" } << 0;
+        QTest::newRow("slow, then lost") << QByteArrayList { start + "timeout\r\n" + start + "EOF\r\n" } << 1;
+        QTest::newRow("a stream as usual") << QByteArrayList { "begin stream 0a0b0c0d:5\nend stream 0a0b0c0d:5\n" } << 0;
+    }
+
+    void aLostSessionAsksForAReconnect()
+    {
+        QFETCH(QByteArrayList, output);
+        QFETCH(int, asked);
+        InnerLog log;
+        TestableDnstt dnstt(log);
+        int count = 0;
+        connect(&dnstt, &VpnProtocol::reconnectNeeded, this, [&] { ++count; });
+
+        runInThreadLoop([&] {
+            for (const QByteArray &part : std::as_const(output)) {
+                dnstt.onDnsttClientOutput(part); // means nothing before the server's first answer
+            }
+            QCOMPARE(count, 0);
+            QCOMPARE(dnstt.startInner(), ErrorCode::NoError);
+            for (const QByteArray &part : std::as_const(output)) {
+                dnstt.onDnsttClientOutput(part);
+            }
+        });
+
+        QCOMPARE(count, asked);
+        QCOMPARE(dnstt.connectionState(), Vpn::ConnectionState::Connected);
+        QCOMPARE(log.stops, 0);
     }
 };
 

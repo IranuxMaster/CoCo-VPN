@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QMutex>
 #include <QJsonDocument>
+#include <QRegularExpression>
 
 #include "systemController.h"
 
@@ -31,6 +32,22 @@ ImportUiController::ImportUiController(ImportController* importController, QObje
     connect(m_importController, &ImportController::restoreAppConfig, this, &ImportUiController::restoreAppConfig);
 }
 
+void ImportUiController::reportError(ErrorCode errorCode, const QJsonObject &config)
+{
+    // CoCo: name the option, so that the provider of the profile knows what to change.
+    if (errorCode == ErrorCode::OpenVpnConfigNotAllowed) {
+        const QString option = m_importController->refusedOption(config);
+        static const QRegularExpression name("^[A-Za-z0-9-]+$");
+        if (name.match(option).hasMatch()) {
+            emit importRefused(tr("This OpenVPN profile has the setting \"%1\", which CoCo VPN does not allow. Ask the provider for a "
+                                  "profile without it")
+                                       .arg(option));
+            return;
+        }
+    }
+    emit importErrorOccurred(errorCode, false);
+}
+
 bool ImportUiController::extractConfigFromFile(const QString &fileName)
 {
     QString data;
@@ -47,9 +64,12 @@ bool ImportUiController::extractConfigFromFile(const QString &fileName)
 #endif
     
     auto result = m_importController->extractConfigFromData(data, configFileName);
+    if (result.errorCode == ErrorCode::NoError) {
+        result.errorCode = m_importController->checkPlatformSupport(result.config);
+    }
     
     if (result.errorCode != ErrorCode::NoError) {
-        emit importErrorOccurred(result.errorCode, false);
+        reportError(result.errorCode, result.config);
         return false;
     }
     
@@ -65,9 +85,12 @@ bool ImportUiController::extractConfigFromFile(const QString &fileName)
 bool ImportUiController::extractConfigFromData(QString data)
 {
     auto result = m_importController->extractConfigFromData(data);
+    if (result.errorCode == ErrorCode::NoError) {
+        result.errorCode = m_importController->checkPlatformSupport(result.config);
+    }
     
     if (result.errorCode != ErrorCode::NoError) {
-        emit importErrorOccurred(result.errorCode, false);
+        reportError(result.errorCode, result.config);
         return false;
     }
     

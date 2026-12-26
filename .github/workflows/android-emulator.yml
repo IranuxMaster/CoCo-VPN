@@ -13,6 +13,8 @@ on:
       - 'client/cmake/android.cmake'
       - 'client/core/controllers/selfhosted/importController.*'
       - 'client/server_scripts/awg/**'
+      - 'client/server_scripts/xray/**'
+      - 'client/server_scripts/dnstt/**'
       - 'client/ui/qml/main2.qml'
       - 'client/ui/qml/Pages2/PageHome.qml'
       - 'client/ui/qml/Pages2/PageStart.qml'
@@ -28,7 +30,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-emulator-${{ github.ref }}
+  # A new push to a pull request replaces its older run. Runs on main, by hand and for a release each have a group of
+  # their own: in a shared one GitHub would also drop a run that is still waiting.
+  group: android-emulator-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -144,7 +148,7 @@ jobs:
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout sources
@@ -158,6 +162,12 @@ jobs:
           name: emulator-test-apk
           path: ${{ runner.temp }}/apk
 
+      - name: Check how the output of dnstt-client is read
+        run: |
+          kotlinc client/android/xray/src/main/kotlin/DnsttClientReport.kt deploy/ci/android-dnstt-report-test.kt \
+            -include-runtime -d "$RUNNER_TEMP/report-test.jar"
+          java -jar "$RUNNER_TEMP/report-test.jar"
+
       - name: Install Persian text recognition
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-fas > /dev/null
 
@@ -168,10 +178,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Start an AmneziaWG server on this machine
+      - name: Start the VPN servers on this machine
         env:
-          FIXTURE: ${{ runner.temp }}/awg-server
-        run: bash deploy/ci/android-awg-server.sh
+          FIXTURE: ${{ runner.temp }}/vpn-servers
+        run: |
+          bash deploy/ci/android-awg-server.sh
+          bash deploy/ci/android-xray-server.sh
+          bash deploy/ci/android-dnstt-server.sh
 
       - name: Test on the emulator
         # v2.38.0
@@ -179,7 +192,7 @@ jobs:
         env:
           APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
           EVIDENCE: ${{ runner.temp }}/evidence
-          FIXTURE: ${{ runner.temp }}/awg-server
+          FIXTURE: ${{ runner.temp }}/vpn-servers
         with:
           api-level: 34
           arch: x86_64

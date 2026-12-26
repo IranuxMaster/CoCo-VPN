@@ -1,0 +1,91 @@
+name: Windows installation by an administrator
+
+# Who owns the installed files when the account of the machine, or a second administrator, installs the app
+# (deploy/smoke/windows-account.ps1). It has no build of its own: it waits for the installer that windows-build.yml makes of
+# the same commit. By hand, the number of another run of windows-build.yml can be given; its installer is kept for one day.
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: 'Run of windows-build.yml to take the installer from (empty: the one of this commit)'
+        required: false
+        type: string
+  pull_request:
+    # The installer and the service's check of its folder. Each of these also starts windows-build.yml.
+    paths:
+      - 'deploy/installer/**'
+      - 'client/platforms/windows/daemon/protectedfolder.*'
+      - 'deploy/smoke/windows-account*.ps1'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: windows-account-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  Installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Wait for the installer of this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.build_run }}
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ -n "$GIVEN" ]; then
+            [[ "$GIVEN" =~ ^[0-9]+$ ]] || { echo '::error::build_run is not a number'; exit 1; }
+            echo "run=$GIVEN" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for i in $(seq 1 140); do
+            line=$(gh api "repos/$REPOSITORY/actions/workflows/windows-build.yml/runs?head_sha=$COMMIT&per_page=1" --jq '.workflow_runs[0] | "\(.id // "") \(.status // "")"' || true)
+            read -r run status <<< "$line" || true
+            if [[ "$run" =~ ^[0-9]+$ ]]; then
+              count=$(gh api "repos/$REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq '[.artifacts[] | select((.name | startswith("CoCoVPN_")) and (.expired | not))] | length' || true)
+              if [ "${count:-0}" -gt 0 ] 2>/dev/null; then
+                echo "The installer of run $run"
+                echo "run=$run" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              if [ "$status" = completed ]; then echo "::error::run $run of windows-build.yml has ended and has no installer"; exit 1; fi
+            fi
+            sleep 30
+          done
+          echo "::error::no installer of $COMMIT in 70 minutes"
+          exit 1
+
+  Install:
+    needs: Installer
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        account: [this, another]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ needs.Installer.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Install, connect, install again, uninstall (${{ matrix.account }} account)
+        timeout-minutes: 60
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-account.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\account" -Account ${{ matrix.account }}

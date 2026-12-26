@@ -135,6 +135,8 @@ class AmneziaActivity : QtActivity() {
                         // todo: add error reporting to Qt
                         QtAndroidController.onServiceError()
                     }
+
+                    ServiceEvent.NO_ANSWER -> QtAndroidController.onServiceNoAnswer()
                 }
             }
         }

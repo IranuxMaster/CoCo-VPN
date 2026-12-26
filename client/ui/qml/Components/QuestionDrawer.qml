@@ -22,6 +22,12 @@ DrawerType2 {
     property var yesButtonFunction
     property var noButtonFunction
 
+    // CoCo: for a question whose first button is the safe answer: it gets the focus, so Enter presses it
+    property bool isYesButtonDefault: false
+
+    // CoCo: also while one of the buttons has the focus
+    Keys.onEscapePressed: root.closeTriggered()
+
     expandedStateContent: ColumnLayout {
         id: content
 
@@ -61,6 +67,12 @@ DrawerType2 {
             Layout.leftMargin: 16
 
             text: root.yesButtonText
+
+            onVisibleChanged: {
+                if (visible && root.isYesButtonDefault) {
+                    FocusController.setFocusItem(yesButton)
+                }
+            }
 
             clickedFunc: function() {
                 if (root.yesButtonFunction && typeof root.yesButtonFunction === "function") {

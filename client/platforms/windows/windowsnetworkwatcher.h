@@ -8,6 +8,8 @@
 #include <windows.h>
 #include <wlanapi.h>
 
+#include <QTimer>
+
 #include "networkwatcherimpl.h"
 
 class WindowsNetworkWatcher final : public NetworkWatcherImpl {
@@ -16,6 +18,7 @@ class WindowsNetworkWatcher final : public NetworkWatcherImpl {
   ~WindowsNetworkWatcher();
 
   void initialize() override;
+  void logState() const override;
 
  private:
   static void wlanCallback(PWLAN_NOTIFICATION_DATA data, PVOID context);
@@ -23,11 +26,20 @@ class WindowsNetworkWatcher final : public NetworkWatcherImpl {
 
   void processWlan(PWLAN_NOTIFICATION_DATA data);
 
+  void watchPower();
+  void onResumed();
+  void reportWakeup();
+
  private:
   // The handle is set during the initialization. Windows calls processWlan()
   // to inform about network changes.
   HANDLE m_wlanHandle = nullptr;
   QString m_lastBSSID;
+
+  // The hidden window that wake-up notices go through, and the registration that brings them.
+  HWND m_powerWindow = nullptr;
+  HPOWERNOTIFY m_powerNotification = nullptr;
+  QTimer m_wakeupTimer;
 };
 
 #endif  // WINDOWSNETWORKWATCHER_H

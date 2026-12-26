@@ -44,6 +44,29 @@ set(CPACK_IFW_PACKAGE_ALLOW_NON_ASCII_CHARACTERS    ON)
 file(READ ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_uninstall.cmd COCO_POST_UNINSTALL_HEX HEX)
 configure_file(${CMAKE_SOURCE_DIR}/deploy/installer/qif/controlscript.js ${CMAKE_BINARY_DIR}/controlscript.js @ONLY)
 set(CPACK_IFW_PACKAGE_CONTROL_SCRIPT                ${CMAKE_BINARY_DIR}/controlscript.js)
+# componentscript.js carries protect-folders.ps1 and the folders that the framework has built in. Not with
+# configure_file: the script has names between @ for the installer.
+set(_COCO_FIXED_FOLDERS "")
+if(WIN32)
+    file(GLOB _coco_installer_base "$ENV{QIF_ROOT_PATH}/bin/installerbase.exe")
+    if(_coco_installer_base)
+        file(STRINGS "${_coco_installer_base}" _coco_lines REGEX "(OPENSSLDIR|ENGINESDIR|MODULESDIR): \"[^\"]+\"")
+        foreach(_coco_line IN LISTS _coco_lines)
+            string(REGEX REPLACE ".*(OPENSSLDIR|ENGINESDIR|MODULESDIR): \"([^\"]+)\".*" "\\2" _coco_folder "${_coco_line}")
+            string(REPLACE "\\" "/" _coco_folder "${_coco_folder}")
+            list(APPEND _COCO_FIXED_FOLDERS "\"${_coco_folder}\"")
+        endforeach()
+        list(REMOVE_DUPLICATES _COCO_FIXED_FOLDERS)
+    else()
+        message(WARNING "QIF_ROOT_PATH does not lead to the installer framework: its built-in folders are not known")
+    endif()
+endif()
+list(JOIN _COCO_FIXED_FOLDERS ", " _COCO_FIXED_FOLDERS)
+file(READ ${CMAKE_SOURCE_DIR}/deploy/installer/qif/protect-folders.ps1 _coco_protect HEX)
+file(READ ${CMAKE_SOURCE_DIR}/deploy/installer/qif/componentscript.js _coco_component)
+string(REPLACE "COCO_PROTECT_FOLDERS_HEX" "${_coco_protect}" _coco_component "${_coco_component}")
+string(REPLACE "COCO_FIXED_FOLDERS" "${_COCO_FIXED_FOLDERS}" _coco_component "${_coco_component}")
+file(WRITE ${CMAKE_BINARY_DIR}/componentscript.js "${_coco_component}")
 
 # === CPack WIX generator settings ===
 set(CPACK_WIX_VERSION               4)
@@ -112,7 +135,7 @@ cpack_ifw_configure_component(AmneziaVPN
     RELEASE_DATE ${RELEASE_DATE}
     REQUIRES_ADMIN_RIGHTS
     FORCED_INSTALLATION
-    SCRIPT ${CMAKE_SOURCE_DIR}/deploy/installer/qif/componentscript.js
+    SCRIPT ${CMAKE_BINARY_DIR}/componentscript.js
 )
 
 include(CPack)

@@ -21,6 +21,10 @@ sc delete CoCoVPNSplitTunnel
 
 rem Delete the service log under ProgramData
 if exist "%SYS_APP_DIR%\log" rmdir /S /Q "%SYS_APP_DIR%\log"
+rem Under ProgramData, what the service moved aside belongs to somebody else: only empty folders go
+for /D %%i in ("%SYS_APP_DIR%\log.old-*" "%SYS_APP_DIR%.old-*") do rd "%%i" 2>nul
+rem Inside the installation folder: the service's own working folder, with everything in it
+for /D %%i in ("%~dp0run" "%~dp0run.old-*") do rmdir /S /Q "%%i"
 rem Try to remove application dir if empty
 rd "%SYS_APP_DIR%" 2>nul
 

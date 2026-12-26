@@ -100,6 +100,8 @@ public:
                             bool skipPlatformControllerInit = false);
 
     PageController* pageController() const;
+    // CoCo: ending the app opens a blocked internet. Then this asks the user and returns true.
+    bool askBeforeClosing();
     void setQmlRoot();
     void checkForAppUpdates();
 
@@ -126,6 +128,7 @@ protected:
     InstallUiController* installUiControllerProtected() const { return m_installUiController; }
     ImportController* importCoreControllerProtected() const { return m_importCoreController; }
     ExportController* exportControllerProtected() const { return m_exportController; }
+    UsersController* usersControllerProtected() const { return m_usersController; }
     InstallController* installControllerProtected() const { return m_installController; }
     ServersController* serversControllerProtected() const { return m_serversController; }
     SettingsUiController* settingsUiControllerProtected() const { return m_settingsUiController; }

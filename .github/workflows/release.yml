@@ -3,7 +3,8 @@ name: Draft release
 # Builds the Windows installer and the Android APK from a tag, checks them and puts them into a DRAFT release, which only
 # people with write access to the repository can see. It never publishes: the owner does that by hand.
 # Started by hand on the tag (docs/ai/RELEASE.md); pushing a tag starts nothing. Everything but a manual start with
-# "dry_run" switched off is a rehearsal: the same steps with a throwaway key, and no release.
+# "dry_run" switched off is a rehearsal: the same steps with a throwaway key, and no release. A pull request runs only
+# Preflight: the builds it needs start from its own changed paths.
 
 on:
   workflow_dispatch:
@@ -27,7 +28,8 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  # A newer push replaces a rehearsal; a real run is never cancelled
+  # A newer push replaces the run of a pull request. Runs started by hand on one tag wait for each other, and one that
+  # has started is never cancelled; do not queue a third, GitHub would drop the second.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -63,22 +65,18 @@ jobs:
   # The same jobs as on every pull request. They get no secrets, so the APK comes out signed with a throwaway key.
   Linux:
     needs: Preflight
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/linux-tests.yml
-    with:
-      release: true
 
   Windows:
     needs: Preflight
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/windows-build.yml
-    with:
-      release: true
 
   Android:
     needs: Preflight
-    if: needs.Preflight.outputs.platforms == 'both'
+    if: github.event_name != 'pull_request' && needs.Preflight.outputs.platforms == 'both'
     uses: ./.github/workflows/android-build.yml
-    with:
-      release: true
 
   Rehearsal:
     needs: [Preflight, Linux, Windows, Android]
@@ -159,7 +157,7 @@ jobs:
   # Anyone signed in to GitHub can fetch a run's files, so they do not stay until they expire
   Remove-built-files:
     needs: [Preflight, Linux, Windows, Android, Rehearsal, Draft]
-    if: always()
+    if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

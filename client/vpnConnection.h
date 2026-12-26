@@ -43,6 +43,9 @@ public:
     QSharedPointer<VpnProtocol> vpnProtocol() const;
 
     const QString &remoteAddress() const;
+
+    // CoCo: whether this method can connect while the kill switch blocks the internet.
+    static bool canStartBlocked(DockerContainer container);
     void addSitesRoutes(const QString &gw, amnezia::RouteMode mode);
 
 #ifdef Q_OS_ANDROID
@@ -78,12 +81,25 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    void createProtocolConnections();
     void setTrafficBlocked(bool blocked);
+    void onTrafficRouted();
+    void onReconnectNeeded();
     void onServerChange();
     // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
     virtual bool isAmneziaVpnConnected() const;
     virtual bool isKillSwitchEnabled() const;
+    virtual bool isTunnelLeft() const;
+    virtual void endLeftTunnel();
+    virtual bool holdTraffic();
+    bool m_isFirstStart = true; // since the app was started
     void onAmneziaVpnState(bool isConnected);
+    // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.
+    virtual QString uplink() const;
+    void checkUplink();
+    // CoCo: the background service has ended or is there again.
+    void onServiceState(bool isRunning);
+    virtual bool blockTraffic();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -119,6 +135,7 @@ private:
    bool m_hasServerChange = false;
    bool isBusy() const;
    bool canReconnect() const;
+   bool isReconnectWaiting() const;
    void request(Operation operation, const std::function<void()> &action);
    void run(Operation operation, const std::function<void()> &action);
    void runPending();
@@ -127,6 +144,13 @@ private:
    void doDisconnect();
    void doReconnect();
    void startProtocol();
+   void refreshSiteRoutes();
+   bool m_isTrafficRouted = false; // onTrafficRouted() has done the work of "Connected" already
+
+   // While a reconnect waits for its server, the network may change without a signal, or have changed during the start.
+   QTimer m_uplinkTimer;
+   QString m_startUplink; // the one the protocol was started with
+   QString m_lastUplink; // the one seen last
 
    void applyConnectionState(Vpn::ConnectionState state);
    void showState(Vpn::ConnectionState state);
@@ -136,6 +160,17 @@ private:
 
    ErrorCode m_refusal = ErrorCode::NoError; // why no connection was tried; the protocol does not know it
    void refuseConnection(ErrorCode reason);
+
+   // The service can end during a connection, and the protocols do not all notice it. "Shown": the user has the message,
+   // and the block is due when the service runs again. "Handled": that is being done.
+   enum class ServiceLoss { None, Seen, Shown, Handled };
+   ServiceLoss m_serviceLoss = ServiceLoss::None;
+   bool m_isServiceWatched = false;
+   bool m_isServiceRunning = true;
+   void handleServiceLoss();
+   void showServiceLoss();
+   void blockAfterServiceLoss();
+   ErrorCode serviceLossError() const;
 
    // Asks again and again whether AmneziaVPN has connected meanwhile: Windows does not report it.
    QTimer m_amneziaVpnTimer;
@@ -147,9 +182,8 @@ private:
 
    QString m_lastHostName;
    QString m_lastHostAddress;
+   void endTrafficBlock();
    void setServerAddress(const QString &hostName, const QString &address);
-
-   void createProtocolConnections();
 
    void appendSplitTunnelingConfig();
    void appendKillSwitchConfig();

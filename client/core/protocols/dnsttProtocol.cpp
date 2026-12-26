@@ -11,6 +11,9 @@
 #include <QTcpSocket>
 #include <QThread>
 
+#include <algorithm>
+#include <utility>
+
 #include "core/protocols/protocolUtils.h"
 #include "core/protocols/xrayProtocol.h"
 #include "core/utils/constants/configKeys.h"
@@ -32,16 +35,25 @@ namespace
 
     constexpr int clientListenTimeoutMs = 10000;
     constexpr int clientFailureRetryMs = 20;
+    // Twice what the handshake may take. With every DNS answer one second late it needs less than two seconds.
+    constexpr int serverTimeoutMs = 60000;
+    // dnstt-client writes this for the first connection to its local port, but not before the handshake with the server.
+    constexpr char serverAnswerMark[] = "begin stream";
+    constexpr int reconnectAskIntervalMs = 5000;
 }
 
 using namespace amnezia;
 
-DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent) : VpnProtocol(configuration, parent)
+DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent)
+    : VpnProtocol(configuration, parent), m_configuration(configuration), m_serverTimeoutMs(serverTimeoutMs)
 {
+    m_serverAnswerTimer.setSingleShot(true);
+    connect(&m_serverAnswerTimer, &QTimer::timeout, this, &DnsttProtocol::handleServerAnswer);
+    m_serverTimeoutTimer.setSingleShot(true);
+    connect(&m_serverTimeoutTimer, &QTimer::timeout, this, &DnsttProtocol::handleServerTimeout);
     m_clientFailureTimer.setSingleShot(true);
     connect(&m_clientFailureTimer, &QTimer::timeout, this, &DnsttProtocol::handleClientFailure);
 
-    m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
     m_vpnGateway = protocols::xray::defaultLocalAddr;
     m_vpnLocalAddress = protocols::xray::defaultLocalAddr;
 
@@ -52,14 +64,12 @@ DnsttProtocol::DnsttProtocol(const QJsonObject &configuration, QObject *parent) 
     m_domain = dnstt::normalizeTunnelDomain(block.value(QLatin1String(protocols::dnstt::domain)).toString());
     m_publicKey = block.value(QLatin1String(protocols::dnstt::publicKey)).toString().trimmed().toLower();
 
-    // Resolvers named in the config come first (operator's choice), then the network's own and the public ones.
     for (const QJsonValue &v : block.value(QLatin1String(protocols::dnstt::resolvers)).toArray()) {
         const dnstt::Resolver r = dnstt::parseResolver(v.toString());
         if (r.isValid()) {
-            m_resolvers.append(r);
+            m_configResolvers.append(r);
         }
     }
-    m_resolvers.append(dnstt::defaultResolvers(systemDnsServers()));
 }
 
 DnsttProtocol::~DnsttProtocol()
@@ -69,8 +79,21 @@ DnsttProtocol::~DnsttProtocol()
 
 ErrorCode DnsttProtocol::start()
 {
+    const ErrorCode error = startTunnel();
+    return error != ErrorCode::NoError && m_isTrafficHeld ? endAfterFailure(error) : error;
+}
+
+ErrorCode DnsttProtocol::startTunnel()
+{
     m_stopping = false;
     m_hasClientFailed = false;
+
+    // Read at every start, because a reconnect may be on another network. Resolvers named in the config come first
+    // (operator's choice), then the network's own and the public ones.
+    m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
+    m_resolvers = m_configResolvers;
+    m_resolvers.append(dnstt::defaultResolvers(systemDnsServers()));
+
     if (!dnstt::isValidTunnelDomain(m_domain) || !dnstt::isValidPublicKey(m_publicKey)) {
         logger.error() << "DNS tunnel config has no valid domain or public key";
         return ErrorCode::ConnectionConfigInvalid;
@@ -82,16 +105,25 @@ ErrorCode DnsttProtocol::start()
         return ErrorCode::DnsttResolverUnreachable;
     }
 
-    setConnectionState(Vpn::ConnectionState::Connecting);
+    if (!m_isReconnecting) {
+        setConnectionState(Vpn::ConnectionState::Connecting);
+    }
 
     // The first resolver is used. dnstt cannot tell whether a resolver passes the tunnel until traffic flows, so a
     // resolver that fails is changed in the config (the "resolvers" list) rather than guessed here.
     const dnstt::Resolver resolver = m_resolvers.first();
     logger.info() << "DNS tunnel via resolver" << dnstt::resolverToSpec(resolver);
 
+    m_rawConfig = dnstt::withDnsServersApartFrom(resolver.ip, m_configuration);
+    if (m_rawConfig != m_configuration) {
+        logger.info() << "The resolver is also a DNS server of the connection, which now uses" << dnsServers().join(", ");
+    }
+
     if (!addResolverRoute(resolver.ip)) {
         logger.warning() << "Could not add the route for the DNS resolver; continuing";
     }
+
+    allowResolver(resolver.ip);
 
     const int localPort = freeLocalPort();
     if (localPort <= 0) {
@@ -120,12 +152,127 @@ ErrorCode DnsttProtocol::start()
                                               QString::fromUtf8(QJsonDocument(xrayConfig).toJson(QJsonDocument::Compact)) } });
     innerConfiguration[configKey::hostName] = resolver.ip;
 
-    return startInnerProtocol(innerConfiguration);
+    return m_isReconnecting ? startInnerProtocol(innerConfiguration) : waitForServer(innerConfiguration);
+}
+
+// The first time nothing is changed on this computer before the server has answered, except that the resolver gets a
+// route and may be reached with the strict kill switch.
+ErrorCode DnsttProtocol::waitForServer(const QJsonObject &innerConfiguration)
+{
+    if (m_hasServerAnswered) {
+        return startInnerProtocol(innerConfiguration);
+    }
+    m_innerConfiguration = innerConfiguration;
+    m_isWaitingForServer = true;
+    m_serverTimeoutTimer.start(m_serverTimeoutMs);
+    return ErrorCode::NoError;
+}
+
+void DnsttProtocol::setServerTimeout(int limitMs)
+{
+    m_serverTimeoutMs = limitMs;
+}
+
+void DnsttProtocol::onDnsttClientOutput(const QByteArray &output)
+{
+    if (m_stopping) {
+        return;
+    }
+    if (m_hasServerAnswered) {
+        lookForLostSession(output);
+        return;
+    }
+    m_clientOutputEnd += output;
+    if (!m_clientOutputEnd.contains(serverAnswerMark)) {
+        m_clientOutputEnd = m_clientOutputEnd.right(static_cast<int>(sizeof(serverAnswerMark))); // it may come in two parts
+        return;
+    }
+    m_clientOutputEnd.clear();
+    m_hasServerAnswered = true;
+    m_serverTimeoutTimer.stop();
+    logger.info() << "The DNS tunnel server has answered";
+    m_serverAnswerTimer.start(0);
+}
+
+void DnsttProtocol::lookForLostSession(const QByteArray &output)
+{
+    m_clientOutputEnd += output;
+    const int end = static_cast<int>(m_clientOutputEnd.lastIndexOf('\n')) + 1;
+    const QList<QByteArray> lines = m_clientOutputEnd.left(end).split('\n');
+    m_clientOutputEnd = m_clientOutputEnd.mid(end); // a line may come in two parts
+    if (std::none_of(lines.cbegin(), lines.cend(), dnstt::isSessionLost)) {
+        return;
+    }
+    // Asked again if nothing came of it, for example because the app was busy.
+    if (!m_reconnectAsked.isValid() || m_reconnectAsked.hasExpired(reconnectAskIntervalMs)) {
+        m_reconnectAsked.start();
+        logger.warning() << "The DNS tunnel server has been silent for too long; the tunnel has to start again";
+        emit reconnectNeeded();
+    }
+}
+
+// Called by the event loop, because the start below may release dnstt-client's process, whose signal brought the answer.
+void DnsttProtocol::handleServerAnswer()
+{
+    if (m_stopping || m_hasClientFailed) {
+        return;
+    }
+    if (m_isStartingInner || isHandlerWaiting()) {
+        m_serverAnswerTimer.start(clientFailureRetryMs);
+        return;
+    }
+    m_probe.reset();
+    if (m_isWaitingForServer) {
+        m_isWaitingForServer = false;
+        startInnerProtocol(std::exchange(m_innerConfiguration, {})); // reports its own error
+    } else if (m_isInnerConnected) {
+        m_isReconnecting = false;
+        setConnectionState(Vpn::ConnectionState::Connected);
+    }
+}
+
+void DnsttProtocol::handleServerTimeout()
+{
+    if (!m_isWaitingForServer || m_stopping) {
+        return;
+    }
+    if (isHandlerWaiting()) {
+        m_serverTimeoutTimer.start(clientFailureRetryMs);
+        return;
+    }
+    logger.warning() << "The DNS tunnel server has not answered";
+    fail(ErrorCode::TunnelNoAnswer);
+}
+
+bool DnsttProtocol::isHandlerWaiting()
+{
+    return QThread::currentThread()->loopLevel() > 1;
+}
+
+void DnsttProtocol::stopForReconnect()
+{
+    if (isConnected()) {
+        m_isLost = false;
+    }
+    if (m_xray) {
+        m_xray->disconnect(this); // it may fail while the service is asked
+    }
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, !m_isLost);
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
+    m_isReconnecting = true;
+}
+
+bool DnsttProtocol::isWaitingForServer() const
+{
+    return m_isWaitingForServer || (m_isReconnecting && m_isInnerConnected);
 }
 
 VpnProtocol *DnsttProtocol::createInnerProtocol(const QJsonObject &configuration)
 {
-    return new XrayProtocol(configuration);
+    auto *const xray = new XrayProtocol(configuration);
+    xray->skipServerCheck();
+    return xray;
 }
 
 ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
@@ -134,6 +281,8 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
     connect(m_xray.data(), &VpnProtocol::connectionStateChanged, this, &DnsttProtocol::onInnerStateChanged);
     connect(m_xray.data(), &VpnProtocol::bytesChanged, this, &VpnProtocol::setBytesChanged);
     connect(m_xray.data(), &VpnProtocol::protocolError, this, &VpnProtocol::protocolError);
+    connect(m_xray.data(), &VpnProtocol::trafficBlockedChanged, this, &DnsttProtocol::onInnerTrafficBlocked);
+    m_xray->setTrafficHeld(m_isTrafficHeld, m_isLost);
 
     // The start waits for the service, which runs the event loop, so dnstt-client can exit in the middle of it.
     m_isStartingInner = true;
@@ -143,20 +292,40 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
         e = ErrorCode::DnsttClientFailed;
     }
     if (e != ErrorCode::NoError) {
-        stop();
-        setLastError(e); // the page reads its message from here
+        fail(e); // the page reads its message from here
+        return lastError();
     }
     return e;
 }
 
 void DnsttProtocol::stop()
 {
+    m_isTrafficHeld = m_isTrafficHeld && m_isBlockKept;
+    end();
+}
+
+void DnsttProtocol::end()
+{
     m_stopping = true;
+    m_isReconnecting = false;
+    m_isInnerConnected = false;
+    m_hasServerAnswered = false;
+    m_isWaitingForServer = false;
+    m_innerConfiguration = {};
+    m_clientOutputEnd.clear();
+    m_reconnectAsked.invalidate();
+    m_probe.reset();
+    m_serverAnswerTimer.stop();
+    m_serverTimeoutTimer.stop();
     m_hasClientFailed = false;
     m_clientFailureTimer.stop();
     if (m_xray) {
         m_xray->disconnect(this);
-        m_xray->stop();
+        if (m_isTrafficHeld) {
+            m_xray->setTrafficHeld(true, m_isLost); // its end below must not open the firewall
+        } else {
+            m_xray->stop();
+        }
         m_xray.reset();
     }
     stopDnsttClient();
@@ -166,14 +335,77 @@ void DnsttProtocol::stop()
     }
 }
 
+// Whether the user's traffic goes through the tunnel or is held for it. Not before the first connection.
+bool DnsttProtocol::isProtecting() const
+{
+    return m_isInnerConnected || m_isReconnecting || m_isTrafficHeld;
+}
+
+// As in XrayProtocol
+ErrorCode DnsttProtocol::endAfterFailure(ErrorCode error)
+{
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
+    emit trafficBlockedChanged(m_isTrafficHeld);
+    return m_isTrafficHeld ? XrayProtocol::errorWhileBlocked(error) : error;
+}
+
+bool DnsttProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficHeld;
+    return m_isBlockKept;
+}
+
+void DnsttProtocol::leaveTrafficBlock()
+{
+    m_isTrafficHeld = true;
+    m_isBlockKept = true;
+}
+
+bool DnsttProtocol::takeTrafficBlock()
+{
+    m_isTrafficHeld = XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isTrafficHeld;
+    return m_isTrafficHeld;
+}
+
+void DnsttProtocol::fail(ErrorCode error)
+{
+    setLastError(endAfterFailure(error));
+}
+
+// The inner protocol has failed by itself and asked the service already.
+void DnsttProtocol::onInnerTrafficBlocked(bool isBlocked)
+{
+    m_isTrafficHeld = isBlocked;
+    m_isLost = isBlocked;
+    m_isFirewallChanged = m_isFirewallChanged || isBlocked;
+    emit trafficBlockedChanged(isBlocked);
+}
+
 void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
 {
     if (state == Vpn::ConnectionState::Error && m_xray) {
+        // An answer of the server that comes now changes nothing.
+        m_isInnerConnected = false;
+        m_isReconnecting = false;
         setLastError(m_xray->lastError());
         return;
     }
     if (state == Vpn::ConnectionState::Connected && m_hasClientFailed) {
         return; // nothing carries the traffic any more; the failure is reported next
+    }
+    if (state == Vpn::ConnectionState::Connected) {
+        m_isInnerConnected = true;
+        m_isTrafficHeld = false; // the firewall rules of the tunnel have replaced the block
+        if (!m_hasServerAnswered) {
+            emit trafficRouted(); // handleServerAnswer() reports "Connected"
+            return;
+        }
+        m_isReconnecting = false;
     }
     setConnectionState(state);
 }
@@ -197,27 +429,34 @@ void DnsttProtocol::handleClientFailure()
     if (!m_hasClientFailed || m_stopping) {
         return;
     }
-    if (m_isStartingInner || QThread::currentThread()->loopLevel() > 1) {
+    if (m_isStartingInner || isHandlerWaiting()) {
         m_clientFailureTimer.start(clientFailureRetryMs);
         return;
     }
-    stop();
-    setLastError(ErrorCode::DnsttClientFailed);
+    fail(ErrorCode::DnsttClientFailed);
 }
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
 {
+    const QString program = Utils::executable(QStringLiteral("dnstt-client"), true);
+#ifdef Q_OS_WIN
+    // What an app that ended while connected has left. The tunnel first, because it needs this program.
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) { iface->xrayStop().waitForFinished(); });
+    Utils::killProcessByName(program);
+#endif
     m_dnsttProcess.reset(new QProcess());
-    m_dnsttProcess->setProgram(Utils::executable(QStringLiteral("dnstt-client"), true));
+    m_dnsttProcess->setProgram(program);
     m_dnsttProcess->setArguments(dnstt::clientArguments(resolver, m_publicKey, m_domain, localPort));
     m_dnsttProcess->setProcessChannelMode(QProcess::MergedChannels);
 
     connect(m_dnsttProcess.data(), &QProcess::readyRead, this, [this]() {
         // dnstt-client logs sessions and errors; it never prints keys or traffic.
-        const QString out = QString::fromUtf8(m_dnsttProcess->readAll()).trimmed();
+        const QByteArray output = m_dnsttProcess->readAll();
+        const QString out = QString::fromUtf8(output).trimmed();
         if (!out.isEmpty()) {
             logger.info() << "[dnstt-client]" << out;
         }
+        onDnsttClientOutput(output);
     });
     connect(m_dnsttProcess.data(), &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
         onDnsttClientExited(exitCode);
@@ -230,12 +469,12 @@ ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int l
         return ErrorCode::DnsttClientFailed;
     }
 
-    // Wait until it accepts on the local port (it listens at once; the tunnel itself opens with the first stream).
+    // Wait until it accepts on the local port (it listens at once; the tunnel itself opens with the first stream). The
+    // connection stays open until the server has answered, because dnstt-client reports that for a connection.
     for (int waited = 0; waited < clientListenTimeoutMs; waited += 200) {
-        QTcpSocket probe;
-        probe.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(localPort));
-        if (probe.waitForConnected(200)) {
-            probe.abort();
+        m_probe.reset(new QTcpSocket);
+        m_probe->connectToHost(QHostAddress::LocalHost, static_cast<quint16>(localPort));
+        if (m_probe->waitForConnected(200)) {
             return ErrorCode::NoError;
         }
         if (m_dnsttProcess->state() == QProcess::NotRunning) {
@@ -244,6 +483,7 @@ ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int l
         QThread::msleep(200);
     }
     logger.error() << "dnstt-client is not listening on the local port";
+    m_probe.reset();
     stopDnsttClient();
     return ErrorCode::DnsttClientFailed;
 }
@@ -278,8 +518,38 @@ bool DnsttProtocol::addResolverRoute(const QString &ip)
             []() { return false; });
 }
 
+// With the strict kill switch, or in a reconnect, everything is blocked until the tunnel is set up, but dnstt-client asks
+// the resolver before. Windows allows the program, whatever the address.
+void DnsttProtocol::allowResolver(const QString &ip)
+{
+#ifdef Q_OS_WIN
+    const bool isPossible = !ip.isEmpty();
+#else
+    const bool isPossible = NetworkUtilities::checkIPv4Format(ip);
+#endif
+    if (!isPossible || QHostAddress(ip).isLoopback()) {
+        return;
+    }
+    IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
+        m_isFirewallChanged = true;
+        auto reply = iface->allowDnsTunnel(ip);
+        if (!reply.waitForFinished() || !reply.returnValue()) {
+            logger.warning() << "Could not allow the DNS resolver in the firewall; continuing";
+        }
+    });
+}
+
+// Undoes allowResolver(), unless the traffic is held for a reconnect, and addResolverRoute().
 void DnsttProtocol::removeResolverRoute()
 {
+    if (!m_isTrafficHeld && std::exchange(m_isFirewallChanged, false)) {
+        IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
+            auto reply = iface->disableKillSwitch();
+            if (!reply.waitForFinished() || !reply.returnValue()) {
+                logger.warning() << "Could not reset the firewall";
+            }
+        });
+    }
     if (m_routedResolverIp.isEmpty()) {
         return;
     }

@@ -26,6 +26,7 @@ public:
         , m_installUiController(installUiControllerProtected())
         , m_importCoreController(importCoreControllerProtected())
         , m_exportController(exportControllerProtected())
+        , m_usersController(usersControllerProtected())
         , m_installController(installControllerProtected())
         , m_serversController(serversControllerProtected())
         , m_settingsUiController(settingsUiControllerProtected())
@@ -62,6 +63,7 @@ public:
     InstallUiController *m_installUiController;
     ImportController *m_importCoreController;
     ExportController *m_exportController;
+    UsersController *m_usersController;
     InstallController *m_installController;
     ServersController *m_serversController;
     SettingsUiController *m_settingsUiController;

@@ -2,8 +2,12 @@
 # then uninstalls. Not the user's click path: the installer starts the service and the app from its Finish button
 # (componentscript.js), which a command-line install does not press, so this script starts them itself.
 # Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
-# Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
+# During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
+# Then it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
+# After that it is installed again and uninstalled while the app blocks the internet (windows-quit.ps1).
+# All the while, the background service may only end where a round ends it (windows-service-ends.ps1).
+# No part may take longer than its limit (windows-rounds.ps1, windows-guard.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
@@ -67,10 +71,20 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
     return $process.ExitCode
 }
 
+. (Join-Path $PSScriptRoot 'windows-rounds.ps1')
+. (Join-Path $PSScriptRoot 'windows-logs.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-access.ps1')
+. (Join-Path $PSScriptRoot 'windows-import.ps1')
+. (Join-Path $PSScriptRoot 'windows-openssl.ps1')
+
+Start-Guard
 
 # 1. Install
+Start-Round 'installation' 1560
+Test-TakenFolder
 $exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
 Check ($exit -eq 0) 'installer finished with exit code 0'
 
@@ -86,6 +100,13 @@ $appExe = Join-Path $InstallRoot "$appName.exe"
 Note "  app: $appName, service: $serviceName"
 Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
+# Before the service starts for the first time, because it repairs the folder, too: this is the installer's work alone.
+Check ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq 'Stopped') 'the service has not started yet'
+Test-FolderRights $InstallRoot 'after the installation'
+Get-Content -LiteralPath (Join-Path $InstallRoot 'InstallationLog.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Writing maintenance tool:|rights of the|replaced files|left alone' } |
+    ForEach-Object { Note "  installer: $_" }
+Test-LastStep
+Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
 # The address of Amnezia's gateway must not be in the program. The settings key beside it in the source shows that the
@@ -98,6 +119,7 @@ $programText = $null
 Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object { Note "  exe: $($_.Name) $($_.Length) bytes" }
 
 # 2. Service
+Start-Round 'service and app' 420
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 Check ($null -ne $service) "the Windows service $serviceName is registered"
 if ($null -ne $service -and $service.Status -ne 'Running') {
@@ -108,8 +130,51 @@ if ($null -ne $service -and $service.Status -ne 'Running') {
 Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName can run"
 $servicePath = (Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").PathName
 Check ($servicePath -eq "`"$($serviceExe.FullName)`"") "the path of the service is quoted ($servicePath)"
+$restarts = & sc.exe qfailure $serviceName | Out-String
+Check ([regex]::Matches($restarts, 'RESTART -- Delay = 2000').Count -eq 3) 'Windows is set to start the service again, three times after 2 seconds'
+Check ($restarts -match 'RESET_PERIOD[^\r\n]*:\s*86400\b') 'Windows counts such ends anew after a day without one'
+# The next start of the service is the one that can leave a dump.
+Enable-ServiceDumps
+$old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
+$killed = Get-Date
+Add-RoundEnd
+Stop-Process -Id $old -Force
+$new = 0
+for ($i = 0; $i -lt 30 -and $new -in 0, $old; $i++) { Start-Sleep -Seconds 1; $new = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId }
+Check ($new -notin 0, $old) 'Windows starts the service again after an unexpected end'
+# Test-ServiceEnds looks for such ends in the same record.
+$record = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $killed } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' })
+Check ($record.Count -gt 0) "Windows records such an end ($(($record | ForEach-Object { $_.Id }) -join ', '))"
+Test-ServiceDump
+Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
+
+Test-FolderRepair
+
+# This version does not offer the strict kill switch. If an earlier one left it on, the service switches it off when it
+# starts, instead of blocking the internet.
+$serviceKey = "HKLM:\Software\$appName\$appName"
+$internetIp = Get-InternetIp
+try {
+    if (-not (Test-Path -LiteralPath $serviceKey)) { New-Item -Path $serviceKey -Force | Out-Null }
+    Set-ItemProperty -LiteralPath $serviceKey -Name 'strictKillSwitchEnabled' -Value 'true'
+    Restart-Service -Name $serviceName -Force
+    $deadline = (Get-Date).AddSeconds(20)
+    do { Start-Sleep -Seconds 1; $strict = "$((Get-ItemProperty -LiteralPath $serviceKey).strictKillSwitchEnabled)" } while ($strict -eq 'true' -and (Get-Date) -lt $deadline)
+    Check ($strict -eq 'false') "the service switches a strict kill switch from before off when it starts (value '$strict')"
+    Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'the service runs after that'
+    Start-Sleep -Seconds 3
+    Check (Wait-Internet $internetIp 5) 'the internet is open after that'
+} catch {
+    Check $false "strict kill switch from before: $($_.Exception.Message)"
+} finally {
+    Remove-ItemProperty -LiteralPath $serviceKey -Name 'strictKillSwitchEnabled' -ErrorAction SilentlyContinue
+    if (-not (Test-Internet $internetIp)) {
+        Note '  the internet is blocked: starting the service again without the value'
+        Restart-Service -Name $serviceName -Force
+    }
+}
 
 # 3. App
 # The autostart entry of an older test build, which had another name: the app removes it because it starts this program.
@@ -141,22 +206,35 @@ if (-not $app.HasExited) { Note "  window title: '$($app.MainWindowTitle)', work
 Check ($null -eq (Get-ItemProperty -LiteralPath $runKey).AmneziaVPN) "the app removed the autostart entry of an older test build"
 Check (Save-Screenshot 'app-running.png') 'screenshot of the running app saved'
 
+Test-OpenSslFiles
+Test-OpenSslProcess $appName
+Test-OpenSslProcess $serviceName
+
 # Windows' own record of a crash, if any
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
-    Where-Object { $_.Message -match [regex]::Escape($appName) } |
+    Where-Object { $_.Message -match [regex]::Escape("$appName.exe") } |
     ForEach-Object { Note "  crash event: $(($_.Message -split "`n")[0..2] -join ' | ')" ; $failures.Add('Windows recorded an application crash') }
 
 # 4. VPN connection, with the app closed: the service answers every program connected to it
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 try { Test-AllTunnels } catch { Check $false "VPN connection test: $($_.Exception.Message)" }
+Start-Round 'import' 600
+Test-ImportWarning
+Test-ImportRefused
+Start-Round 'access to the service' 600
+Test-ServiceAccess
 
 # 5. Uninstall
+Start-Round 'uninstallation' 660
+$movedAside = @(New-MovedAside)
 $exit = Run 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
 Check ($exit -eq 0) 'uninstaller finished with exit code 0'
 Start-Sleep -Seconds 5
 Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) "the Windows service $serviceName is removed"
 Check (-not (Test-Path -LiteralPath $appExe)) "$appName.exe is removed"
+Check ($movedAside.Count -eq 2 -and @($movedAside | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0) 'the uninstaller left the folders of others that were moved aside'
+$movedAside | ForEach-Object { Remove-Item -LiteralPath (Split-Path $_) -Recurse -Force -ErrorAction SilentlyContinue }
 $left = @(Get-Process -Name $appName, $serviceName -ErrorAction SilentlyContinue)
 Check ($left.Count -eq 0) "no app or service process is left running$(if ($left) { ": $($left.Name -join ', ')" })"
 & sc.exe query CoCoVPNSplitTunnel | Out-Null
@@ -165,6 +243,12 @@ Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $L
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia
 
+# 7. Installing again and uninstalling with the app in the tray and the internet blocked
+Test-InstallWhileBlocked
+Test-ServiceEnds 'from the tunnel rounds to the end'
+
+Stop-Guard
+Show-JobNotes
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
     exit 1

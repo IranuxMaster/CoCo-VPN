@@ -394,7 +394,7 @@ enable_testing()
 
 if(NOT ANDROID)
     # CoCo: webpack.ir integration (client/core/controllers/webpack). No network: fakeNetwork.h.
-    foreach(_webpack_test Api Keys Shop)
+    foreach(_webpack_test Api Keys Shop ShopOff)
         string(TOLOWER "${_webpack_test}" _webpack_lower)
         add_executable(test_webpack_${_webpack_lower}
             webpack/testWebpack${_webpack_test}.cpp
@@ -417,10 +417,65 @@ if(NOT ANDROID)
     target_link_libraries(test_dnstt_protocol PRIVATE Qt6::Test test_common)
     add_test(NAME DnsttProtocolTest COMMAND test_dnstt_protocol)
 
+    # CoCo: whether the server behind XRay's local port answers, with a stand-in for that port
+    add_executable(test_server_answer_check testServerAnswerCheck.cpp)
+    target_link_libraries(test_server_answer_check PRIVATE Qt6::Test test_common)
+    add_test(NAME ServerAnswerCheckTest COMMAND test_server_answer_check)
+
+    # CoCo: the service side of the app's channel, for tests with a stand-in for the background service. One target,
+    # because the same generated files cannot belong to two in one folder.
+    add_library(test_ipc_source STATIC)
+    qt_add_repc_sources(test_ipc_source
+        ../../ipc/ipc_interface.rep
+        ../../ipc/ipc_process_interface.rep
+    )
+    target_include_directories(test_ipc_source PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_ipc_source PUBLIC test_common)
+
+    # CoCo: XrayProtocol with a stand-in for the background service and for XRay's local port
+    add_executable(test_xray_protocol testXrayProtocol.cpp)
+    target_link_libraries(test_xray_protocol PRIVATE Qt6::Test test_ipc_source)
+    add_test(NAME XrayProtocolTest COMMAND test_xray_protocol)
+
     # CoCo: automatic reconnect (VpnConnection), with a fake protocol
     add_executable(test_reconnect testReconnect.cpp)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
+
+    # CoCo: connecting while the kill switch blocks the internet
+    add_executable(test_blocked_connect testBlockedConnect.cpp)
+    target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
+    add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
+
+    # CoCo: the strict kill switch, which this version does not offer, stays off; with a fake background service
+    add_executable(test_strict_option_off testStrictOptionOff.cpp)
+    target_link_libraries(test_strict_option_off PRIVATE Qt6::Test test_ipc_source)
+    add_test(NAME StrictOptionOffTest COMMAND test_strict_option_off)
+
+    # CoCo: the question before the kill switch is turned off, in the real app window; without a background service
+    qt_add_executable(test_kill_switch_question testKillSwitchQuestion.cpp
+        ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
+    qt_add_lrelease(LRELEASE_TARGET test_kill_switch_question_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_kill_switch_question_qm)
+    qt_add_resources(test_kill_switch_question test_kill_switch_question_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_kill_switch_question_qm})
+    target_link_libraries(test_kill_switch_question PRIVATE Qt6::Test test_common)
+    add_test(NAME KillSwitchQuestionTest COMMAND test_kill_switch_question)
+
+    # CoCo: the list of allowed DNS servers after a backup is restored and after a reset
+    add_executable(test_allowed_dns_restore testAllowedDnsRestore.cpp)
+    target_link_libraries(test_allowed_dns_restore PRIVATE Qt6::Test test_common)
+    add_test(NAME AllowedDnsRestoreTest COMMAND test_allowed_dns_restore)
+
+    # CoCo: the page of that list, in the real app window
+    qt_add_executable(test_allowed_dns_page testAllowedDnsPage.cpp
+        ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
+    qt_add_lrelease(LRELEASE_TARGET test_allowed_dns_page_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_allowed_dns_page_qm)
+    qt_add_resources(test_allowed_dns_page test_allowed_dns_page_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_allowed_dns_page_qm})
+    target_link_libraries(test_allowed_dns_page PRIVATE Qt6::Test test_common SortFilterProxyModel)
+    add_test(NAME AllowedDnsPageTest COMMAND test_allowed_dns_page)
 
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
@@ -432,6 +487,21 @@ if(NOT ANDROID)
     target_link_libraries(test_ssh_host_key_trust PRIVATE Qt6::Test test_common)
     add_test(NAME SshHostKeyTrustTest COMMAND test_ssh_host_key_trust)
 
+    # CoCo: how long the first OpenVPN connection waits for a server
+    add_executable(test_openvpn_answer_limit testOpenVpnAnswerLimit.cpp)
+    target_link_libraries(test_openvpn_answer_limit PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnAnswerLimitTest COMMAND test_openvpn_answer_limit)
+
+    # CoCo: which OpenVPN profiles get a fixed address instead of DHCP on Windows
+    add_executable(test_openvpn_fixed_address testOpenVpnFixedAddress.cpp)
+    target_link_libraries(test_openvpn_fixed_address PRIVATE Qt6::Test test_common)
+    add_test(NAME OpenVpnFixedAddressTest COMMAND test_openvpn_fixed_address)
+
+    # CoCo: a step that can fail for a moment is tried again for a short time
+    add_executable(test_retry_for testRetryFor.cpp)
+    target_link_libraries(test_retry_for PRIVATE Qt6::Test test_common)
+    add_test(NAME RetryForTest COMMAND test_retry_for)
+
     # CoCo: makes the backup file that BackupExportImportTest restores
     add_executable(test_backup_fixture testBackupFixture.cpp)
     target_link_libraries(test_backup_fixture PRIVATE Qt6::Test test_common)
@@ -442,14 +512,59 @@ if(NOT ANDROID)
     target_link_libraries(test_log_mask PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME LogMaskTest COMMAND test_log_mask)
 
+    # CoCo: how the settings of a tunnel are given to the tunnel service on Windows; needs only Qt Core
+    add_executable(test_tunnel_settings testTunnelSettings.cpp ../core/utils/tunnelSettings.cpp)
+    target_include_directories(test_tunnel_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..)
+    target_link_libraries(test_tunnel_settings PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME TunnelSettingsTest COMMAND test_tunnel_settings)
+
+    # CoCo: what the background service accepts from the app and from a profile
+    add_executable(test_service_input testServiceInput.cpp ../../ipc/serviceInput.cpp ${TEST_QRC})
+    target_include_directories(test_service_input PRIVATE ../../ipc)
+    target_link_libraries(test_service_input PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+    add_test(NAME ServiceInputTest COMMAND test_service_input)
+
+    # CoCo: who may use the pipes of the Windows background service
+    add_executable(test_caller_rule testCallerRule.cpp)
+    target_link_libraries(test_caller_rule PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME CallerRuleTest COMMAND test_caller_rule)
+
+    # CoCo: which DNS servers the Windows kill switch allows outside the tunnel; needs only Qt Network
+    add_executable(test_dns_server_rule testDnsServerRule.cpp
+        ../daemon/interfaceconfig.cpp ../mozilla/shared/ipaddress.cpp)
+    target_include_directories(test_dns_server_rule PRIVATE .. ../daemon ../mozilla/shared)
+    target_link_libraries(test_dns_server_rule PRIVATE Qt6::Network Qt6::Test)
+    add_test(NAME DnsServerRuleTest COMMAND test_dns_server_rule)
+
+    # CoCo: which old OpenVPN routes count as the user's own permanent ones on Windows; needs only Qt Core
+    add_executable(test_permanent_routes testPermanentRoutes.cpp)
+    target_include_directories(test_permanent_routes PRIVATE ../../service/server)
+    target_link_libraries(test_permanent_routes PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME PermanentRoutesTest COMMAND test_permanent_routes)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
+
+    # CoCo: several threads write to one log file
+    add_executable(test_log_threads testLogThreads.cpp)
+    target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME LogThreadsTest COMMAND test_log_threads)
+
+    # CoCo: a double click on the connect button is one press
+    add_executable(test_press_guard testPressGuard.cpp)
+    target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
+    add_test(NAME PressGuardTest COMMAND test_press_guard)
 
     # CoCo: Amnezia's services are off (client/core/utils/amneziaApiPolicy.h)
     add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
     target_link_libraries(test_amnezia_api_off PRIVATE Qt6::Test test_common)
     add_test(NAME AmneziaApiOffTest COMMAND test_amnezia_api_off)
+
+    # CoCo: the links to the website are off (client/core/utils/websiteLinksPolicy.h)
+    add_executable(test_website_links_off testWebsiteLinksOff.cpp ../images/images.qrc)
+    target_link_libraries(test_website_links_off PRIVATE Qt6::Test test_common)
+    add_test(NAME WebsiteLinksOffTest COMMAND test_website_links_off)
 
     add_test(NAME MultipleImportsTest              COMMAND test_multiple_imports)
     add_test(NAME ServerEditTest                   COMMAND test_server_edit)

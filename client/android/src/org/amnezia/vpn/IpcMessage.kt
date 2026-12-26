@@ -23,7 +23,8 @@ enum class ServiceEvent : IpcMessage {
     STATUS_CHANGED,
     STATUS,
     STATISTICS_UPDATE,
-    ERROR
+    ERROR,
+    NO_ANSWER
 }
 
 enum class Action : IpcMessage {

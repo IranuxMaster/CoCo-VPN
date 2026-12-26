@@ -10,7 +10,7 @@ open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client),
 Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
-   (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
+   (AmneziaWG, two variants), XRay (VLESS REALITY), Shadowsocks over XRay; IKEv2 can be managed on a server but not connected to in this version).
    OpenVPN is not offered on Android for now (`ContainerUtils::isSupportedByCurrentPlatform`,
    `ContainersModel::isInstallationAllowed`).
 2. **Manage a self-hosted server**: from SSH credentials, the app installs each protocol as a Docker
@@ -88,12 +88,66 @@ flowchart LR
   (routes, TUN, firewall, kill switch, DNS, starting XRay) is a slot on `IpcInterface`
   (`ipc/ipc_interface.rep`) implemented in `ipc/ipcserver.cpp` inside the service. WireGuard and AWG
   on desktop go through the Mozilla-derived daemon (`client/daemon/`, `platforms/*/daemon/`).
+  The service checks the settings it is given and starts nothing else (`ipc/serviceInput`). On Windows it writes the
+  OpenVPN configuration itself, into a folder of its own, and answers only the person at the PC, administrators and the
+  system; the app talks only to the installed service.
+- **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
+  so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
+  have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
+  ordinary DNS question to those servers, at most three at once. The check has a local port of its own with its own
+  password and a routing rule that ties it to the profile's server (`ServerAnswerCheck::routeToServer`); if the profile
+  does not say clearly which outbound that is, there is no check. `DnsttProtocol` waits for the handshake of
+  `dnstt-client` instead. A first connection does this before it changes routes and has a limit (30 s, DNS tunnel
+  60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, with pauses that
+  grow to about 30 s, while
+  `VpnConnection::checkUplink` starts it again when the computer's network has changed. With the strict kill switch the
+  server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
+  tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
+  `disableKillSwitch`.
+- **A DNS tunnel whose server falls silent (CoCo).** `dnstt-client` ends its session two to four minutes after the
+  server's last word, also when only the server program has started again, but it runs on. It says so in its output for
+  the next connection (`dnstt::isSessionLost`); `DnsttProtocol` then emits `reconnectNeeded`, and `VpnConnection` starts
+  the reconnect it also uses after a network change: one new client, which waits without a limit. After ten seconds of
+  any reconnect with the kill switch on the home page says on Windows that the internet is blocked meanwhile
+  (`ConnectionUiController::isLongReconnectBlocked`; not for IKEv2, which the kill switch does not cover).
+- **DNS with the kill switch on (CoCo, Windows).** The connection's DNS servers are allowed on port 53 through the tunnel's
+  adapter only (`WindowsFirewall::enablePeerTraffic`, `dnsserverrule.h`). A server on this computer, on a network it is
+  attached to (a home router), outside the connection's address ranges or kept out of the tunnel (the VPN server's own
+  address, excluded sites) is allowed on every adapter, and so is the user's list of allowed DNS servers.
+- On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
+  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
+  The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with
+  `fail()`, which shows the block. Without a network the tunnel's rules go in all the same, and `checkUplink` starts the
+  reconnect again when it is back. When such a connection is lost for good (`tun2socks` or
+  `dnstt-client` ends, or the reconnect fails) the same block stays, and the app shows it like the block of
+  a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
+  when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
+  DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`), so XRay then gets the address of a server
+  that its profile names (`addServerAddress`). A lost OpenVPN connection hands its own block (`disableAllTraffic`) over in
+  the same way on Windows; where it cannot, the request is refused. OpenVPN and IKEv2 cannot start inside the block, so the app asks first
+  (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
+  connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
+  kill switch the internet stays closed without a tunnel, so nothing is asked.
+- Ending the app ends such a block too. "Quit" in the tray and "Close application" therefore go through
+  `ConnectionUiController::closeApplication`, which asks first while the internet is blocked (`closeQuestionRequested`).
+  So does `AmneziaApplication::forceQuit`, where a request from another program ends up, such as "Close window" in the
+  taskbar while another program is in front. `osSignalHandler.cpp` keeps such a request from Qt, whose close event would
+  hide the window again.
+  The installer, the uninstaller and the end of the Windows session do not come through there.
+- On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
+  the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
+  When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, shows the block, and only
+  then ends what is left of the old tunnel (`blockAfterServiceLoss`): the protocol leaves the firewall alone
+  (`leaveTrafficBlock`), and the service ends programs that the service before it had started (`endLeftTunnel`). The user
+  goes on from the block of a lost connection. The app does not connect by itself. If the block cannot be set, a second
+  message (715) says that the internet is not protected.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass
   `DnsttInstaller`). Desktop: `DnsttProtocol` routes the chosen resolver around the tunnel, starts the
   unprivileged `dnstt-client` (Conan recipe `recipes/dnstt`, installed beside `tun2socks` on Windows) and wraps an
-  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs.
+  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs. The
+  connection's DNS servers are kept different from the resolver (`withDnsServersApartFrom`).
   Android: `VpnProto.DNSTT` runs `Dnstt.kt` (xray module) in the XRay service process; it starts `dnstt-client`
   (shipped as `libdnstt.so` in that module's jniLibs) as a child process, keeps CoCo's own app out of the VPN
   so the child's queries bypass the tunnel, and hands `Xray.instance` the config pointed at the local port.
@@ -125,7 +179,7 @@ flowchart LR
 | Create one client config | `PageShare.qml` -> `ExportController` (QML) = `ExportUiController` -> `core/.../exportController` -> the protocol's configurator adds the peer / user on the server over SSH and `usersController` updates the server's `clientsTable`. |
 | Batch accounts (CoCo) | `PageShare.qml` -> `ExportUiController::startAccountBatch` -> `createNextBatchAccount` (one account and protocol per step; each step runs `ExportController::generate*Config` and `UsersController::appendClient` on a private instance in a `QtConcurrent` worker, `handleBatchResult` updates the group on the GUI thread; `cancelAccountBatch` stops before the next step) -> group saved to `Sharing/accountGroups`. |
 | Share templates (CoCo) | `PageSettingsShareTemplates.qml` and `PageShare.qml` -> `ExportUiController` (`upsertShareTemplate`, `renderAccountsWithTemplates`, `openHtmlPreview`); the parts come from `client/ui/share/*.html`; tags are replaced in one pass. |
-| Buy a server (CoCo, webpack.ir) | `PageSetupWizardConfigSource.qml` -> `PageWebpackShop.qml` -> `WebpackController` = `WebpackUiController` -> `webpack::Shop` (plans, wallet; for a shortfall a checkout opened in the system browser and the balance polled) -> `webpack::Purchases::placeOrder` (wallet payment with this device's key and a CoCo-made login) -> order and `/access` polled until installed -> `PageWebpackServers.qml` Config -> `webpackSudoSetup` (host key pinned, `webpack_grant_sudo.sh`) -> `InstallUiController::setProcessedServerCredentials` -> `PageSetupWizardEasy` (the normal install). |
+| Buy a server (CoCo, webpack.ir) | Entry hidden in 0.1 (`CLIENT_ENABLE_WEBPACK_SHOP` is 0, read through `webpackShopPolicy.h`; saved purchases are not followed then). `PageSetupWizardConfigSource.qml` -> `PageWebpackShop.qml` -> `WebpackController` = `WebpackUiController` -> `webpack::Shop` (plans, wallet; for a shortfall a checkout opened in the system browser and the balance polled) -> `webpack::Purchases::placeOrder` (wallet payment with this device's key and a CoCo-made login) -> order and `/access` polled until installed -> `PageWebpackServers.qml` Config -> `webpackSudoSetup` (host key pinned, `webpack_grant_sudo.sh`) -> `InstallUiController::setProcessedServerCredentials` -> `PageSetupWizardEasy` (the normal install). |
 | Import | Text key, file, QR or `vpn://` link -> `ImportController` (QML) = `ImportUiController` -> `core/.../importController` (also parses vless/vmess/ss/trojan through `utils/serialization`). |
 | Amnezia Premium / Free (off) | `CLIENT_ENABLE_AMNEZIA_API` is 0 in `client/cmake/branding/common.cmake`, read through `core/utils/amneziaApiPolicy.h`. Then no gateway address or key is compiled in, `GatewayController` refuses every request before it looks up a host, imports of Amnezia subscriptions are refused, and a saved subscription is an ordinary list entry without protocols that cannot connect and can be removed. Android's `AmneziaVpnService.kt` also refuses a saved subscription configuration. With 1, the upstream path: `PageSetupWizardApiServicesList.qml` and the `PageSettingsApi*` pages -> `SubscriptionUiController` / `ServicesCatalogUiController` -> `core/controllers/api/*` -> `GatewayController`. Update checks use the same gateway (`updateController.cpp`). |
 

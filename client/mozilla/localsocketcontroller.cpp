@@ -26,6 +26,7 @@
 #include "daemon/daemonerrors.h"
 
 #include "core/utils/protocolEnum.h"
+#include "core/utils/serviceConnection.h"
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/constants/configKeys.h"
 #include "core/utils/constants/protocolConstants.h"
@@ -119,6 +120,11 @@ void LocalSocketController::initializeInternal() {
 void LocalSocketController::daemonConnected() {
   logger.debug() << "Daemon connected";
   Q_ASSERT(m_daemonState == eInitializing);
+  if (!serviceConnection::isService(m_socket)) {
+    logger.error() << "Another program answers in place of the service";
+    m_socket->abort();  // tried again, as every end of the connection
+    return;
+  }
   checkStatus();
 }
 
