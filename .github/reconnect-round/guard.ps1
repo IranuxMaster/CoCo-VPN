@@ -6,7 +6,14 @@ $dns = Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.Server
 $child = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -NoNewWindow -ArgumentList (@('-NoProfile', '-File', "`"$PSScriptRoot\round.ps1`"",
     '-InstallerPath', "`"$InstallerPath`"", '-OutputDirectory', "`"$OutputDirectory`"", '-Method', $Method, '-KillSwitch', $KillSwitch, '-Part', $Part) + @(if ($AllowServer) { '-AllowServer' }))
 $null = $child.Handle
-if ($child.WaitForExit($Seconds * 1000)) { exit $child.ExitCode }
+# GitHub gives up a machine that is offline for about two and a half minutes, so the guard steps in before that.
+$watch = [System.Diagnostics.Stopwatch]::StartNew(); $online = 0; $why = ''
+while (-not $child.WaitForExit(2000)) {
+    try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { $online = $watch.Elapsed.TotalSeconds } } catch { }
+    if ($watch.Elapsed.TotalSeconds - $online -gt 125) { $why = 'offline for 125 s'; break }
+    if ($watch.Elapsed.TotalSeconds -gt $Seconds) { $why = "not finished in $Seconds s"; break }
+}
+if (-not $why) { exit $child.ExitCode }
 $state = "$OutputDirectory\state.txt"
 function Save([string]$title) {
     Add-Content $state "== $title $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
@@ -16,6 +23,7 @@ function Save([string]$title) {
     $online = try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 4 -NoProxy).StatusCode } catch { $_.Exception.Message }
     Add-Content $state "online: $online"
 }
+Add-Content $state "guard: $why, after $([int]$watch.Elapsed.TotalSeconds) s"
 Save 'as it is'
 Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
 # Does the app still give the user a way out? Its window, the notice with its button, what the button does, the service.
