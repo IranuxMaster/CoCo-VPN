@@ -360,6 +360,13 @@ Vpn::ConnectionState VpnConnection::connectionState() const
     return m_connectionState;
 }
 
+bool VpnConnection::canStartBlocked(DockerContainer container)
+{
+    return container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container)
+            || container == DockerContainer::Xray || container == DockerContainer::SSXray
+            || container == DockerContainer::Dnstt;
+}
+
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
     m_hasServerChange = false;
@@ -449,6 +456,16 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         return;
     }
 
+#ifdef AMNEZIA_DESKTOP
+    // Only the user ends a block, by disconnecting (ConnectionUiController::connectAnyway). The strict kill switch keeps
+    // the internet closed in any case.
+    const bool isBlockForUser = m_trafficBlocked && !m_appSettingsRepository->isStrictKillSwitchEnabled();
+    if (isBlockForUser && !canStartBlocked(container)) {
+        refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+        return;
+    }
+#endif
+
     qDebug() << QString("Trying to connect to VPN, server id is %1, container is %2, route mode is")
                         .arg(serverId)
                         .arg(ContainerUtils::containerToString(container))
@@ -460,12 +477,9 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
-        // A retry from the blocked state must not open the firewall first. OpenVPN and IKEv2 cannot start in it.
-        const bool canStartBlocked = container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container)
-                || container == DockerContainer::Xray || container == DockerContainer::SSXray
-                || container == DockerContainer::Dnstt;
-        const bool isBlockKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled() && canStartBlocked
-                && m_vpnProtocol->keepTrafficBlocked();
+        // A retry from the blocked state must not open the firewall first.
+        const bool isBlockKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
+                && canStartBlocked(container) && m_vpnProtocol->keepTrafficBlocked();
         if (!isBlockKept) {
             setTrafficBlocked(false);
         }
@@ -511,6 +525,11 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     }
     m_vpnProtocol->prepare();
     if (m_trafficBlocked && !m_vpnProtocol->takeTrafficBlock()) {
+        if (isBlockForUser) {
+            m_vpnProtocol.reset(); // it does not hold the block, so it could not end it either
+            refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+            return;
+        }
         endTrafficBlock();
     }
 #elif defined Q_OS_ANDROID
@@ -968,8 +987,8 @@ void VpnConnection::doDisconnect()
 #endif
 
     if (m_vpnProtocol.isNull()) {
-        endTrafficBlock();
         setConnectionState(Vpn::ConnectionState::Disconnected);
+        endTrafficBlock(); // last, as below
         return;
     }
 
@@ -1004,7 +1023,7 @@ void VpnConnection::doDisconnect()
 #endif
 }
 
-// For a block that no protocol object has any more, or that the new one cannot take over.
+// For a block that no protocol object has any more, or that the strict kill switch keeps in its own way.
 void VpnConnection::endTrafficBlock()
 {
 #ifdef AMNEZIA_DESKTOP

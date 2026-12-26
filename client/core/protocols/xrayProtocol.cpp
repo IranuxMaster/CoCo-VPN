@@ -118,8 +118,11 @@ XrayProtocol::XrayProtocol(const QJsonObject &configuration, QObject *parent) : 
 XrayProtocol::~XrayProtocol()
 {
     qDebug() << "XrayProtocol::~XrayProtocol()";
-    // Not stop(), which would end a block that belongs to the reconnect of the DNS tunnel around this protocol.
-    cleanUp();
+    // Not stop(), which would end a block that belongs to the reconnect of the DNS tunnel around this protocol. One that
+    // was never started has changed nothing, and must not end the block it could not take over either.
+    if (m_isStarted) {
+        cleanUp();
+    }
     setConnectionState(Vpn::ConnectionState::Disconnected);
 }
 
@@ -133,6 +136,7 @@ ErrorCode XrayProtocol::start()
 
 ErrorCode XrayProtocol::startXray()
 {
+    m_isStarted = true;
     if (m_xrayConfig.isEmpty()) {
         return ErrorCode::ConnectionConfigInvalid;
     }

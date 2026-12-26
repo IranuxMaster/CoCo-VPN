@@ -66,6 +66,7 @@ private:
     bool m_isRouted = false; // the tunnel and its firewall rules are set up
     bool m_isTrafficHeld = false; // the service blocks all traffic, see holdTraffic()
     bool m_isLost = false; // the connection was lost, and the app shows the block
+    bool m_isStarted = false;
     bool m_isBlockKept = false; // for a retry with another protocol object
     QScopedPointer<ServerAnswerCheck> m_serverCheck;
 

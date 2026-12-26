@@ -624,6 +624,20 @@ private slots:
         QVERIFY(firewallCallsAfter(before).contains("open"));
     }
 
+    // The app gives such an object up without starting it, and the block has to outlive that.
+    void aBlockThatIsNotTakenOverStays()
+    {
+        m_world.isBlockRefused = true;
+        const qsizetype before = m_world.calls().size();
+        {
+            XrayProtocol xray(configuration("site.example", true));
+            QVERIFY(!xray.takeTrafficBlock());
+            TestableDnstt dnsTunnel(configuration("site.example", true));
+            QVERIFY(!dnsTunnel.takeTrafficBlock());
+        }
+        QVERIFY(!firewallCallsAfter(before).contains("open"));
+    }
+
     void aRetryOfTheDnsTunnelStaysBlocked()
     {
         const QJsonObject config = configuration("site.example", true);

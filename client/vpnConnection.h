@@ -43,6 +43,9 @@ public:
     QSharedPointer<VpnProtocol> vpnProtocol() const;
 
     const QString &remoteAddress() const;
+
+    // CoCo: whether this method can connect while the kill switch blocks the internet.
+    static bool canStartBlocked(DockerContainer container);
     void addSitesRoutes(const QString &gw, amnezia::RouteMode mode);
 
 #ifdef Q_OS_ANDROID
