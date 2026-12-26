@@ -43,6 +43,7 @@ function Save-Screenshot([string]$name, [switch]$InLog) {
 . (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-service-access.ps1')
+. (Join-Path $PSScriptRoot 'windows-account-leftovers.ps1')
 
 $thisSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $userSid = ''
@@ -160,6 +161,8 @@ try {
         if ($failures.Count) { throw 'the accounts are not as on a PC' }
     }
 
+    # Only for the account that runs this script: the settings of the other one are not loaded here.
+    $leftBefore = if ($Account -eq 'this') { Get-Leftovers }
     Start-Round 'installation' 900
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     if ($Account -eq 'this') {
@@ -224,6 +227,12 @@ try {
     Test-FolderRights $InstallRoot 'after installing again'
     Test-Tunnel 'WireGuard again' $peerExe $localIp 31877 $false $false $false
 
+    if ($Account -eq 'this') {
+        Start-Round 'the app in use, before it is removed' 300
+        Use-AppOnce
+        $leftUsed = Get-Leftovers
+    }
+
     Start-Round 'uninstallation' 660
     $tool = Join-Path $InstallRoot 'maintenancetool.exe'
     if ($Account -eq 'this') {
@@ -238,6 +247,7 @@ try {
     Note "  the installation folder is $(if (Test-Path -LiteralPath $InstallRoot) { 'still there' } else { 'gone' }), files and folders in it: $($left.Count)"
     $left | Select-Object -First 20 | ForEach-Object { Note "  left by the uninstaller: $($_.FullName.Substring($InstallRoot.Length))" }
     Check (-not (Test-Path -LiteralPath $appExe)) 'the app is removed'
+    if ($Account -eq 'this') { Write-Leftovers $leftBefore $leftUsed (Get-Leftovers) }
 } catch {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
