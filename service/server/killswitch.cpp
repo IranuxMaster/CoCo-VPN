@@ -44,23 +44,11 @@ static bool isValidIpOrCidr(const QString &value) {
     #include "../client/platforms/macos/daemon/macosfirewall.h"
 #endif
 
-namespace
-{
-    // The new tunnel needs a few seconds. dnstt-client may take ten to start.
-    constexpr int reconnectBlockLimitMs = 30000;
-}
-
 KillSwitch* s_instance = nullptr;
 
 KillSwitch::KillSwitch(QObject* parent)
 {
     Q_UNUSED(parent)
-    m_reconnectBlockTimer.setSingleShot(true);
-    m_reconnectBlockTimer.setInterval(reconnectBlockLimitMs);
-    connect(&m_reconnectBlockTimer, &QTimer::timeout, this, [this]() {
-        qWarning() << "The tunnel was not set up in time. Ending the block for the reconnect";
-        endTunnelBlock();
-    });
 }
 
 KillSwitch* KillSwitch::instance()
@@ -137,7 +125,6 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
-    m_reconnectBlockTimer.stop();
     m_isBlockedForTunnel = false;
     m_isBlockedAfterFailure = false;
     m_allowedRanges.clear();
@@ -281,27 +268,20 @@ bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #endif
 }
 
-bool KillSwitch::blockTraffic(bool isForReconnect) {
+bool KillSwitch::blockTraffic() {
 #ifdef Q_OS_WIN
     if (isStrictKillSwitchEnabled() || !WindowsFirewall::create(this)->blockAll({})) {
         return false;
     }
     m_isBlockedAfterFailure = false; // replaced
     m_isBlockedForTunnel = true;
-    if (isForReconnect) {
-        m_reconnectBlockTimer.start();
-    } else {
-        m_reconnectBlockTimer.stop();
-    }
     return true;
 #else
-    Q_UNUSED(isForReconnect)
     return false;
 #endif
 }
 
 void KillSwitch::handOverBlock() {
-    m_reconnectBlockTimer.stop();
     m_isBlockedForTunnel = false;
 }
 
@@ -395,6 +375,10 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
     }
     if (m_isBlockedForTunnel) {
         endTunnelBlock(); // the rules of the new tunnel are in
+    }
+    if (inetAdapterIndex < 0) {
+        qInfo() << "No network yet. Apps are kept out of the VPN when it is back"; // the app then reconnects
+        return true;
     }
 
     WindowsDaemon::instance()->prepareActivation(config, inetAdapterIndex);

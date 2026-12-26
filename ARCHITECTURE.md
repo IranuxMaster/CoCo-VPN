@@ -110,9 +110,11 @@ flowchart LR
   system XRay gets the address of a server given by name (`XrayProtocol::addServerAddresses`), because the name could be
   looked up only through the tunnel itself.
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
-  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel,
-  with a limit of 30 seconds in the service (`KillSwitch`). When such a connection is lost for good (`tun2socks` or
-  `dnstt-client` ends, or the reconnect fails) the same block stays without a limit, and the app shows it like the block of
+  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
+  The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with
+  `fail()`, which shows the block. Without a network the tunnel's rules go in all the same, and `checkUplink` starts the
+  reconnect again when it is back. When such a connection is lost for good (`tun2socks` or
+  `dnstt-client` ends, or the reconnect fails) the same block stays, and the app shows it like the block of
   a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
   when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
   DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`). A lost OpenVPN connection
