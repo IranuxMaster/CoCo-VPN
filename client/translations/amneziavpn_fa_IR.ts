@@ -4460,6 +4460,11 @@ Create one from the current settings.</source>
         <translation>اگر سرویس پس‌زمینهٔ ⁦CoCo⁩ ناگهان متوقف شود، ممکن است اینترنت چند ثانیه باز بماند.</translation>
     </message>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="101"/>
+        <source>You can rely on it only while CoCo VPN is running. If your internet does not work after CoCo VPN was closed, open CoCo VPN again.</source>
+        <translation>فقط تا وقتی ⁦CoCo VPN⁩ در حال اجراست می‌توانید به آن تکیه کنید. اگر بعد از بسته شدن ⁦CoCo VPN⁩ اینترنت شما کار نکرد، ⁦CoCo VPN⁩ را دوباره باز کنید.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="68"/>
         <source>Soft KillSwitch</source>
         <translation>قطع اضطراری هنگام قطع ناگهانی اتصال</translation>

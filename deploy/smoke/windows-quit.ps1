@@ -117,10 +117,10 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
             if ($arrow.Count) { Invoke-RealClick $arrow[0] }
             Start-Sleep -Seconds 2
             $icons = @(Find-OnTaskbar $isIcon)
-            if ($icons.Count -eq 0) { continue }
+            if ($icons.Count -eq 0) { Note "  try $($try + 1): no icon to click"; continue }
         }
         if ($next -ge $icons.Count) { $next = 0 }
-        if (-not (Wait-Reachable $icons[$next])) { continue }
+        if (-not (Wait-Reachable $icons[$next])) { Note "  try $($try + 1): no click, because the icon was covered"; continue }
         Invoke-RealClick $icons[$next] -Right
         for ($i = 0; $i -lt 4; $i++) {
             Start-Sleep -Milliseconds 300
@@ -132,6 +132,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
                 }
             }
         }
+        Note "  try $($try + 1): no menu after the right click on icon $($next + 1) of $($icons.Count)"
         # An icon that is gone now has left its place to the next one.
         if (@(Find-OnTaskbar $isIcon).Count -ge $icons.Count) { $next++ }
     }

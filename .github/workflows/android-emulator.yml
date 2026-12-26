@@ -1,0 +1,204 @@
+name: Android emulator test
+
+# Builds an x86_64 test APK and starts it on an Android emulator. The APK for phones is arm64-v8a
+# (android-build.yml), so this checks the same sources, not the same file. Signed with a throwaway key; needs no
+# secrets, so it also works for forks. What it checks: docs/ai/TESTING.md.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'client/android/**'
+      - 'client/platforms/android/**'
+      - 'client/cmake/android.cmake'
+      - 'client/core/controllers/selfhosted/importController.*'
+      - 'client/server_scripts/awg/**'
+      - 'client/ui/qml/main2.qml'
+      - 'client/ui/qml/Pages2/PageHome.qml'
+      - 'client/ui/qml/Pages2/PageStart.qml'
+      - 'recipes/amnezia-libxray/**'
+      - 'recipes/awg-android/**'
+      - 'recipes/dnstt/**'
+      - 'recipes/openvpn-pt-android/**'
+      - 'deploy/ci/android-*'
+      - 'deploy/ci/android_*'
+      - '.github/workflows/android-emulator.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its older run. Runs on main, by hand and for a release each have a group of
+  # their own: in a shared one GitHub would also drop a run that is still waiting.
+  group: android-emulator-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/
+
+jobs:
+  Build-x86_64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      QT_VERSION: 6.10.1
+      QT_MODULES: 'qtremoteobjects qt5compat qtimageformats qtshadertools'
+      ANDROID_PLATFORM: android-28
+      NDK_VERSION: 27.0.11718014
+      APP_ANDROID_MIN_SDK: 28
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Install desktop Qt (host tools)
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'linux'
+          target: 'desktop'
+          arch: 'linux_gcc_64'
+          modules: ${{ env.QT_MODULES }}
+          dir: ${{ runner.temp }}
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Install Android x86_64 Qt
+        uses: jurplel/install-qt-action@v4.3.1
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'all_os'
+          target: 'android'
+          arch: 'android_x86_64'
+          modules: ${{ env.QT_MODULES }}
+          dir: ${{ runner.temp }}
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;${{ env.ANDROID_PLATFORM }} ndk;${{ env.NDK_VERSION }}"
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Conan
+        run: pip install "conan==2.28.0"
+
+      - name: Restore Conan packages
+        id: conan-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.conan2
+          key: android-x86_64-conan-${{ hashFiles('recipes/**', 'conanfile.py', 'cmake/*.cmake') }}
+          restore-keys: android-x86_64-conan-
+
+      - name: Build test APK
+        shell: bash
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
+          AMNEZIA_BUILD_TESTS: OFF
+        run: |
+          PASS=$(openssl rand -hex 16)
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass "$PASS" -keypass "$PASS" \
+            -alias cocovpn-test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=CoCo VPN emulator test"
+          export QT_ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/test.keystore"
+          export QT_ANDROID_KEYSTORE_ALIAS=cocovpn-test
+          export QT_ANDROID_KEYSTORE_STORE_PASS="$PASS"
+          deploy/build.sh -t android --sign --abi x86_64
+          mkdir -p deploy/artifacts
+          cp "$(ls deploy/build/client/android-build/*.apk | head -1)" deploy/artifacts/emulator-test-x86_64.apk
+          ls -l deploy/artifacts
+
+      - name: Save Conan packages
+        if: steps.conan-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.conan2
+          key: ${{ steps.conan-cache.outputs.cache-primary-key }}
+
+      - name: Hand the APK to the emulator job
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-test-apk
+          path: deploy/artifacts/emulator-test-x86_64.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  Emulator:
+    needs: Build-x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Get the test APK
+        uses: actions/download-artifact@v7
+        with:
+          name: emulator-test-apk
+          path: ${{ runner.temp }}/apk
+
+      - name: Install Persian text recognition
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-fas > /dev/null
+
+      - name: Let the runner's user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start an AmneziaWG server on this machine
+        env:
+          FIXTURE: ${{ runner.temp }}/awg-server
+        run: bash deploy/ci/android-awg-server.sh
+
+      - name: Test on the emulator
+        # v2.38.0
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          APK: ${{ runner.temp }}/apk/emulator-test-x86_64.apk
+          EVIDENCE: ${{ runner.temp }}/evidence
+          FIXTURE: ${{ runner.temp }}/awg-server
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          # swangle: with swiftshader_indirect the pages of this app come out with parts of the shapes missing
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash deploy/ci/android-smoke.sh
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-emulator
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
+          retention-days: 7

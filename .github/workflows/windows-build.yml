@@ -1,0 +1,181 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+  workflow_call: # from release.yml
+  pull_request:
+    # Everything that goes into the app or the installer, and what the smoke test uses. A new file outside these that the
+    # Windows build reads has to be added here.
+    paths: &paths
+      - 'client/**'
+      - 'service/**'
+      - 'ipc/**'
+      - 'common/**'
+      - 'cmake/**'
+      - 'recipes/**'
+      - 'conanfile.py'
+      - 'CMakeLists.txt'
+      - 'version.h.in'
+      - '.gitmodules'
+      - '.gitattributes'
+      - 'deploy/build.bat'
+      - 'deploy/data/LICENSE.txt'
+      - 'deploy/data/windows/**'
+      - 'deploy/installer/**'
+      - 'deploy/licenses/**'
+      - 'deploy/smoke/**'
+      - '.github/workflows/windows-build.yml'
+      # Not in the Windows app: Android only, the Qt tests, which linux-tests.yml builds, and a script of from-source.yml
+      - '!client/android/**'
+      - '!client/platforms/android/**'
+      - '!client/cmake/android.cmake'
+      - '!client/tests/**'
+      - '!deploy/smoke/check-source-build.sh'
+      - '!**/*.md'
+      # Installed with the app
+      - 'THIRD_PARTY_LICENSES.md'
+  push:
+    branches:
+      - main
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its older run. Runs on main, by hand and for a release each have a group of
+  # their own: in a shared one GitHub would also drop a run that is still waiting.
+  group: windows-build-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/
+
+jobs:
+  Build-Windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      QT_VERSION: 6.10.1
+      QIF_VERSION: 4.7
+      PROD_AGW_PUBLIC_KEY: ${{ secrets.PROD_AGW_PUBLIC_KEY }}
+      PROD_S3_ENDPOINT: ${{ secrets.PROD_S3_ENDPOINT }}
+      FALLBACK_S3_ENDPOINT: ${{ secrets.FALLBACK_S3_ENDPOINT }}
+      DEV_AGW_PUBLIC_KEY: ${{ secrets.DEV_AGW_PUBLIC_KEY }}
+      DEV_AGW_ENDPOINT: ${{ secrets.DEV_AGW_ENDPOINT }}
+      DEV_S3_ENDPOINT: ${{ secrets.DEV_S3_ENDPOINT }}
+      FREE_V2_ENDPOINT: ${{ secrets.FREE_V2_ENDPOINT }}
+      PREM_V1_ENDPOINT: ${{ secrets.PREM_V1_ENDPOINT }}
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtremoteobjects qt5compat qtshadertools
+          dir: ${{ runner.temp }}
+          setup-python: true
+          tools: tools_ifw
+          set-env: true
+          aqtversion: '==3.3.0'
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Conan
+        run: python -m pip install "conan==2.28.0"
+
+      - name: Build Windows installers
+        shell: cmd
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
+          AMNEZIA_BUILD_TESTS: OFF
+        run: |
+          deploy\build.bat --installer ifw
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: deploy/build/CoCoVPN_*_windows_x64.exe
+          archive: false
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+      # Installs the installer just built, opens the app, takes a screenshot and uninstalls (deploy/smoke/windows-smoke.ps1).
+      # After the upload, so a smoke failure never costs the installer.
+      # Each part has a limit of its own (windows-rounds.ps1); this one is for the whole.
+      - name: Smoke test (install, open, uninstall)
+        timeout-minutes: 90
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          try {
+            & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
+          } finally {
+            Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+
+      # When the smoke test was cut off or a part of it ran out of time: ends what is left of the connection and prints the record.
+      - name: Where the smoke test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\smoke" -Finish'
+
+      - name: Upload smoke test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-smoke
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The network of the computer goes off and on while the installed app is connected (deploy/smoke/windows-network.ps1).
+  # Jobs of their own, because the machine is offline for a while.
+  Network:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [AmneziaWG, XRay]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Network off and on (${{ matrix.method }})
+        timeout-minutes: 50
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-network.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\network" -Method ${{ matrix.method }}
+
+      - name: Where the network test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\network" -Finish'

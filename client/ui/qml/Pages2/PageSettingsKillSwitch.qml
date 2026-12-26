@@ -91,8 +91,23 @@ PageType {
             }
 
             ParagraphTextType {
+                objectName: "killSwitchNeedsAppText"
+
                 Layout.fillWidth: true
                 Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                text: qsTr("You can rely on it only while CoCo VPN is running. If your internet does not work after CoCo VPN was closed, open CoCo VPN again.")
+                color: AmneziaStyle.color.mutedGray
+
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
                 Layout.leftMargin: 16
                 Layout.rightMargin: 16
 

@@ -498,6 +498,7 @@ function Test-KillSwitchPage {
             foreach ($place in @($(if ($isPersian) { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
             $null = Save-Screenshot "killswitch-$language.png" -InLog
             Check (-not (Test-AppText $app $sentence)) "${name}, ${language}: it does not warn while the switch is on"
+            Check (Test-AppText $app $(if ($isPersian) { 'در حال اجراست می‌توانید به آن تکیه کنید' } else { 'only while CoCo VPN is running' })) "${name}, ${language}: it says that the app has to run"
             Set-AppSmallest $app
             if ($isPersian) { Invoke-AppClick $app 43 101 640 } else { Invoke-AppClick $app 327 82 640 }
             $null = Save-Screenshot "killswitch-question-$language.png" -InLog
@@ -1242,6 +1243,7 @@ function Test-AllTunnels {
         Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        Test-LostServer 'the server goes silent while connected' $peerExe $localIp 31881
         Start-Round 'a break with the internet open' 120
         Wait-OnlineBreak
         # It removes the imported servers.
