@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened')] [string]$Part)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'starts')] [string]$Part)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -33,6 +33,8 @@ public static class Mouse {
     }
     public static void Front(IntPtr h) { SetForegroundWindow(h); }
     public static void Minimise(IntPtr h) { ShowWindow(h, 6); }
+    public static void Restore(IntPtr h) { ShowWindow(h, 9); }
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     public static void Close(IntPtr h) { PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
     // What Windows sends the app after a right click on its icon.
     public static string OpenTrayMenu(int app) {
@@ -335,6 +337,23 @@ try {
         Check ($connected -gt 0) 'after that the app connects again'
     }
 
+    if ($Part -eq 'starts') {
+        for ($i = 1; $i -le 15; $i++) {
+            if ($button.Current.Name -ne 'Connect') {
+                Press $button
+                if (-not (Watch-Button $button 'Connect' 30)) { Check $false "start ${i}: the app was disconnected before it"; break }
+            }
+            Start-Sleep -Seconds 1
+            $pressed = Get-Now; Press $button
+            $connected = Watch-Button $button 'Connected' 45
+            Check ($connected -gt 0) "start ${i}: the app is connected (after $(if ($connected) { [Math]::Round(($connected - $pressed) / 1000, 1) } else { 'more than 45' }) s)"
+            if (-not $connected) {
+                Mark "start ${i}: programs $(@(Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss.fff')) cpu $($_.CPU)" }) -join ', ')"
+                Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object Name -match 'tun' | ForEach-Object { Mark "adapter $($_.Name) $($_.Status) $($_.ifIndex)" }
+            }
+        }
+    }
+
     if ($Part -eq 'ends') {
         $isStrict = $KillSwitch -eq 'strict'
         $asker = Start-Asker 'ends'; $from = Get-Now
@@ -440,7 +459,7 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Test-StillBlocked 'Escape'
 
         $window = (Get-Process -Id $app.Id).MainWindowHandle
-        foreach ($case in 'window not active', 'window minimised', 'window hidden') {
+        foreach ($case in 'window not active', 'window hidden', 'window minimised') {
             switch ($case) {
                 'window not active' { $other = Start-Process notepad.exe -PassThru; Start-Sleep -Seconds 3; [Mouse]::Front($other.MainWindowHandle) }
                 'window minimised' { [Mouse]::Minimise($window) }
@@ -459,8 +478,15 @@ try {
             if ($item) {
                 $area = $item.Current.BoundingRectangle
                 [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+                if ($case -eq 'window minimised') {
+                    Start-Sleep -Seconds 3; $isSmall = [Mouse]::IsIconic($window)
+                    Mark "minimised after the tray menu: $isSmall, in front: $([System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name)"
+                    Check (-not $isSmall) 'window minimised, tray menu: the window comes up'
+                    if ($isSmall) { [Mouse]::Restore($window); Start-Sleep -Seconds 1 }
+                }
                 Test-Question "${case}, tray menu"
-                (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke(); Test-StillBlocked "${case}, tray menu"
+                try { (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke() } catch { Note "  $($_.Exception.Message)" }
+                Test-StillBlocked "${case}, tray menu"
             } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
             if ($other -and -not $other.HasExited) { $other.Kill() }
         }
@@ -517,7 +543,7 @@ try {
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
         Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Set-Content "$OutputDirectory\service.txt" }
-    Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
+    Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|tun2|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
     Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
