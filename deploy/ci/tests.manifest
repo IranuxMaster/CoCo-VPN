@@ -18,6 +18,7 @@ OldLogTest 3
 LogThreadsTest 4
 ServiceInputTest 90
 CallerRuleTest 8
+DnsServerRuleTest 14
 PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6

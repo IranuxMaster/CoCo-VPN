@@ -110,6 +110,10 @@ flowchart LR
   the reconnect it also uses after a network change: one new client, which waits without a limit. After ten seconds of
   any reconnect with the kill switch on the home page says on Windows that the internet is blocked meanwhile
   (`ConnectionUiController::isLongReconnectBlocked`; not for IKEv2, which the kill switch does not cover).
+- **DNS with the kill switch on (CoCo, Windows).** The connection's DNS servers are allowed on port 53 through the tunnel's
+  adapter only (`WindowsFirewall::enablePeerTraffic`, `dnsserverrule.h`). A server on this computer, on a network it is
+  attached to (a home router), outside the connection's address ranges or kept out of the tunnel (the VPN server's own
+  address, excluded sites) is allowed on every adapter, and so is the user's list of allowed DNS servers.
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
   service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
   The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with

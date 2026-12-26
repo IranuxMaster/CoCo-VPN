@@ -514,6 +514,13 @@ if(NOT ANDROID)
     target_link_libraries(test_caller_rule PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME CallerRuleTest COMMAND test_caller_rule)
 
+    # CoCo: which DNS servers the Windows kill switch allows outside the tunnel; needs only Qt Network
+    add_executable(test_dns_server_rule testDnsServerRule.cpp
+        ../daemon/interfaceconfig.cpp ../mozilla/shared/ipaddress.cpp)
+    target_include_directories(test_dns_server_rule PRIVATE .. ../daemon ../mozilla/shared)
+    target_link_libraries(test_dns_server_rule PRIVATE Qt6::Network Qt6::Test)
+    add_test(NAME DnsServerRuleTest COMMAND test_dns_server_rule)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)

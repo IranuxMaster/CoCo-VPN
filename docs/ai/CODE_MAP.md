@@ -560,7 +560,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/platforms/macos` | 8 | 3 |
 | `client/platforms/macos/daemon` | 12 | 5 |
 | `client/platforms/windows` | 10 | 3 |
-| `client/platforms/windows/daemon` | 29 | 7 |
+| `client/platforms/windows/daemon` | 30 | 7 |
 | `client/server_scripts` | 12 | 0 |
 | `client/server_scripts/awg` | 3 | 0 |
 | `client/server_scripts/awg_legacy` | 3 | 0 |
