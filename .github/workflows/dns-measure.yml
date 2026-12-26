@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dns-batch-final
+  group: dns-batch-final-2
   cancel-in-progress: true
 
 env:
@@ -29,21 +29,7 @@ jobs:
       max-parallel: 15
       matrix:
         include:
-          - { method: wireguard, card: 25, case: same, copy: 1 }
-          - { method: awg, card: 25, case: same, copy: 1 }
-          - { method: xray, card: 25, case: same, copy: 1 }
-          - { method: dnstt, card: 25, case: same, copy: 1, records: claude/measure-smoke-once }
-          - { method: wireguard, card: 25, case: other, copy: 1 }
-          - { method: awg, card: 25, case: other, copy: 1 }
-          - { method: xray, card: 25, case: other, copy: 1 }
-          - { method: dnstt, card: 25, case: other, copy: 1, records: claude/measure-installer }
-          - { method: openvpn, card: 25, case: same, copy: 1, records: claude/measure-breaks }
-          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9, copy: 1, records: claude/measure-control }
-          - { method: openvpn, card: 25, case: same, own: 'true', copy: 1, records: claude/measure-lost }
-          - { method: openvpn, card: 25, case: other, copy: 1, records: claude/measure-smoke-once }
-          - { method: awg, card: 5, case: all, copy: 1 }
-          - { method: awg, card: 25, case: all, copy: 1 }
-          - { method: dnstt, card: 5, case: all, copy: 1, records: claude/measure-installer }
+          - { method: openvpn, card: 25, case: other, copy: 2, records: claude/measure-smoke-once }
     env:
       INSTALLER_ARTIFACT: '17900567340'
     steps:
