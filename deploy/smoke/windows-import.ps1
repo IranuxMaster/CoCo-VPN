@@ -101,18 +101,24 @@ public static void ScrollDown(int x, int y) {
         $null = Save-Screenshot 'import-after-start.png' -InLog
         Check (Invoke-AppElementClick $app 'فایل شامل تنظیمات اتصال') "${name}: the button for a file was pressed"
 
-        # Windows' own window for opening a file: 1148 is the file's name, 1 the button.
-        $edit = Wait-AppElement $app { $_.Current.AutomationId -eq '1148' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit }
+        # Windows' own window for opening a file: 1148 is the box for the file's name with its list. The field in
+        # the box has another number, or none, depending on the version of Windows; it has the keyboard when the window opens.
+        $box = Wait-AppElement $app { $_.Current.AutomationId -eq '1148' -or $_.Current.Name -match '^File name:?$' }
         $null = Save-Screenshot 'import-file-window.png' -InLog
-        Check ($null -ne $edit) "${name}: the window for opening a file came up"
-        if (-not $edit) { $null = Test-AppText $app 'import-example.ovpn'; return }
+        Check ($null -ne $box) "${name}: the window for opening a file came up"
+        if (-not $box) { $null = Test-AppText $app 'import-example.ovpn'; return }
+        Note "  the box for the file's name: '$($box.Current.Name)', $($box.Current.ControlType.ProgrammaticName), id '$($box.Current.AutomationId)'"
         Check ($null -ne (Find-AppElement $app { $_.Current.Name.StartsWith('فایل‌های اتصال') })) "${name}: the kind of file is named in Persian"
-        $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($file)
-        $open = Find-AppElement $app { $_.Current.AutomationId -eq '1' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }
-        if (-not $open) { $open = Find-AppElement $app { $_.Current.AutomationId -eq '1' } }
-        $area = $open.Current.BoundingRectangle
-        # On the left part: the button can have an arrow with a menu on its right.
-        [Smoke.Pointer]::Click([int]($area.X + $area.Width / 4), [int]($area.Y + $area.Height / 2))
+        Start-Sleep -Seconds 1
+        # Typed, as a user does. These signs mean keys to SendKeys, for example ~ in a short name of a folder.
+        [System.Windows.Forms.SendKeys]::SendWait(($file -replace '[+^%~(){}\[\]]', '{$0}'))
+        Start-Sleep -Seconds 1
+        $null = Save-Screenshot 'import-file-typed.png' -InLog
+        # Enter, not the button: a list of suggestions can lie over it. It may take the first Enter for itself.
+        for ($i = 0; $i -lt 2 -and (Find-AppElement $app { $_.Current.AutomationId -eq '1148' -or $_.Current.Name -match '^File name:?$' }); $i++) {
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            Start-Sleep -Seconds 3
+        }
 
         if (-not (& $look $app)) { return }
         Check (-not $app.HasExited) "${name}: the app is still running"
