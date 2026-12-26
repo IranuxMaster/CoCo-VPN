@@ -7,8 +7,9 @@
 # empty and with the same rights. One that others can write to is moved aside, never deleted.
 #
 # With -Last it runs once more, after the installer's last file. The installer moves some files in from the folder for
-# temporary files, and a file that is moved keeps its rights. So everything in the folder gets the owner and the rights that
-# the folder passes on, and a file that others could change is replaced by a copy of it. Links are named and left alone.
+# temporary files, and a file that is moved keeps its rights. What others could change gets the owner and the rights that the
+# folder passes on, and such a file is replaced by a copy of it. Everything else stays as it is, also what is stricter than the
+# folder. Links are named and left alone. The service has the same rule (protectedfolder.cpp).
 param([string]$Target, [string[]]$Fixed = @(), [switch]$Last)
 
 $ErrorActionPreference = 'Stop'
@@ -46,10 +47,10 @@ function Reset-Rights($item) {
     }
 }
 
-# Whether the owner or an entry of the file gives others more than reading.
-function Test-Changeable([string]$path) {
+# Whether the owner or an entry of the file or folder gives others more than reading.
+function Test-Changeable($item) {
     $sid = [Security.Principal.SecurityIdentifier]
-    $acl = [IO.File]::GetAccessControl($path)
+    $acl = if ($item.PSIsContainer) { [IO.Directory]::GetAccessControl($item.FullName) } else { [IO.File]::GetAccessControl($item.FullName) }
     if ($acl.GetOwner($sid).Value -notin $trusted) { return $true }
     return @($acl.GetAccessRules($true, $true, $sid) | Where-Object {
         $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin $trusted -and ([int]$_.FileSystemRights -band -bnot $harmless)
@@ -73,20 +74,20 @@ function Update-File([string]$path) {
 
 function Reset-Content([string]$top) {
     $replaced = 0
+    $reset = 0
     $failed = 0
     $folders = New-Object Collections.Generic.Queue[string]
     $folders.Enqueue($top)
     while ($folders.Count -gt 0) {
         foreach ($item in @(Get-ChildItem -LiteralPath $folders.Dequeue() -Force)) {
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { Write-Output "a link, left alone: $($item.Name)"; continue }
-            try {
-                if (-not $item.PSIsContainer -and (Test-Changeable $item.FullName)) { Update-File $item.FullName; $replaced++ }
-            } catch { $failed++; Write-Output "not replaced: $($item.Name)" }
-            try { Reset-Rights $item } catch { $failed++; Write-Output "rights not set: $($item.Name)" }
             if ($item.PSIsContainer) { $folders.Enqueue($item.FullName) }
+            try { if (-not (Test-Changeable $item)) { continue } } catch { $failed++; Write-Output "rights not read: $($item.Name)"; continue }
+            try { if (-not $item.PSIsContainer) { Update-File $item.FullName; $replaced++ } } catch { $failed++; Write-Output "not replaced: $($item.Name)" }
+            try { Reset-Rights $item; $reset++ } catch { $failed++; Write-Output "rights not set: $($item.Name)" }
         }
     }
-    Write-Output "replaced files: $replaced, failed: $failed"
+    Write-Output "rights set: $reset, replaced files: $replaced, failed: $failed"
 }
 
 function New-Protection {

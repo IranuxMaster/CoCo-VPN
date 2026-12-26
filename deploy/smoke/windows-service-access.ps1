@@ -49,7 +49,8 @@ function Test-FolderRights([string]$folder, [string]$when) {
 }
 
 # Spoils a folder: a file that ordinary users may write, one that belongs to them, a file that a program keeps open for
-# writing, and a link to a folder outside, whose rights must stay as they are.
+# writing, a link to a folder outside, and a folder that ordinary users may not even read. The rights of the last two must stay
+# as they are.
 function New-SpoiledFolder([string]$folder, [string[]]$names, [string]$outside) {
     $null = New-Item -ItemType Directory -Path $outside -Force
     Set-Content -LiteralPath (Join-Path $outside 'outside.txt') -Value 'outside'
@@ -57,6 +58,12 @@ function New-SpoiledFolder([string]$folder, [string[]]$names, [string]$outside) 
     $null = New-Item -ItemType Junction -Path (Join-Path $folder 'link') -Target $outside
     $null = & icacls.exe (Join-Path $folder $names[0]) /grant '*S-1-5-32-545:M'
     $null = & icacls.exe (Join-Path $folder $names[1]) /setowner '*S-1-5-32-545'
+    $strict = Join-Path $folder 'strict'
+    $null = New-Item -ItemType Directory -Path $strict
+    $null = & icacls.exe $strict /setowner '*S-1-5-32-544'
+    $null = & icacls.exe $strict /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+    Set-Content -LiteralPath (Join-Path $strict 'inside.txt') -Value 'inside'
+    $kept = @($outside, (Join-Path $outside 'outside.txt'), $strict, (Join-Path $strict 'inside.txt'))
     $first = Join-Path $folder $names[0]
     $sid = [Security.Principal.SecurityIdentifier]
     Check (@((Get-Acl -LiteralPath $first).GetAccessRules($true, $false, $sid)).Count -gt 0 -and
@@ -66,7 +73,9 @@ function New-SpoiledFolder([string]$folder, [string[]]$names, [string]$outside) 
         Hash = (Get-FileHash -LiteralPath $first).Hash
         Open = New-Object System.IO.FileStream $first, 'Open', 'ReadWrite', 'ReadWrite, Delete'
         Outside = $outside
-        Rights = @($outside, (Join-Path $outside 'outside.txt') | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl }) -join '|'
+        Strict = $strict
+        Kept = $kept
+        Rights = @($kept | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl })
         Link = Join-Path $folder 'link'
     }
 }
@@ -75,8 +84,10 @@ function Test-SpoiledFolder($spoiled, [string]$folder, [string]$when) {
     $spoiled.Open.WriteByte(65)
     $spoiled.Open.Dispose()
     Check ((Get-FileHash -LiteralPath $spoiled.First).Hash -eq $spoiled.Hash) "${when}: a program that had a file open cannot change it any more"
-    $rights = @($spoiled.Outside, (Join-Path $spoiled.Outside 'outside.txt') | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl }) -join '|'
-    Check ($rights -eq $spoiled.Rights) "${when}: the folder behind a link has the rights it had"
+    $rights = @($spoiled.Kept | ForEach-Object { (Get-Acl -LiteralPath $_).Sddl })
+    Check (($rights[0, 1] -join '|') -eq ($spoiled.Rights[0, 1] -join '|')) "${when}: the folder behind a link has the rights it had"
+    Check ($rights[2] -notmatch ';BU\)' -and ($rights[2, 3] -join '|') -eq ($spoiled.Rights[2, 3] -join '|')) "${when}: a stricter folder has the rights it had"
+    Remove-Item -LiteralPath $spoiled.Strict -Recurse -Force
     Check (Test-Path -LiteralPath $spoiled.Link) "${when}: the link is still there"
     [System.IO.Directory]::Delete($spoiled.Link) # the link, not what it leads to
     Remove-Item -LiteralPath $spoiled.Outside -Recurse -Force
@@ -108,8 +119,10 @@ function Test-FolderRepair {
     try {
         Stop-Service -Name $serviceName -Force
         $spoiled = New-SpoiledFolder $InstallRoot @('installer.dat', 'tunnel.dll') 'C:\CoCo VPN outside'
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
         Start-Service -Name $serviceName
         (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+        Note "  MEASURE milliseconds until the service runs, with files to replace: $($watch.ElapsedMilliseconds)"
         Test-SpoiledFolder $spoiled $InstallRoot 'after the service has started again'
     } catch {
         Check $false "the service and the installation folder: $($_.Exception.Message)"
