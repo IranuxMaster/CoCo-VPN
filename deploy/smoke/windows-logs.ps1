@@ -51,14 +51,18 @@ function Add-MadeUpLines([string]$who) {
     } finally { $writer.Dispose() }
 }
 
-# Switches logging on, as the user can in the app's settings, and starts the app once: it passes the setting on to the service.
-function Start-LogCheck {
-    $logSecrets.Clear()
-    Add-LogSecret $madeUpKind $madeUpValue
+function Enable-Logs {
     if (-not (Test-Path -LiteralPath $logSettings)) { New-Item -Path $logSettings -Force | Out-Null }
     New-ItemProperty -LiteralPath $logSettings -Name 'saveLogs' -PropertyType String -Value 'true' -Force | Out-Null
     # The app switches logging off again 14 days after this date, or at once without it.
     New-ItemProperty -LiteralPath $logSettings -Name 'logEnableDate' -PropertyType String -Value (Get-Date -Format s) -Force | Out-Null
+}
+
+# Switches logging on, as the user can in the app's settings, and starts the app once: it passes the setting on to the service.
+function Start-LogCheck {
+    $logSecrets.Clear()
+    Add-LogSecret $madeUpKind $madeUpValue
+    Enable-Logs
     $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
     for ($i = 0; $i -lt 60 -and ((Get-LogLength 'app') -eq 0 -or @(Read-Logs 'service').Count -eq 0); $i++) { Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
@@ -85,6 +89,7 @@ function Test-Logs {
         Check ($length -gt $logLengthBefore[$who]) "logs: the $who wrote its log during the rounds"
         $found += @($logs | ForEach-Object { Find-LogSecret $_.Text })
     }
+    Check (-not ((Read-Logs 'service').Text -match 'WindowsSplitTunnel')) 'logs: the service did not use the split tunnel driver during the rounds'
     # Says no more than this on purpose, see the top of this file.
     Check ($found.Count -eq 0) 'logs: the log check'
 

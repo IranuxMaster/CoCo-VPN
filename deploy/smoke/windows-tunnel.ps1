@@ -47,6 +47,28 @@ function Get-TunnelPage([string]$ip, [int]$seconds) {
     return ''
 }
 
+# This version does not offer to choose apps, so the service leaves the split tunnel driver alone. With -AppChosen the app has
+# connected with logs on and an app chosen: the service's log then says that it stays in the VPN.
+function Test-NoAppDriver([string]$case, [switch]$AppChosen) {
+    if (-not ('CoCoTest.Device' -as [type])) {
+        Add-Type -Namespace CoCoTest -Name Device -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+public static int OpenError(string name) {
+    using (var handle = CreateFileW(name, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0; }
+}
+'@
+    }
+    $driver = Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'"
+    Check ($null -eq $driver -or $driver.State -eq 'Stopped') "${case}: the split tunnel driver is not running (state '$($driver.State)')"
+    $openError = [CoCoTest.Device]::OpenError('\\.\MULLVADSPLITTUNNEL')
+    Check ($openError -eq 2) "${case}: the split tunnel driver has no device (error $openError)"
+    if (-not $AppChosen) { return }
+    Check ("$((Get-ItemProperty -LiteralPath $logSettings).appsSplitTunnelingEnabled)" -eq 'true') "${case}: an app is chosen"
+    $log = "$((Read-Logs 'service').Text)"
+    Check ($log.Contains('Apps cannot be kept out of the VPN now') -and -not $log.Contains('WindowsSplitTunnel')) "${case}: the service's log says that all apps stay in the VPN, and has no line of the driver"
+}
+
 function ConvertTo-Hex([string]$base64) { [Convert]::ToHexString([Convert]::FromBase64String($base64)).ToLowerInvariant() }
 
 function Start-Peer([string]$peerExe, [int]$port, [bool]$awg, [string]$keysPath) {
@@ -1243,6 +1265,7 @@ function Test-AllTunnels {
         Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        Test-LostServer 'the server goes silent while connected' $peerExe $localIp 31881
         Start-Round 'a break with the internet open' 120
         Wait-OnlineBreak
         # It removes the imported servers.

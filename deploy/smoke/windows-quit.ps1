@@ -253,7 +253,6 @@ function Start-BlockedApp($config, [string]$localIp, [string]$language, [string]
     # Still online: this also clears away the icons of programs that have ended.
     $null = Open-TrayMenu $app $quitTexts[$language].Quit
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-    Note "  state: '$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)', $("$((Get-ItemProperty -LiteralPath $conf).appsSplitTunnelingEnabled)" -eq 'true')"
     @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     $null = Wait-TunnelGone
     Check (Invoke-AppButton $app $quitTexts[$language].Close) "${case}: the error message can be closed"
@@ -421,9 +420,12 @@ function Test-InstallWhileBlocked {
             Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
             Wait-OnlineBreak
 
+            Enable-Logs
             $watchdog = Start-Watchdog 600
             $peer = Start-Peer $peerExe 31892 $true
             $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
+            # An app is still chosen from Test-AppsBesideAmnezia, and AmneziaVPN is gone.
+            Test-NoAppDriver $case -AppChosen
             $window = Get-AppWindow $app
             if ($step -eq 'installing again') {
                 Test-CommandLineWhileBlocked $app $internetIp $name

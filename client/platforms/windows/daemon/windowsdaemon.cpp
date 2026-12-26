@@ -33,6 +33,10 @@
 
 namespace {
 Logger logger("WindowsDaemon");
+
+// CoCo: this version does not offer to choose apps on Windows. The split tunnel
+// driver is not loaded, and every app goes through the VPN.
+constexpr bool offersAppChoice = false;
 }
 
 WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
@@ -42,8 +46,10 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
-  m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
-  m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+  if (offersAppChoice) {
+    m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
+    m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+  }
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
           &WindowsDaemon::monitorBackendFailure);
@@ -170,7 +176,8 @@ void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAda
 
 // The other VPN app may be gone since the service started.
 void WindowsDaemon::openSplitTunnel(const InterfaceConfig& config) {
-  if (m_splitTunnelManager || config.m_vpnDisabledApps.isEmpty()) {
+  if (!offersAppChoice || m_splitTunnelManager ||
+      config.m_vpnDisabledApps.isEmpty()) {
     return;
   }
   m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
@@ -180,6 +187,9 @@ void WindowsDaemon::openSplitTunnel(const InterfaceConfig& config) {
 }
 
 int WindowsDaemon::appSplitTunnelState() const {
+  if (!offersAppChoice) {
+    return Unavailable;
+  }
   if (m_splitTunnelManager) {
     return Available;
   }
