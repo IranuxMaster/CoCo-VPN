@@ -7627,6 +7627,26 @@ Remove it from the app?</source>
         <source>Connect anyway</source>
         <translation>با این حال وصل شوید</translation>
     </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Close CoCo VPN?</source>
+        <translation>⁦CoCo VPN⁩ بسته شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Your internet is blocked by KillSwitch. If you close CoCo VPN, your internet opens without the VPN.</source>
+        <translation>«قطع اضطراری اینترنت» اینترنت شما را بسته است. اگر ⁦CoCo VPN⁩ را ببندید، اینترنت شما بدون ⁦VPN⁩ باز می‌شود.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Stay</source>
+        <translation>می‌مانم</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/main2.qml" line="0"/>
+        <source>Close and open the internet</source>
+        <translation>بستن و باز کردن اینترنت</translation>
+    </message>
 </context>
 <context>
     <name>PageSettingsShareTemplates</name>

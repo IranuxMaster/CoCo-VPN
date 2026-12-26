@@ -128,6 +128,9 @@ flowchart LR
   (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
   connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
   kill switch the internet stays closed without a tunnel, so nothing is asked.
+- Ending the app ends such a block too. "Quit" in the tray and "Close application" therefore go through
+  `ConnectionUiController::closeApplication`, which asks first while the internet is blocked (`closeQuestionRequested`).
+  The installer, the uninstaller and the end of the Windows session do not come through there.
 - On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
   the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
   When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, shows the block, and only

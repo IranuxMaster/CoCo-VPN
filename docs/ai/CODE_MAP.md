@@ -25,7 +25,7 @@ for example `ExportController` in QML is `ExportUiController` in C++.
 | `AppSplitTunnelingModel` | `AppSplitTunnelingModel` | `client/ui/models/appSplitTunnelingModel.h` | 1 |
 | `AwgConfigModel` | `AwgConfigModel` | `client/ui/models/protocols/awgConfigModel.h` | 2 |
 | `ClientManagementModel` | `ClientManagementModel` | `client/ui/models/clientManagementModel.h` | 1 |
-| `ConnectionController` | `ConnectionUiController` | `client/ui/controllers/connectionUiController.h` | 32 |
+| `ConnectionController` | `ConnectionUiController` | `client/ui/controllers/connectionUiController.h` | 33 |
 | `ContainersModel` | `ContainersModel` | `client/ui/models/containersModel.h` | 14 |
 | `DefaultServerContainersModel` | `ContainersModel` | `client/ui/models/containersModel.h` | 1 |
 | `ExportController` | `ExportUiController` | `client/ui/controllers/selfhosted/exportUiController.h` | 8 |
@@ -126,8 +126,8 @@ their roles through `roleNames()`; read the header for those.
 ### `ConnectionUiController` (QML: `ConnectionController`)
 
 - Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isLongReconnectBlocked, isTrafficBlocked
-- Callable: closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
-- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, longReconnectBlockedChanged, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
+- Callable: closeAnyway, closeApplication, closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
+- Signals: besideAmneziaVpnChanged, closeApplicationRequested, closeQuestionRequested, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, longReconnectBlockedChanged, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
 
 ### `ContainersModel` (QML: `ContainersModel`, `DefaultServerContainersModel`)
 
@@ -319,7 +319,7 @@ their roles through `roleNames()`; read the header for those.
 | `Pages2/PageServiceTProxySettings.qml` | ContainersModel, ExportController, InstallController, NetworkReachabilityController, PageController, ServersUiController, TProxyConfigModel |
 | `Pages2/PageServiceTelemtSettings.qml` | ContainersModel, ExportController, InstallController, NetworkReachabilityController, PageController, ServersUiController, TelemtConfigModel |
 | `Pages2/PageServiceTorWebsiteSettings.qml` | InstallController, PageController, TorConfigModel |
-| `Pages2/PageSettings.qml` | ApiNewsController, NewsModel, PageController, ServersUiController, SettingsController |
+| `Pages2/PageSettings.qml` | ApiNewsController, ConnectionController, NewsModel, PageController, ServersUiController, SettingsController |
 | `Pages2/PageSettingsAbout.qml` | LanguageUiController, PageController, SettingsController, UpdateController |
 | `Pages2/PageSettingsApiAvailableCountries.qml` | ApiAccountInfoModel, ApiCountryModel, ConnectionController, PageController, ServersModel, ServersUiController, SubscriptionUiController |
 | `Pages2/PageSettingsApiDevices.qml` | ApiDevicesModel, ConnectionController, PageController, ServersUiController, SubscriptionUiController |
@@ -476,7 +476,7 @@ their roles through `roleNames()`; read the header for those.
 - **AppSplitTunnelingModel**: `Pages2/PageSettingsAppSplitTunneling.qml`
 - **AwgConfigModel**: `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`
 - **ClientManagementModel**: `Pages2/PageShare.qml`
-- **ConnectionController**: `Components/ConnectButton.qml`, `Components/GamepadLoader.qml`, `Components/HomeContainersListView.qml`, `Components/ServersListView.qml`, `Components/TrafficBlockedNotice.qml`, `Pages2/PageHome.qml`, `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`, `Pages2/PageProtocolOpenVpnSettings.qml`, `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`, `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsAppSplitTunneling.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsKillSwitch.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageShare.qml`, `Pages2/PageStart.qml`, `main2.qml`
+- **ConnectionController**: `Components/ConnectButton.qml`, `Components/GamepadLoader.qml`, `Components/HomeContainersListView.qml`, `Components/ServersListView.qml`, `Components/TrafficBlockedNotice.qml`, `Pages2/PageHome.qml`, `Pages2/PageProtocolAwgClientSettings.qml`, `Pages2/PageProtocolAwgSettings.qml`, `Pages2/PageProtocolOpenVpnSettings.qml`, `Pages2/PageProtocolWireGuardClientSettings.qml`, `Pages2/PageProtocolWireGuardSettings.qml`, `Pages2/PageProtocolXrayFlowSettings.qml`, `Pages2/PageProtocolXraySecuritySettings.qml`, `Pages2/PageProtocolXraySettings.qml`, `Pages2/PageProtocolXrayTransportSettings.qml`, `Pages2/PageProtocolXrayXPaddingBytesSettings.qml`, `Pages2/PageProtocolXrayXPaddingSettings.qml`, `Pages2/PageProtocolXrayXmuxSettings.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageSettings.qml`, `Pages2/PageSettingsApiAvailableCountries.qml`, `Pages2/PageSettingsApiDevices.qml`, `Pages2/PageSettingsApiServerInfo.qml`, `Pages2/PageSettingsAppSplitTunneling.qml`, `Pages2/PageSettingsApplication.qml`, `Pages2/PageSettingsBackup.qml`, `Pages2/PageSettingsKillSwitch.qml`, `Pages2/PageSettingsServerData.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsSplitTunneling.qml`, `Pages2/PageShare.qml`, `Pages2/PageStart.qml`, `main2.qml`
 - **ContainersModel**: `Components/SettingsContainersListView.qml`, `Pages2/PageProtocolRaw.qml`, `Pages2/PageServiceDnsSettings.qml`, `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`, `Pages2/PageSettingsServerProtocol.qml`, `Pages2/PageSettingsServerProtocols.qml`, `Pages2/PageSettingsServerServices.qml`, `Pages2/PageSetupWizardEasy.qml`, `Pages2/PageSetupWizardInstalling.qml`, `Pages2/PageSetupWizardProtocolSettings.qml`, `Pages2/PageSetupWizardProtocols.qml`, `Pages2/PageShare.qml`
 - **DefaultServerContainersModel**: `Pages2/PageHome.qml`
 - **ExportController**: `Pages2/PageProtocolXraySnapshots.qml`, `Pages2/PageServiceMtProxySettings.qml`, `Pages2/PageServiceTProxySettings.qml`, `Pages2/PageServiceTelemtSettings.qml`, `Pages2/PageSettingsShareTemplates.qml`, `Pages2/PageShare.qml`, `Pages2/PageShareConnection.qml`, `Pages2/PageShareFullAccess.qml`
