@@ -638,7 +638,6 @@ function Test-AllTunnels {
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Test-Logs
-        Measure-LongWait $peerExe $localIp 31881
     } finally {
         Show-ServiceEnds $startedAt
         Stop-LogCheck

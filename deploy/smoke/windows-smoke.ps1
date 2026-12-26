@@ -71,7 +71,6 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
-. (Join-Path $PSScriptRoot 'measure-restart.ps1')
 
 # 1. Install
 $exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
