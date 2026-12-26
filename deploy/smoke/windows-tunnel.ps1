@@ -328,6 +328,25 @@ function Get-InternetIp {
     return $script:internetIp
 }
 
+# After a part that takes the machine offline, with the internet open again. GitHub's program on this machine reports about
+# once a minute. In two runs it gave the job up when it could not for about two and a half minutes, although the internet had
+# been there for a second now and then. So a break lasts longer than a minute, and no two such parts go without one between.
+# After a blocked case the internet is open again only because the service ends the block when the app goes away. If that rule
+# changes, the test must end the block first.
+function Wait-OnlineBreak {
+    $address = Get-InternetIp
+    $tries = 0
+    $online = 0
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt 75) {
+        Start-Sleep -Seconds 5
+        $tries++
+        if (Test-Internet $address) { $online++ }
+    }
+    # Not a check: a machine that is offline here is shown by the checks around it, and by this line when the run is lost.
+    Note "  a break of 75 s: the internet could be reached $online of $tries times"
+}
+
 # Whether names can be looked up, which every browser needs. Windows takes a moment to change its DNS servers.
 function Wait-Lookup([int]$seconds) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -768,7 +787,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 780
+        $watchdog = Start-Watchdog 1040
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
@@ -844,6 +863,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         $app.Kill(); $app.WaitForExit()
+        Wait-OnlineBreak
 
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -852,6 +872,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Get-Process -Name 'openvpn' | Stop-Process -Force
         Test-OpenVpnBlock $app $internetIp "${name}, OpenVPN ended by itself" 'openvpn-ended.png'
         $app.Kill(); $app.WaitForExit()
+        Wait-OnlineBreak
 
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -861,6 +882,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
         Test-OpenVpnBlock $app $internetIp "${name}, a route that cannot be set after a reconnect" 'openvpn-route-later.png'
         $app.Kill(); $app.WaitForExit()
+        Wait-OnlineBreak
 
         # The same on a first connection, which never protected anything.
         Reset-OpenVpnAddress $address
@@ -951,9 +973,12 @@ function Test-AllTunnels {
         Test-LateServer 'the server comes up after the start' $peerExe $localIp 31891
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
+        Wait-OnlineBreak
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
+        Wait-OnlineBreak
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
