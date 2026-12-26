@@ -4420,6 +4420,26 @@ Create one from the current settings.</source>
 <context>
     <name>PageSettingsKillSwitch</name>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="16"/>
+        <source>While KillSwitch is off, your internet provider can see the names of the sites you open, even when the VPN is connected.</source>
+        <translation>وقتی «قطع اضطراری اینترنت» خاموش است، شرکت اینترنت شما می‌تواند نام سایت‌هایی را که باز می‌کنید ببیند، حتی وقتی ⁦VPN⁩ وصل است.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="28"/>
+        <source>Turn KillSwitch off?</source>
+        <translation>قطع اضطراری اینترنت خاموش شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="28"/>
+        <source>Keep it on</source>
+        <translation>روشن بماند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="18"/>
+        <source>Turn off</source>
+        <translation>خاموش شود</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="40"/>
         <source>KillSwitch</source>
         <translation>قطع اضطراری اینترنت</translation>
@@ -4501,6 +4521,11 @@ Create one from the current settings.</source>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="45"/>
         <source>DNS servers listed here will remain accessible when KillSwitch is active</source>
         <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="60"/>
+        <source>This list came from the backup you restored. Requests to these servers can go outside the VPN.</source>
+        <translation>این فهرست از پشتیبانی آمده که بازگردانده‌اید. درخواست‌ها به این سرورها می‌توانند بیرون از ⁦VPN⁩ بروند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>

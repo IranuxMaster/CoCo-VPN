@@ -1,0 +1,239 @@
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "amneziaApplication.h"
+#include "ui/controllers/languageUiController.h"
+#include "ui/controllers/qml/pageController.h"
+#include "ui/controllers/settingsUiController.h"
+#include "version.h"
+
+// Turning the kill switch off, in the real window with the real page, question and translations. Settings go to a
+// temporary folder, and there is no background service.
+class TestKillSwitchQuestion : public QObject
+{
+    Q_OBJECT
+
+    struct Texts
+    {
+        QString title;
+        QString text;
+        QString keep;
+        QString turnOff;
+    };
+
+    static Texts textsOf(LanguageSettings::AvailableLanguageEnum language)
+    {
+        if (language == LanguageSettings::AvailableLanguageEnum::Persian) {
+            return { "قطع اضطراری اینترنت خاموش شود؟",
+                     "وقتی «قطع اضطراری اینترنت» خاموش است، شرکت اینترنت شما می‌تواند نام سایت‌هایی را که باز می‌کنید ببیند، "
+                     "حتی وقتی \u2066VPN\u2069 وصل است.",
+                     "روشن بماند", "خاموش شود" };
+        }
+        return { "Turn KillSwitch off?",
+                 "While KillSwitch is off, your internet provider can see the names of the sites you open, even when the VPN is "
+                 "connected.",
+                 "Keep it on", "Turn off" };
+    }
+
+    template<typename T>
+    static T *controller(const char *name)
+    {
+        return qobject_cast<T *>(amnApp->qmlEngine()->rootContext()->contextProperty(name).value<QObject *>());
+    }
+
+    static QList<QQuickItem *> visibleItems(QQuickItem *parent)
+    {
+        QList<QQuickItem *> items;
+        for (QQuickItem *item : parent->childItems()) {
+            if (item->isVisible()) {
+                items << item << visibleItems(item);
+            }
+        }
+        return items;
+    }
+
+    // The visible item with this property, and with this value of it if one is given
+    static QQuickItem *itemWith(QQuickItem *parent, const char *property, const QVariant &value = {})
+    {
+        for (QQuickItem *item : visibleItems(parent)) {
+            if (item->property(property).isValid() && (!value.isValid() || item->property(property) == value)) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    QQuickItem *page() const
+    {
+        return itemWith(m_window->contentItem(), "objectName",
+                        QString(APP_QML_PAGES_PREFIX) + QStringLiteral("PageSettingsKillSwitch.qml"));
+    }
+    QQuickItem *killSwitch() const { return itemWith(page(), "checkedIndicatorColor"); }
+    QQuickItem *warning() const { return itemWith(page(), "objectName", "killSwitchOffWarning"); }
+    QQuickItem *question() const { return itemWith(m_window->contentItem(), "yesButtonText"); }
+    QQuickItem *button(const QString &text) const { return itemWith(question(), "text", text); }
+    bool isAsked() const { return question()->property("isOpened").toBool(); }
+
+    void click(QQuickItem *item) const
+    {
+        QVERIFY(item);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, item->mapToScene(item->boundingRect().center()).toPoint());
+    }
+
+    // Presses the switch and waits until the question stands still
+    void pressAndWaitForQuestion() const
+    {
+        click(killSwitch());
+        QVERIFY2(killSwitch()->property("checked").toBool(), "The switch should not move before the answer");
+        QTRY_VERIFY(isAsked());
+        QTest::qWait(settleMs);
+        QVERIFY(m_settings->isKillSwitchEnabled());
+        QVERIFY(killSwitch()->property("checked").toBool());
+        QVERIFY(!warning());
+    }
+
+    static constexpr int settleMs = 400; // the drawer moves for 200 ms
+
+    QQuickWindow *m_window = nullptr;
+    SettingsUiController *m_settings = nullptr;
+
+private slots:
+    void initTestCase()
+    {
+        m_window = qobject_cast<QQuickWindow *>(amnApp->qmlEngine()->rootObjects().value(0));
+        QVERIFY(m_window);
+        m_settings = controller<SettingsUiController>("SettingsController");
+        QVERIFY(m_settings);
+        m_window->show();
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+        m_window->resize(m_window->minimumSize());
+
+        emit controller<PageController>("PageController")->goToPage(PageLoader::PageEnum::PageSettingsKillSwitch, false);
+        QTRY_VERIFY(page());
+        QTRY_VERIFY(killSwitch());
+        QTest::qWait(settleMs);
+    }
+
+    void init()
+    {
+        m_settings->toggleKillSwitch(true);
+        QVERIFY(killSwitch()->property("checked").toBool());
+    }
+
+    void cleanup()
+    {
+        if (isAsked()) {
+            QMetaObject::invokeMethod(question(), "closeTriggered");
+        }
+        QTest::qWait(settleMs);
+    }
+
+    void asksEveryTime_data()
+    {
+        QTest::addColumn<LanguageSettings::AvailableLanguageEnum>("language");
+        QTest::newRow("English") << LanguageSettings::AvailableLanguageEnum::English;
+        QTest::newRow("Persian") << LanguageSettings::AvailableLanguageEnum::Persian;
+    }
+
+    void asksEveryTime()
+    {
+        QFETCH(LanguageSettings::AvailableLanguageEnum, language);
+        controller<LanguageUiController>("LanguageUiController")->changeLanguage(language);
+        const Texts texts = textsOf(language);
+
+        for (int i = 0; i < 3; ++i) {
+            pressAndWaitForQuestion();
+            QCOMPARE(question()->property("headerText").toString(), texts.title);
+            QCOMPARE(question()->property("descriptionText").toString(), texts.text);
+            QVERIFY(button(texts.title));
+            QVERIFY(button(texts.text));
+            QVERIFY(button(texts.keep)->mapToScene({}).y() < button(texts.turnOff)->mapToScene({}).y());
+            click(button(texts.turnOff));
+            QTRY_VERIFY(!isAsked());
+            QVERIFY(!m_settings->isKillSwitchEnabled());
+            QVERIFY(!killSwitch()->property("checked").toBool());
+            QVERIFY(warning());
+            QCOMPARE(warning()->property("textString").toString(), texts.text);
+            QTest::qWait(settleMs);
+
+            // Turning it on asks nothing.
+            click(killSwitch());
+            QVERIFY(m_settings->isKillSwitchEnabled());
+            QVERIFY(killSwitch()->property("checked").toBool());
+            QVERIFY(!isAsked());
+            QVERIFY(!warning());
+            QTest::qWait(settleMs);
+        }
+    }
+
+    void staysOnUnlessTurnedOff_data()
+    {
+        QTest::addColumn<QString>("answer");
+        for (const char *answer : { "the button", "Enter", "Escape", "a click outside" }) {
+            QTest::newRow(answer) << QString(answer);
+        }
+    }
+
+    void staysOnUnlessTurnedOff()
+    {
+        QFETCH(QString, answer);
+        controller<LanguageUiController>("LanguageUiController")->changeLanguage(LanguageSettings::AvailableLanguageEnum::English);
+        const Texts texts = textsOf(LanguageSettings::AvailableLanguageEnum::English);
+
+        for (int i = 0; i < 2; ++i) {
+            pressAndWaitForQuestion();
+            QCOMPARE(m_window->activeFocusItem(), itemWith(question(), "clickedFunc"));
+            QCOMPARE(m_window->activeFocusItem()->property("text").toString(), texts.keep);
+            if (answer == "the button") {
+                click(m_window->activeFocusItem());
+            } else if (answer == "Enter") {
+                QTest::keyClick(m_window, Qt::Key_Return);
+            } else if (answer == "Escape") {
+                QTest::keyClick(m_window, Qt::Key_Escape);
+            } else {
+                QTest::mouseClick(m_window, Qt::LeftButton, {}, { m_window->width() / 2, 20 });
+            }
+            QTRY_VERIFY(!isAsked());
+            QTest::qWait(settleMs);
+            QVERIFY(page());
+            QVERIFY(m_settings->isKillSwitchEnabled());
+            QVERIFY(killSwitch()->property("checked").toBool());
+            QVERIFY(!warning());
+        }
+    }
+
+    void theKeyboardAsksToo()
+    {
+        killSwitch()->forceActiveFocus();
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QVERIFY(killSwitch()->property("checked").toBool());
+        QTRY_VERIFY(isAsked());
+        QVERIFY(m_settings->isKillSwitchEnabled());
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    QTemporaryDir folder;
+    for (const char *name : { "HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME" }) {
+        qputenv(name, folder.path().toUtf8());
+    }
+
+    AmneziaApplication app(argc, argv);
+    app.registerTypes();
+    app.setApplicationName(APPLICATION_NAME);
+    app.setOrganizationName(ORGANIZATION_NAME);
+    app.loadFonts();
+    app.init();
+
+    TestKillSwitchQuestion test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "testKillSwitchQuestion.moc"

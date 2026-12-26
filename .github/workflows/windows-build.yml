@@ -178,7 +178,7 @@ jobs:
   Network:
     needs: Build-Windows
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -195,7 +195,7 @@ jobs:
           merge-multiple: true
 
       - name: Network off and on (${{ matrix.method }})
-        timeout-minutes: 40
+        timeout-minutes: 50
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1

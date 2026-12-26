@@ -3,11 +3,12 @@
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
 # itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, a wake-up
-# (windows-wake.ps1) and a service that starts again. Not covered: the app's other
+# (windows-wake.ps1) and a service that starts again (windows-service-return.ps1). Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
 
 . (Join-Path $PSScriptRoot 'windows-wake.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-return.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -389,16 +390,16 @@ public struct Point { public int X; public int Y; }
     }
 }
 
-# Clicks in the app's window, whose content is always 600 x 800 on Windows. For what has no name that Invoke-AppButton
+# Clicks in the app's window, whose content is 600 x 800 on Windows until Set-AppSmallest. For what has no name that Invoke-AppButton
 # could use. The window is taller than the runner's screen, so it is moved until its lower end is above the taskbar.
-function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y) {
+function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y, [int]$height = 800) {
     Add-MouseType
     $app.Refresh()
     $window = $app.MainWindowHandle
     $title = New-Object Smoke.Mouse+Point
     $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 1) # in front of everything, same size
     $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$title)
-    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 800 - $title.Y
+    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - $height - $title.Y
     $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, [Math]::Min(0, $top), 0, 0, 1)
     Start-Sleep -Milliseconds 500
     $target = New-Object Smoke.Mouse+Point
@@ -474,25 +475,66 @@ function Test-NameIsText {
     }
 }
 
-# The KillSwitch page in both languages, for someone to look at. The app has only the server that Test-NameIsText left.
-function Show-KillSwitchPage {
-    Start-Round 'pictures of the KillSwitch page'
+# The KillSwitch page in both languages, also for someone to look at. In the smallest window the switch is turned off: the app
+# asks first, and the page says what being off means. The app has only the server that Test-NameIsText left.
+function Test-KillSwitchPage {
+    $name = 'the KillSwitch page'
+    Start-Round $name
+    $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+    $restored = 'HKCU:\Software\CoCoVPN\CoCoVPN\Restored'
     $app = $null
     try {
         foreach ($language in 'en_US', 'fa_IR') {
-            Set-ItemProperty -Path 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf' -Name 'appLanguage' -Value $language
+            $isPersian = $language -eq 'fa_IR'
+            $sentence = if ($isPersian) { 'شرکت اینترنت شما می‌تواند نام سایت‌هایی را که باز می‌کنید ببیند' } else { 'your internet provider can see the names of the sites you open' }
+            Set-ItemProperty -Path $settings -Name 'appLanguage' -Value $language
+            Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
             $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
             Start-Sleep -Seconds 8
             # Settings (on the other side in Persian), Connection, KillSwitch. The heights fit both languages.
-            foreach ($place in @($(if ($language -eq 'fa_IR') { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
+            foreach ($place in @($(if ($isPersian) { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
             $null = Save-Screenshot "killswitch-$language.png" -InLog
+            Check (-not (Test-AppText $app $sentence)) "${name}, ${language}: it does not warn while the switch is on"
+            Set-AppSmallest $app
+            if ($isPersian) { Invoke-AppClick $app 43 101 640 } else { Invoke-AppClick $app 327 82 640 }
+            $null = Save-Screenshot "killswitch-question-$language.png" -InLog
+            Check (Test-AppText $app $(if ($isPersian) { 'روشن بماند' } else { 'Keep it on' })) "${name}, ${language}: the app asks before it turns the switch off"
+            Check ((Get-ItemProperty -LiteralPath $settings).killSwitchEnabled -ne 'false') "${name}, ${language}: the switch is still on while the app asks"
+            Check (Invoke-AppButton $app $(if ($isPersian) { 'خاموش شود' } else { 'Turn off' })) "${name}, ${language}: the question can be answered"
+            Start-Sleep -Seconds 2
+            $null = Save-Screenshot "killswitch-off-$language.png" -InLog
+            Check ((Get-ItemProperty -LiteralPath $settings).killSwitchEnabled -eq 'false') "${name}, ${language}: the switch is off after the answer"
+            Check (Test-AppText $app $sentence) "${name}, ${language}: the page says what being off means"
             $app.Kill()
             Wait-Exit $app
+
+            # The page of the allowed DNS servers, as it is after a backup that had some
+            Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
+            New-ItemProperty -LiteralPath $settings -Name 'allowedDnsServers' -PropertyType MultiString -Value '192.0.2.53', '198.51.100.53' -Force | Out-Null
+            $null = New-Item -Path $restored -Force
+            New-ItemProperty -LiteralPath $restored -Name 'allowedDnsServers' -PropertyType String -Value 'true' -Force | Out-Null
+            $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
+            Start-Sleep -Seconds 8
+            foreach ($place in @($(if ($isPersian) { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
+            # Its line is the last one on the page, and nothing below it can be clicked.
+            $isShown = $false
+            for ($y = 700; $y -ge 420 -and -not $isShown; $y -= 40) {
+                Invoke-AppClick $app 300 $y
+                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از پشتیبانی آمده' } else { 'This list came from the backup' })
+            }
+            $null = Save-Screenshot "allowed-dns-$language.png" -InLog
+            Check $isShown "${name}, ${language}: the list of allowed DNS servers says that it came from a backup"
+            $app.Kill()
+            Wait-Exit $app
+            Remove-ItemProperty -LiteralPath $settings -Name 'allowedDnsServers' -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $restored -Recurse -ErrorAction SilentlyContinue
         }
     } catch {
-        Note "  no picture: $($_.Exception.Message)"
+        Check $false "${name}: no error in the round ($($_.Exception.Message))"
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
+        Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled', 'allowedDnsServers' -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $restored -Recurse -ErrorAction SilentlyContinue
     }
 }
 
@@ -886,7 +928,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 900
+        $watchdog = Start-Watchdog 1730
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
@@ -971,6 +1013,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
         Check ((Wait-OpenVpnGone) -and (Get-OpenVpnCopyCount) -eq 0) "${name}: the configuration is gone after disconnecting"
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # The server is gone for a while. The kill switch is on: the page says why there is no internet, also in the smallest
         # window, and disconnecting opens it.
@@ -986,6 +1029,10 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended after that"
         $app.Kill(); Wait-Exit $app
         $server = Start-OpenVpnServer $directory $serverConfig
+        Wait-OnlineBreak
+
+        # The service ends while connected. This is one more server in the app, with all traffic in the tunnel.
+        Test-OpenVpnServiceEnd $name ($profileText -replace 'redirect-private local', 'redirect-gateway def1 local') '3' $address $internetIp
 
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -994,6 +1041,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Get-Process -Name 'openvpn' | Stop-Process -Force
         Test-OpenVpnBlock $app $internetIp "${name}, OpenVPN ended by itself" 'openvpn-ended.png'
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -1003,6 +1051,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
         Test-OpenVpnBlock $app $internetIp "${name}, a route that cannot be set after a reconnect" 'openvpn-route-later.png'
         $app.Kill(); Wait-Exit $app
+        Wait-OnlineBreak
 
         # The same on a first connection, which never protected anything.
         Reset-OpenVpnAddress $address
@@ -1056,21 +1105,6 @@ function Start-AppForService($config, [string]$localIp, [string]$language, [bool
     $start.WorkingDirectory = $InstallRoot
     @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
     return [System.Diagnostics.Process]::Start($start)
-}
-
-# Ends the service's own process, not the one of a tunnel, and waits until the service runs again.
-function Restart-ServiceProcess {
-    $old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
-    Add-RoundEnd
-    Stop-Process -Id $old -Force
-    $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    do {
-        Start-Sleep -Milliseconds 250
-        # Windows does it after 2 s where the installation has asked for that.
-        if ($watch.Elapsed.TotalSeconds -gt 6) { Start-Service -Name $serviceName -ErrorAction SilentlyContinue }
-        $now = Get-CimInstance Win32_Service -Filter "Name = '$serviceName'"
-    } while ($watch.Elapsed.TotalSeconds -lt 40 -and ($now.State -ne 'Running' -or [int]$now.ProcessId -in 0, $old))
-    Note "  the service runs again after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
 }
 
 # The service ends and starts again while the app is connected.
@@ -1190,18 +1224,28 @@ function Test-AllTunnels {
         Test-LateServer 'the server comes up after the start' $peerExe $localIp 31891
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # After the app round, which imports the first server and sets the language.
         Test-OpenVpn 'OpenVPN' 31886
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # It removes the imported servers.
         Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
         # Ten times, because the service must not end by itself in any of them. It removes the servers too.
         Test-SilentServer 'a server that does not answer' $peerExe $localIp 31892 10
         # It removes the servers of the rounds before and sets the language itself.
         Test-NameIsText
-        Show-KillSwitchPage
+        Test-KillSwitchPage
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Test-Logs
     } finally {

@@ -373,7 +373,7 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
     // killSwitch toggle
     if (QVariant(configStr.value(amnezia::configKey::killSwitchOption).toString()).toBool()) {
-        const bool isEnabled = WindowsFirewall::create(this)->enablePeerTraffic(config);
+        const bool isEnabled = WindowsFirewall::create(this)->enablePeerTraffic(config, vpnAdapterIndex);
         // CoCo: the block of a lost connection has the weight of the tunnel's own rules. It goes when those are in place.
         if (!isEnabled) {
             return false; // the firewall is open now, so the app must not say that the tunnel is up

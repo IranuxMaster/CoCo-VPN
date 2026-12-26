@@ -13,6 +13,21 @@ import "../Config"
 PageType {
     id: root
 
+    readonly property string offText: qsTr("While KillSwitch is off, your internet provider can see the names of the sites you open, even when the VPN is connected.")
+
+    // CoCo: asked every time. Only "Turn off" turns it off: the other button, Enter, Escape and a click outside keep it on.
+    function askBeforeTurningOff() {
+        var turnOffFunction = function() {
+            if (ConnectionController.isConnected) {
+                PageController.showNotificationMessage(qsTr("KillSwitch settings cannot be changed during an active connection"))
+                return
+            }
+            SettingsController.isKillSwitchEnabled = false
+        }
+
+        showQuestionDrawer(qsTr("Turn KillSwitch off?"), root.offText, qsTr("Keep it on"), qsTr("Turn off"), null, turnOffFunction, true)
+    }
+
     BackButtonType {
         id: backButton
         anchors.top: parent.top
@@ -47,13 +62,32 @@ PageType {
                     enabled: !ConnectionController.isConnected
                 }
                 switcherFunction: function(checked) {
-                    if (!ConnectionController.isConnected) {
-                        SettingsController.isKillSwitchEnabled = checked
-                    } else {
+                    if (ConnectionController.isConnected) {
                         PageController.showNotificationMessage(qsTr("KillSwitch settings cannot be changed during an active connection"))
-                        switcher.checked = SettingsController.isKillSwitchEnabled
+                    } else if (checked) {
+                        SettingsController.isKillSwitchEnabled = true
+                    } else {
+                        root.askBeforeTurningOff()
                     }
+                    // The switch shows the setting, not the press: it moves only after the answer.
+                    switcher.checked = Qt.binding(function() { return SettingsController.isKillSwitchEnabled })
                 }
+            }
+
+            WarningType {
+                objectName: "killSwitchOffWarning"
+
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                visible: !SettingsController.isKillSwitchEnabled
+
+                iconPath: "qrc:/images/controls/alert-circle.svg"
+                imageColor: AmneziaStyle.color.goldenApricot
+                textColor: AmneziaStyle.color.goldenApricot
+                textString: root.offText
             }
 
             ParagraphTextType {

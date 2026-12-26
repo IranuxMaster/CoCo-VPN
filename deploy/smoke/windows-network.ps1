@@ -299,7 +299,7 @@ try {
     # Switches the network on again if this script does not get to it. The other task is for the case that the guard fails: it
     # ends the connection when even a slow round is over.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
-    Register-Later $rescueTask 2100 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    Register-Later $rescueTask 2700 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
     $app = Start-App @('--import', $server.Import, '--connect', '0')
     $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
     Check $connected 'the app connected and a page was fetched through the tunnel'
@@ -344,7 +344,8 @@ try {
     Test-ProbesSee 'after disconnecting'
     Check (Wait-Lookup 10) 'names can be looked up after disconnecting'
 
-    Start-Round 'the app starts again beside its tunnel' 480
+    Start-Round 'the app starts again beside its tunnel' 570
+    Wait-OnlineBreak
     # The app is ended while it is connected, and started again. It does not know the tunnel that is still there: Connect
     # and then Disconnect must take it over and leave nothing behind.
     Start-Sleep -Seconds 2
@@ -368,14 +369,21 @@ try {
     Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
     Test-TakeOver $server 'the new app'
 
-    Start-Round 'the service starts again while connected' 540
+    Start-Round 'the service starts again while connected' 630
+    Wait-OnlineBreak
     # The service ends while the app is connected and starts again. The app must say so, block the internet again and go
     # on from there.
     Start-Sleep -Seconds 2
     Check (Invoke-AppButton $app 'Connect') 'the app connects before the service ends'
     Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched before the service ends'
     Start-Sleep -Seconds 5
-    Restart-ServiceProcess
+    Show-ServiceRestarts
+    $probes = Start-Probes
+    Start-Sleep -Seconds 2
+    $program = if ($Method -eq 'XRay') { 'tun2socks' } else { $serviceName }
+    $null = Watch-ServiceReturn { Get-Answers $probes } $program 15
+    Stop-Probes $probes
+    $probes = $null
     $back = [System.Diagnostics.Stopwatch]::StartNew()
     Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says that the service stopped'
     if ($back.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds ([int](10000 - $back.Elapsed.TotalMilliseconds)) }
@@ -404,7 +412,8 @@ try {
 
     # With the kill switch off there is only the message, and no notice whose button could end what XRay has left.
     if ($Method -eq 'XRay') {
-        Start-Round 'the service starts again with the kill switch off' 420
+        Start-Round 'the service starts again with the kill switch off' 510
+        Wait-OnlineBreak
         $app.Kill()
         Wait-Exit $app
         Set-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -Value 'false'
@@ -423,7 +432,8 @@ try {
         Start-Sleep -Seconds 5
     }
 
-    Start-Round 'another method beside a left tunnel' 480
+    Start-Round 'another method beside a left tunnel' 570
+    Wait-OnlineBreak
     # The same with another method. The routes of the tunnel that is left would win against those of the new one.
     if ($Method -eq 'XRay') {
         Start-Sleep -Seconds 2
@@ -437,7 +447,8 @@ try {
         $app = Start-App @('--import', $other.Import, '--connect', '1')
         Test-TakeOver $other 'the app with AmneziaWG'
 
-        Start-Round 'a start that fails beside a left tunnel' 480
+        Start-Round 'a start that fails beside a left tunnel' 570
+        Wait-OnlineBreak
         # A start in that place that fails must not open the internet before the user says so.
         Start-Sleep -Seconds 2
         $app.Kill()
@@ -486,7 +497,8 @@ try {
     foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
     if ($rules) { $rules | Remove-NetFirewallRule }
 }
-Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the step's limit is 40 min
+Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the step's limit is 50 min
 Stop-Guard
+Show-JobNotes
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
 Note 'RESULT: PASSED'

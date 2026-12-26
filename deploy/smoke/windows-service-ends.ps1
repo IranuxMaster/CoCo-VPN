@@ -8,8 +8,9 @@ $roundEndsFile = Join-Path $env:TEMP 'coco-round-ends.txt'
 $dumpDirectory = Join-Path $env:TEMP 'coco-service-dumps'
 Set-Content -LiteralPath $roundEndsFile -Value $null
 
-# Before every end of the service that a round causes, by Stop-Process or a crash. A normal stop leaves no such record.
-# Windows must record the end within the given time.
+# Before every end of the service that a round causes, by Stop-Process or a crash. A normal stop leaves no such
+# record; one that ends with an error does (7023, 7024), and that is never expected. Windows must record the end within the
+# given time.
 function Add-RoundEnd([int]$seconds = 15) { Add-Content -LiteralPath $roundEndsFile -Value "$(Get-Date -Format o)|$seconds" }
 
 # Ends the service and its tunnels.
@@ -172,12 +173,12 @@ function Test-ServiceEnds([string]$when) {
             continue
         }
         $cause = $null
-        if ($record.Id -in 7031, 7034) {
+        if ($record.Id -in 7023, 7024, 7031, 7034) {
             # Each end that was written down explains one event.
             $cause = $caused | Where-Object { $record.TimeCreated -gt $_.From -and $record.TimeCreated -lt $_.To } | Select-Object -First 1
         }
         if ($cause) { $caused.Remove($cause); Note "  $time event $($record.Id), a round ended the service" }
-        elseif ($record.Id -in 7023, 7024) { Note "  $time event $($record.Id), the service stopped with an error" }
+        elseif ($record.Id -in 7023, 7024) { $unexpected++; Note "  $time event $($record.Id), the service stopped with an error ($($values[-1]))" }
         else { $unexpected++; Note "  $time event $($record.Id), no round ended the service" }
     }
     $reasons = @(Read-ServiceDumps)
