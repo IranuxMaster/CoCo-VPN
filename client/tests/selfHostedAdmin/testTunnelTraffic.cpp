@@ -206,15 +206,21 @@ private:
         return date;
     }
 
-    // Whether the server lets this account in. Makes no tunnel, so it can run beside other connections.
-    static bool openVpnServerAccepts(const QString &config)
+    // What the server answers to this account: "accepted" or "refused". Makes no tunnel, so it can run beside other
+    // connections. Anything that ends the client by itself is not a refusal and is returned as "failed".
+    static QString openVpnServerAnswer(const QString &config)
     {
-        return inClient("umask 077; cat > /tmp/check.conf; openvpn --config /tmp/check.conf --dev null --dev-type tun "
-                        "--ifconfig-noexec --route-noexec > /tmp/check.log 2>&1 & pid=$!; result=1; "
-                        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 1; "
-                        "grep -q 'Initialization Sequence Completed' /tmp/check.log && result=0 && break; done; "
-                        "kill $pid; exit $result",
-                        nullptr, config.toUtf8());
+        QByteArray answer;
+        inClient("umask 077; cat > /tmp/check.conf; openvpn --config /tmp/check.conf --dev null --ifconfig-noexec "
+                 "--route-noexec > /tmp/check.log 2>&1 & pid=$!; answer=refused; "
+                 "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 1; "
+                 "grep -q 'Initialization Sequence Completed' /tmp/check.log && answer=accepted && break; done; "
+                 "kill $pid 2> /dev/null || answer=failed; echo $answer",
+                 &answer, config.toUtf8());
+        if (answer.trimmed() == "failed") {
+            inClient("tail -n 20 /tmp/check.log > /tmp/client.log");
+        }
+        return QString::fromLatin1(answer).trimmed();
     }
 
     // What a server with the given files answers to an account some days from now: both programs of this machine run
@@ -465,21 +471,21 @@ private slots:
         const QString first = newAccount();
         QVERIFY(!first.isEmpty());
         QVERIFY2(openVpnServerEndDate() >= caEnd, "Adding an account should renew the list");
-        QVERIFY(openVpnServerAccepts(first));
+        QCOMPARE(openVpnServerAnswer(first), "accepted");
         // This connection stays through everything that follows.
-        QVERIFY(inClient("cp /tmp/check.conf /tmp/stays.conf; openvpn --config /tmp/stays.conf --dev null --dev-type tun --ifconfig-noexec "
+        QVERIFY(inClient("cp /tmp/check.conf /tmp/stays.conf; openvpn --config /tmp/stays.conf --dev null --ifconfig-noexec "
                          "--route-noexec --daemon --log /tmp/client.log; sleep 5; grep -q 'Initialization Sequence Completed' /tmp/client.log"));
 
         // A list that has ended: nobody gets in until an account is added.
         QVERIFY(inOpenVpnServer("printf '[ca]\\ndefault_ca=d\\n[d]\\ndatabase=pki/index.txt\\ndefault_md=sha256\\n"
                                 "private_key=pki/private/ca.key\\ncertificate=pki/ca.crt\\n' > /tmp/ended.cnf && "
                                 "openssl ca -config /tmp/ended.cnf -gencrl -crlsec 1 -out crl.pem && sleep 2"));
-        QVERIFY2(!openVpnServerAccepts(first), "The control: a list that has ended should shut everyone out");
+        QVERIFY2(openVpnServerAnswer(first) == "refused", "The control: a list that has ended should shut everyone out");
         QString secondId;
         const QString second = newAccount(&secondId);
         QVERIFY(!second.isEmpty());
-        QVERIFY(openVpnServerAccepts(first));
-        QVERIFY(openVpnServerAccepts(second));
+        QCOMPARE(openVpnServerAnswer(first), "accepted");
+        QCOMPARE(openVpnServerAnswer(second), "accepted");
 
         // Removing an account renews the list, and the account stays out after the next renewal.
         QJsonArray clients;
@@ -497,16 +503,16 @@ private slots:
         QCOMPARE(m_coreController->m_usersController->revokeClient(m_serverId, row, container), ErrorCode::NoError);
         disconnect(connection);
         QVERIFY2(openVpnServerEndDate() >= caEnd, "Removing an account should renew the list");
-        QVERIFY(!openVpnServerAccepts(second));
+        QCOMPARE(openVpnServerAnswer(second), "refused");
         QVERIFY(!newAccount().isEmpty());
-        QVERIFY2(!openVpnServerAccepts(second), "A removed account should stay out after the list is renewed");
-        QVERIFY(openVpnServerAccepts(first));
+        QVERIFY2(openVpnServerAnswer(second) == "refused", "A removed account should stay out after the list is renewed");
+        QCOMPARE(openVpnServerAnswer(first), "accepted");
 
         // The running server read all these lists by itself, and nobody was disconnected.
         QByteArray serverProcessNow;
         QVERIFY(inOpenVpnServer("pidof openvpn", &serverProcessNow));
         QCOMPARE(serverProcessNow, serverProcess);
-        QVERIFY2(inClient("[ $(grep -c 'Initialization Sequence Completed' /tmp/client.log) = 1 ] && ! grep -qi 'restart' /tmp/client.log"),
+        QVERIFY2(inClient("[ $(grep -c 'Initialization Sequence Completed' /tmp/client.log) = 1 ] && ! grep -qE 'SIGUSR1|SIGTERM|[Ee]xiting' /tmp/client.log"),
                  "The connection that was open should not have been interrupted");
 
         // The same server and accounts with the clock moved past day 180
