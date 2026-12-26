@@ -452,7 +452,7 @@ if(NOT ANDROID)
     add_test(NAME AmneziaApiOffTest COMMAND test_amnezia_api_off)
 
     # CoCo: the links to the website are off (client/core/utils/websiteLinksPolicy.h)
-    add_executable(test_website_links_off testWebsiteLinksOff.cpp)
+    add_executable(test_website_links_off testWebsiteLinksOff.cpp ../images/images.qrc)
     target_link_libraries(test_website_links_off PRIVATE Qt6::Test test_common)
     add_test(NAME WebsiteLinksOffTest COMMAND test_website_links_off)
 

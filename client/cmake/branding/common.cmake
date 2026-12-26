@@ -99,7 +99,7 @@ if(NOT DEFINED CLIENT_ENABLE_WEBPACK_SHOP)
 endif()
 
 if(NOT DEFINED CLIENT_ENABLE_WEBSITE_LINKS)
-    # Links to the CoCo website on the pages for adding a connection and in the tray menu (core/utils/websiteLinksPolicy.h).
+    # Links to the CoCo website in the app and in the files and texts it shares (core/utils/websiteLinksPolicy.h).
     # Not part of 0.1, see docs/ROADMAP.md 3.5.
     set(CLIENT_ENABLE_WEBSITE_LINKS 0)
 endif()

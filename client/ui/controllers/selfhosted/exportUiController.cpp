@@ -21,6 +21,7 @@
 #include "../systemController.h"
 #include "core/utils/qrCodeUtils.h"
 #include "core/utils/errorStrings.h"
+#include "core/utils/websiteLinksPolicy.h"
 #include "core/controllers/selfhosted/usersController.h"
 
 #ifdef Q_OS_ANDROID
@@ -119,9 +120,10 @@ void ExportUiController::addSystemShareTemplates()
         "سلام {{NAME}}،\nسرور: {{SERVER}}\nروش اتصال: {{PROTOCOLS}}\n{{CONFIGS}}\n{{QR}}\n"
         "برای اتصال، فایل تنظیمات را دانلود کنید و مراحل راهنمای همین حساب را انجام دهید.");
     const auto add = [this](const QString &id, const QString &name, const QString &protocol, const QString &body) {
-        const QString help = QStringLiteral("https://iranux.site/cocoVPN/");
+        const QString help = websiteLinksPolicy::resolve(
+            QStringLiteral("<!--website-->\nراهنمای برنامه: https://iranux.site/cocoVPN/<!--/website-->"));
         m_shareTemplates.append(QVariantMap{{"id", id}, {"name", name}, {"protocol", protocol},
-                                            {"body", body + QStringLiteral("\nراهنمای برنامه: ") + help}, {"isSystem", true}});
+                                            {"body", body + help}, {"isSystem", true}});
     };
     add(QStringLiteral("system-general"), tr("General"), QStringLiteral("general"), common);
     add(QStringLiteral("system-openvpn"), QStringLiteral("OpenVPN"), QStringLiteral("openvpn"), common);
@@ -474,8 +476,9 @@ QString ExportUiController::renderAccountsWithTemplates(const QVariantList &grou
                 const bool wrappedKey = method.value("config").toString().startsWith(QStringLiteral("vpn://"));
                 body = QStringLiteral("سلام {{NAME}}،\nسرور: {{SERVER}}\nنوع اتصال: {{PROTOCOLS}}\n\n{{CONFIGS}}\n\n"
                                       "راهنمای اتصال در ویندوز با CoCo VPN:\n"
-                                      "دانلود برنامه و راهنمای نصب: https://iranux.site/cocoVPN/\n"
+                                      "<!--website-->دانلود برنامه و راهنمای نصب: https://iranux.site/cocoVPN/\n<!--/website-->"
                                       "۱. برنامه CoCo VPN را نصب و باز کنید.\n۲. علامت + پایین صفحه را بزنید.\n");
+                body = websiteLinksPolicy::resolve(body);
                 body += wrappedKey
                     ? QStringLiteral("۳. متن کلید بالا را کامل کپی کنید و در کادر کلید برنامه وارد کنید. سپس ادامه را بزنید.\n")
                     : QStringLiteral("۳. برای دریافت فایل تنظیمات این حساب، خروجی HTML را باز کنید و دکمه دانلود فایل تنظیمات را بزنید. سپس در برنامه گزینه فایل تنظیمات اتصال را انتخاب کنید و فایل همان حساب را باز کنید.\n");
@@ -531,7 +534,7 @@ QString shareResource(const QString &name)
 {
     QFile file(QStringLiteral(":/share/") + name);
     if (!file.open(QIODevice::ReadOnly)) return {};
-    return QString::fromUtf8(file.readAll());
+    return websiteLinksPolicy::resolve(QString::fromUtf8(file.readAll()));
 }
 QString shareAsset(const QString &path)
 {
@@ -618,14 +621,14 @@ QString ExportUiController::renderGuidedAccount(const QVariantMap &group, const 
         : QStringLiteral("برای اضافه‌کردن این حساب، فایل تنظیمات را دانلود کنید و مراحل راهنما را انجام دهید.");
     const QString importHelp = guide == "general"
         ? QStringLiteral("در این حساب باید متن کلید را کامل کپی کنید و در کادر کلید برنامه وارد کنید. فایل TXT برای نگهداری متن کلید است؛ آن را به‌عنوان فایل تنظیمات وارد نکنید.")
-        : QStringLiteral("فایل تنظیمات را از دکمه همین صفحه دانلود کنید و در برنامه %1 وارد کنید. اگر برنامه فایل را قبول نکرد، آن را از لینک رسمی به‌روز کنید و متن خطا را برای ارائه‌دهنده حساب بفرستید.").arg(app.toHtmlEscaped());
+        : QStringLiteral("فایل تنظیمات را از دکمه همین صفحه دانلود کنید و در برنامه %1 وارد کنید. اگر برنامه فایل را قبول نکرد، آن را<!--website--> از لینک رسمی<!--/website--> به‌روز کنید و متن خطا را برای ارائه‌دهنده حساب بفرستید.").arg(app.toHtmlEscaped());
     QString note = QStringLiteral("<div class=\"tip\">برنامه اصلی در ویندوز: %1. راهنمای برنامه جایگزین در بخش جدا آمده است. برای دستگاه‌های دیگر، برنامه معرفی‌شده در راهنمای همان دستگاه را نصب کنید.</div>").arg(app.toHtmlEscaped());
     const QString source = guide == "awg" ? "https://docs.amnezia.org/documentation/instructions/use-amneziawg-app/"
                          : guide == "wireguard" ? "https://www.wireguard.com/install/"
                          : guide == "openvpn" ? "https://openvpn.net/connect-docs/import-profile.html"
                          : guide == "general" ? "https://docs.amnezia.org/documentation/instructions/connect-via-text-key/"
                          : "https://docs.amnezia.org/documentation/instructions/connect-via-config/";
-    note += QStringLiteral("<a class=\"source\" href=\"https://iranux.site/cocoVPN/\" target=\"_blank\" rel=\"noopener noreferrer\">دانلود و راهنمای CoCo VPN</a> · ");
+    note += websiteLinksPolicy::resolve(QStringLiteral("<!--website--><a class=\"source\" href=\"https://iranux.site/cocoVPN/\" target=\"_blank\" rel=\"noopener noreferrer\">دانلود و راهنمای CoCo VPN</a> · <!--/website-->"));
     note += QStringLiteral("<a class=\"source\" href=\"%1\" target=\"_blank\" rel=\"noopener noreferrer\">راهنمای رسمی برنامه جایگزین</a>").arg(source);
     const QString sampleNote = sample ? QStringLiteral("<p class=\"sample-note\">این صفحه پیش‌نمایش قالب با اطلاعات نمونه است. فایل و متن نمونه برای اتصال قابل استفاده نیستند.</p>") : QString();
     QString fragment = shareSubstitute(shareResource(QStringLiteral("account.html")),
@@ -633,7 +636,7 @@ QString ExportUiController::renderGuidedAccount(const QVariantMap &group, const 
          {"PROTOCOL", method.value("name", protocolDisplayName(protocol)).toString().toHtmlEscaped()},
          {"EXTENSION", extension}, {"APP", app.toHtmlEscaped()}, {"ID", id}, {"LABEL", (group.value("name").toString() + " · " + method.value("name").toString()).toHtmlEscaped()},
          {"GUIDES", shareResource(guide + ".html")}, {"GUIDE_NOTE", note}, {"QR_BLOCK", qrBlock},
-         {"SAMPLE_NOTE", sampleNote}, {"CONNECTION_INTRO", intro}, {"IMPORT_HELP", importHelp},
+         {"SAMPLE_NOTE", sampleNote}, {"CONNECTION_INTRO", intro}, {"IMPORT_HELP", websiteLinksPolicy::resolve(importHelp)},
          {"QR_HINT", hasQr ? QStringLiteral("برای اسکن QR، این صفحه را روی دستگاه دیگری باز کنید و در برنامه گزینه اسکن QR را بزنید.") : QString()}, {"MESSAGE", message.isEmpty() ? QString() : renderAccountTemplateFragment(group, message)},
          {"CONFIG", config.toHtmlEscaped()}, {"CONFIG_DATA", QString::fromLatin1(config.toUtf8().toBase64())},
          {"CONF_FILENAME", filename}});
