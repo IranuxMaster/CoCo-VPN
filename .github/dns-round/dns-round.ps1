@@ -271,10 +271,7 @@ function Stop-Recording([string]$name) {
 }
 
 # --- install, with the internet still there
-$p = Start-Process -FilePath $InstallerPath -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') -PassThru -RedirectStandardOutput "$env:TEMP\install.log" -RedirectStandardError "$env:TEMP\install.err"
-Check ($p.WaitForExit(600000) -and $p.ExitCode -eq 0) 'installed'
-if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
-Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+Mark 'CoCo is not installed'
 $internetIp = Get-InternetIp
 $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
 $adapterName = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).Name
@@ -389,6 +386,7 @@ Get-NetRoute -AddressFamily IPv4 | ForEach-Object { Add-Content -LiteralPath '$O
 Get-Process | Where-Object { `$_.Name -match 'CoCo|tun2|openvpn|dnstt|asker' } | ForEach-Object { Add-Content -LiteralPath '$OutputDirectory\watchdog.txt' "`$(`$_.Name) `$(`$_.Id) responding `$(`$_.Responding)" }
 Get-Process -Name '$appName', '$serviceName', 'tun2socks', 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm:`$false
+Set-NetFirewallProfile -All -DefaultOutboundAction Allow
 "@
     $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$env:TEMP\watchdog.ps1`""
 
@@ -416,6 +414,33 @@ while ((Get-Date) -lt `$end) {
 "@
     $watcher = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$env:TEMP\address.ps1`""
     Start-Sleep -Seconds 3
+    # No CoCo: Windows' firewall holds everything back but the traffic with the test server, for as long as in the rounds.
+    $port = if ($Method -eq 'openvpn') { 31886 } else { 53 }
+    Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True | Disable-NetFirewallRule
+    New-NetFirewallRule -DisplayName 'test server' -Direction Outbound -RemoteAddress $address -Action Allow | Out-Null
+    $sender = Start-ThreadJob -ArgumentList $address, $port -ScriptBlock {
+        param($to, $port)
+        $client = New-Object System.Net.Sockets.UdpClient; $client.Connect($to, $port); $packet = [byte[]]::new(600); $sent = 0
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 75) { try { $null = $client.Send($packet, 600); $sent++ } catch { }; Start-Sleep -Milliseconds 4 }
+        $sent
+    }
+    Set-NetFirewallProfile -All -Enabled True -DefaultOutboundAction Block
+    Mark 'the firewall holds everything back'
+    if ($Case -in 'same', 'other') {
+        Start-Sleep -Seconds 60
+        $second = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -like 'vEthernet*nat*' } | Select-Object -First 1
+        if ($second) { Mark 'the second adapter goes off'; Disable-NetAdapter -Name $second.Name -Confirm:$false; Start-Sleep -Seconds 3; Enable-NetAdapter -Name $second.Name -Confirm:$false; Mark 'the second adapter is back' }
+        Start-Sleep -Seconds 9
+    } else { Start-Sleep -Seconds 73 }
+    Mark "the internet before the end: $(Test-Internet $internetIp)"
+    Set-NetFirewallProfile -All -DefaultOutboundAction Allow
+    Mark 'the firewall lets everything out'
+    Check (Wait-Internet $internetIp 15) 'the internet is there after that'
+    Mark "packets to the test server: $(Receive-Job (Wait-Job $sender -Timeout 20))"
+    Stop-Recording 'first'
+    Check (-not $watchdog.HasExited) 'all of this without the watchdog'
+    return
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
     $at = Watch-Button $button 'Connected' 90
@@ -517,7 +542,7 @@ while ((Get-Date) -lt `$end) {
     Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
     # The same encrypted report on a branch: when GitHub has given this machine up, no log arrives.
     $body = @{ message = 'Temporary: an encrypted report'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\all.pem")) } | ConvertTo-Json
-    $name = "$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:GITHUB_RUN_ID.pem"
+    $name = "control-$Method-$CardMetric-$Case$(if ($ProfileAsOwnServer) { '-own' })$(if ($AllowedDns) { '-allowed' })-$env:GITHUB_RUN_ID.pem"
     for ($i = 0; $i -lt 40; $i++) {
         try { $null = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/$name" -Method Put -Headers @{ Authorization = "Bearer $env:REPORT_TOKEN" } -Body $body -ContentType 'application/json' -TimeoutSec 20; break } catch { Start-Sleep -Seconds (3 + (Get-Random -Maximum 5)) }
     }
