@@ -1,0 +1,31 @@
+# Temporary, never merged: the installer and the uninstaller on the command line.
+name: Installer round
+on:
+  push:
+    branches: [claude/measure-installer]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  Round:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17893716154/zip" > installer/setup.exe
+      - name: Round
+        shell: pwsh
+        timeout-minutes: 18
+        run: '& .\.github\installer-round\measure.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" *> "$env:RUNNER_TEMP\all.txt"'
+      - name: Report
+        if: always()
+        shell: bash
+        run: |
+          openssl cms -encrypt -binary -aes256 -outform PEM -in "$(cygpath -m "$RUNNER_TEMP")/all.txt" .github/installer-round/report.pem
+          echo measured
