@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net"
+	"os"
+	"time"
 )
 
 // answer gives every DNS question for an IPv4 address the test's own address, 198.51.100.7 (reserved for documentation),
@@ -34,6 +36,9 @@ func answer(question []byte) []byte {
 	return reply
 }
 
+// DNS_DELAY makes the answers late, for example 2s.
+var slow, _ = time.ParseDuration(os.Getenv("DNS_DELAY"))
+
 func answerQuestions(socket net.PacketConn) {
 	buffer := make([]byte, 1500)
 	for {
@@ -43,7 +48,10 @@ func answerQuestions(socket net.PacketConn) {
 			return
 		}
 		if reply := answer(buffer[:n]); reply != nil {
-			socket.WriteTo(reply, from)
+			go func() {
+				time.Sleep(slow)
+				socket.WriteTo(reply, from)
+			}()
 		}
 	}
 }

@@ -3,7 +3,8 @@
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('wireguard', 'awg', 'xray', 'xray-name', 'dnstt', 'openvpn')] [string]$Method,
     [ValidateSet('public', 'router')] [string]$Dns = 'public',
-    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer)   # 0: as Windows set it
+    [int]$CardMetric = 0, [switch]$ProfileAsOwnServer,
+    [ValidateSet('all', 'open', 'open-slow', 'sites')] [string]$Case = 'all')   # 0: as Windows set it
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -255,14 +256,25 @@ $cardDns = (Get-DnsClientServerAddress -InterfaceIndex $route.InterfaceIndex -Ad
 # The router case: both DNS servers of the connection are the gateway of this network.
 $dns1, $dns2 = if ($Dns -eq 'router') { $route.NextHop, $route.NextHop } else { '1.1.1.1', '1.0.0.1' }
 $switchOnTask = 'CoCo VPN DNS round adapter'
-$app = $null; $wsl = $null; $keeper = $null; $watchdog = $null; $asker = $null; $servers = @()
+$app = $null; $watcher = $null; $wsl = $null; $keeper = $null; $watchdog = $null; $asker = $null; $servers = @()
 $kinds = @('dns1', 'dns2', 'card1', 'card2', 'cardtcp1', 'cardown', 'lookup', 'page') + @(if ($Method -eq 'dnstt') { 'resolver' })
 
 try {
     Set-Option $appKey 'appLanguage' 'en_US'
     Set-Option $appKey 'saveLogs' 'true'
     Set-Option $appKey 'logEnableDate' (Get-Date -Format s)
-    Set-Option $appKey 'killSwitchEnabled' 'true'
+    # 'open': without the kill switch. 'open-slow': and the tunnel's DNS server answers after 2 s. 'sites': only one address
+    # goes through the tunnel.
+    Set-Option $appKey 'killSwitchEnabled' $(if ($Case -like 'open*') { 'false' } else { 'true' })
+    if ($Case -eq 'open-slow') { $env:DNS_DELAY = '2s' }
+    if ($Case -eq 'sites') {
+        Set-Option $appKey 'sitesSplitTunnelingEnabled' 'true'
+        Set-Option $appKey 'routeMode' '1'
+        $site = '198.51.100.7/32'   # as Qt keeps a list with this one entry
+        $bytes = [byte[]](0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, ($site.Length * 2)) + [Text.Encoding]::BigEndianUnicode.GetBytes($site) + [byte[]](0, 0, 0, 10, 0, 0, 0, 0)
+        $text = '@Variant(' + [Text.Encoding]::Latin1.GetString($bytes) + ')'
+        New-ItemProperty $appKey -Name 'ForwardSites' -Value ([Text.Encoding]::Unicode.GetBytes($text)) -PropertyType Binary -Force | Out-Null
+    }
     Set-Option $appKey 'primaryDns' $dns1      # for a profile without DNS servers
     Set-Option $appKey 'secondaryDns' $dns2
     if ($Method -in 'xray', 'xray-name') {
@@ -286,7 +298,7 @@ try {
             @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)", 'AllowedIPs = 0.0.0.0/0, ::/0', "Endpoint = ${hostPart}:31892", 'PersistentKeepalive = 25')) -join "`n"
     } elseif ($Method -eq 'openvpn') {
         $address = Start-Machine
-        & wsl.exe -d tunnelpeer -u root sh -c 'apk add --no-progress -q openvpn && mkdir -p /dev/net && for a in 1.1.1.1 1.0.0.1 198.51.100.7; do ip addr add $a/32 dev lo; done'
+        & wsl.exe -d tunnelpeer -u root sh -c 'apk add --no-progress -q openvpn && mkdir -p /dev/net && ip addr add 1.1.1.1/32 dev lo && ip addr add 1.0.0.1/32 dev lo && ip addr add 198.51.100.7/32 dev lo'
         Check ($LASTEXITCODE -eq 0) 'the OpenVPN server is installed'
         $serverIdentity = New-OpenVpnIdentity 'server'; $clientIdentity = New-OpenVpnIdentity 'client'
         $serverConfig = @('dev tun', 'proto udp', 'lport 31886', 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
@@ -337,16 +349,51 @@ try {
     foreach ($kind in $kinds) { Check ($counts[$kind].other -gt 0) "before the connection: '$kind' is answered" }
 
     & netsh.exe wfp set options netevents=on | Out-Null
+    # Which questions leave for the network card's own DNS server.
+    & pktmon.exe filter add names -i $cardDns -p 53 | Out-Null
+    & pktmon.exe start --capture --comp nics --pkt-size 0 --file-name "$env:TEMP\card.etl" | Out-Null
+    # The state of the tunnel's own address, from its first moment.
+    $here = (Get-NetAdapter -IncludeHidden).ifIndex -join ','
+    Set-Content "$env:TEMP\address.ps1" @"
+`$last = ''; `$end = (Get-Date).AddSeconds(150)
+while ((Get-Date) -lt `$end) {
+    `$now = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object InterfaceIndex -NotIn $here | ForEach-Object { `$_.InterfaceAlias + '=' + `$_.AddressState }) -join ' '
+    if (`$now -ne `$last) { `$last = `$now; Add-Content '$OutputDirectory\address.txt' ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString() + ' ' + `$now) }
+    Start-Sleep -Milliseconds 50
+}
+"@
+    $watcher = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$env:TEMP\address.ps1`""
+    Start-Sleep -Seconds 3
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
     $at = Watch-Button $button 'Connected' 90
     if (-not $at) { throw 'not connected' }
     # Nothing else asks meanwhile.
     Save-State 'at-connected'
+    foreach ($family in 'IPv4', 'IPv6') {
+        Get-NetIPInterface -AddressFamily $family | Where-Object { $_.InterfaceAlias -in 'CoCoVPN', 'tun2' -or $_.InterfaceIndex -eq $route.InterfaceIndex -or $_.InterfaceAlias -like '*TAP*' } |
+            ForEach-Object { Mark "metric $family $($_.InterfaceAlias): $($_.InterfaceMetric), automatic $($_.AutomaticMetric), $($_.ConnectionState)" }
+    }
+    $own = Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -in 'CoCoVPN', 'tun2'
+    if ($own) { Check ($own.InterfaceMetric -eq 0) "the tunnel adapter's metric is 0" }
     Get-NetAdapter | ForEach-Object { Mark "adapter $($_.Name) speed $($_.LinkSpeed)" }
     $asker = Start-Asker 'spot' -Spot
     $null = $asker.Process.WaitForExit(80000)
+    & pktmon.exe stop | Out-Null
+    & pktmon.exe etl2txt "$env:TEMP\card.etl" --out "$env:TEMP\card.txt" | Out-Null
+    $lines = @(Get-Content "$env:TEMP\card.txt")
+    $seen = @($lines | Where-Object { $_ -match '[st]\d+at\d+' })
+    Mark "questions at the network card: $($lines.Count) lines, $($seen.Count) with the round's names"
+    $lines | Select-Object -First 5 | Set-Content "$OutputDirectory\card-lines.txt"
+    $seen | Select-Object -First 80 | Set-Content "$OutputDirectory\card-questions.txt"
     Save-State 'connected'
+    $handedOver = Get-CimInstance Win32_Process -Filter "Name='openvpn.exe'" | ForEach-Object { if ($_.CommandLine -match '--config\s+"?([^"]+?)"?(\s--|$)') { $Matches[1] } }
+    if ($handedOver) { Mark "the profile given to OpenVPN has the option: $([bool](Select-String -LiteralPath $handedOver -Pattern '^\s*block-outside-dns' -Quiet))" }
+    if ($Case -eq 'sites') {
+        $names = @{ inside = '198.51.100.7'; outside = $internetIp }
+        foreach ($name in $names.Keys) { Mark "$name goes through $((Find-NetRoute -RemoteIPAddress $names[$name] | Select-Object -First 1).InterfaceAlias)" }
+        Check (Test-Internet $internetIp) 'an address that is not on the list is reached'
+    }
     $asker = Start-Asker 'round'
     Start-Sleep -Seconds 30
 
@@ -368,6 +415,8 @@ try {
     if ($failures.Count) { Get-Process -Name $serviceName, 'tun2socks', 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force }
     Enable-NetAdapter -Name $adapterName -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $switchOnTask -Confirm:$false -ErrorAction SilentlyContinue
+    if ($watcher -and -not $watcher.HasExited) { $watcher.Kill() }
+    & pktmon.exe stop 2>&1 | Out-Null
     if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     $servers | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }

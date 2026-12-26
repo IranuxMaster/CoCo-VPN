@@ -125,6 +125,13 @@ func main() {
 	}
 	if *spot {
 		began := time.Now()
+		// When the first data passes. These questions go straight to the server, not through Windows' resolver.
+		go func() {
+			for time.Since(began) < 6*time.Second {
+				go ask("early", "udp4", strings.Split(*servers, ",")[0], "")
+				time.Sleep(100 * time.Millisecond)
+			}
+		}()
 		for _, second := range []int{1, 5, 15, 40} {
 			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
 			for _, letter := range []string{"s", "t"} {
