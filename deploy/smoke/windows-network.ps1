@@ -41,8 +41,10 @@ function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" 
 # tunnel: only the kill switch can stop it there.
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -123,33 +125,69 @@ public sealed class InternetProbe : IDisposable {
 
     public void Dispose() { stop.Cancel(); Task.WaitAll(loops, 1000); }
 }
+
+// Looks a name up through Windows twice a second, each on its own thread and with its own times. A blocked look-up takes
+// several seconds, and Windows can report the answer to one long after it came. Every name is new, so that no cache answers.
+// GitHub gives each name under github.io an address of the same range.
+public sealed class NameLookUp { public DateTime Asked; public DateTime? Done; public bool IsAnswered; }
+
+public sealed class NameProbe : IDisposable {
+    [DllImport("dnsapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern int DnsQuery_W(string name, ushort type, uint options, IntPtr extra, out IntPtr records, IntPtr reserved);
+    [DllImport("dnsapi.dll")]
+    static extern void DnsRecordListFree(IntPtr records, int type);
+
+    readonly List<NameLookUp> all = new List<NameLookUp>();
+    volatile bool isStopped;
+
+    public NameProbe() { new Thread(Run) { IsBackground = true }.Start(); }
+
+    void Run() {
+        while (!isStopped) {
+            var one = new NameLookUp { Asked = DateTime.UtcNow };
+            lock (all) all.Add(one);
+            new Thread(() => LookUp(one)) { IsBackground = true }.Start();
+            Thread.Sleep(500);
+        }
+    }
+
+    void LookUp(NameLookUp one) {
+        var name = "p" + Guid.NewGuid().ToString("N").Substring(0, 16) + ".github.io";
+        IntPtr records;
+        // Type A, without the hosts file, NetBT and multicast
+        var status = DnsQuery_W(name, 1, 0x8C0, IntPtr.Zero, out records, IntPtr.Zero);
+        var isAnswered = false;
+        for (var at = records; status == 0 && at != IntPtr.Zero; at = Marshal.ReadIntPtr(at)) { // DNS_RECORDW on 64-bit Windows
+            if (Marshal.ReadInt16(at, 16) == 1 && Marshal.ReadByte(at, 32) == 185 && Marshal.ReadByte(at, 33) == 199) isAnswered = true;
+        }
+        if (records != IntPtr.Zero) DnsRecordListFree(records, 1);
+        lock (all) { one.IsAnswered = isAnswered; one.Done = DateTime.UtcNow; }
+    }
+
+    public NameLookUp[] All { get { lock (all) return all.ConvertAll(o => new NameLookUp { Asked = o.Asked, Done = o.Done, IsAnswered = o.IsAnswered }).ToArray(); } }
+
+    // Waits for the look-ups that are still open: their answers count too.
+    public void Dispose() {
+        isStopped = true;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < 20000 && Array.Exists(All, o => o.Done == null)) Thread.Sleep(100);
+    }
+}
 '@
 
 # The three probes that run during the round: as every program asks, past the tunnel, and a name as Windows looks it up.
 function Start-Probes {
-    $names = [hashtable]::Synchronized(@{ Stop = $false; Tries = 0; Answers = 0 })
-    $job = Start-ThreadJob -ArgumentList $names -ScriptBlock {
-        param($names)
-        while (-not $names.Stop) {
-            Clear-DnsClientCache
-            $names.Tries++
-            try { if (Resolve-DnsName -Name 'github.com' -Type A -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object IPAddress) { $names.Answers++ } } catch { }
-            Start-Sleep -Milliseconds 250
-        }
-    }
-    return [pscustomobject]@{ Plain = [InternetProbe]::new($pageIp, '8.8.8.8', ''); Past = [InternetProbe]::new($pageIp, '8.8.8.8', $localIp); Names = $names; Job = $job }
+    return [pscustomobject]@{ Plain = [InternetProbe]::new($pageIp, '8.8.8.8', ''); Past = [InternetProbe]::new($pageIp, '8.8.8.8', $localIp); Names = [NameProbe]::new() }
 }
 
 function Stop-Probes($probes) {
-    $probes.Names.Stop = $true
     $probes.Plain.Dispose()
     $probes.Past.Dispose()
-    $probes.Job | Wait-Job -Timeout 20 | Out-Null
-    $probes.Job | Remove-Job -Force -ErrorAction SilentlyContinue
+    $probes.Names.Dispose()
 }
 
-function Get-Tries($probes) { @($probes.Plain.PageTries, $probes.Plain.DnsTries, $probes.Past.PageTries, $probes.Past.DnsTries, $probes.Names.Tries) }
-function Get-Answers($probes) { @($probes.Plain.PageAnswers, $probes.Plain.DnsAnswers, $probes.Past.PageAnswers, $probes.Past.DnsAnswers, $probes.Names.Answers) }
+function Get-Tries($probes) { @($probes.Plain.PageTries, $probes.Plain.DnsTries, $probes.Past.PageTries, $probes.Past.DnsTries, $probes.Names.All.Count) }
+function Get-Answers($probes) { @($probes.Plain.PageAnswers, $probes.Plain.DnsAnswers, $probes.Past.PageAnswers, $probes.Past.DnsAnswers, @($probes.Names.All | Where-Object IsAnswered).Count) }
 function Get-Least([int[]]$numbers) { ($numbers | Measure-Object -Minimum).Minimum }
 
 # The same probes must see the internet when it is there; otherwise their silence during the round proves nothing.
@@ -243,7 +281,7 @@ function Test-ProbesCount {
     $answers = Get-Answers $script:probes
     $script:probes = $null
     Note "  questions to the internet: $($tries -join ', ')"
-    Check ((Get-Least $tries[0..3]) -ge 100 -and $tries[4] -ge 3) 'the probes asked all the time'
+    Check ((Get-Least $tries[0..3]) -ge 100 -and $tries[4] -ge 20) 'the probes asked all the time'
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
 }
 
@@ -251,6 +289,23 @@ function Test-NothingLeft {
     Check (Wait-For { -not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Where-Object Id -ne $foreign.Id) -and (Get-TunnelServiceCount) -eq 0 } 10) 'no tunnel is left behind'
     Check (Wait-For { -not (Get-NetAdapter -Name 'tun2*' -ErrorAction SilentlyContinue) } 10) 'no network adapter is left behind'
     Check (Wait-For { -not (Get-NetRoute -DestinationPrefix '2000::/4', '3000::/4' -ErrorAction SilentlyContinue) } 10) 'no route is left behind'
+}
+
+# The look-ups of a round in which the service came back. One that was asked after the block may not be answered, without any
+# time allowed. One from before the block can have its answer already while Windows still waits for the tunnel's DNS servers.
+# Those are printed with their times.
+function Test-NamesAfterBlock($names, $block) {
+    if (-not $block) { Check $false 'the look-ups can be compared with the block'; return }
+    $after = @($names | Where-Object { $_.Asked -ge $block.At })
+    $answered = @($after | Where-Object IsAnswered)
+    $held = @($names | Where-Object { $_.Asked -lt $block.At -and $_.IsAnswered -and $_.Done -gt $block.At })
+    $before = @($names | Where-Object { $_.IsAnswered -and $_.Done -le $block.At })
+    Note "  MEASURE look-ups asked after the block: $($after.Count), answered $($answered.Count); asked before it: $($names.Count - $after.Count), answered before it $($before.Count), reported after it $($held.Count)"
+    foreach ($one in $answered + $held) {
+        Note ('    asked at {0:n2} s, reported at {1:n2} s from the block' -f ($one.Asked - $block.At).TotalSeconds, ($one.Done - $block.At).TotalSeconds)
+    }
+    Check ($after.Count -ge 20) 'names were looked up after the block'
+    Check ($answered.Count -eq 0) 'no look-up that was asked after the block was answered'
 }
 
 # After Connect in an app that was started beside the tunnel of the one before, with the probes running since before that:
@@ -332,7 +387,7 @@ try {
     $probes = $null
     $since = 0..4 | ForEach-Object { $tries[$_] - $triesBefore[$_] }
     Note "  questions to the internet: $($tries -join ', '); since the network was on again: $($since -join ', ')"
-    Check ((Get-Least $since[0..3]) -ge 100 -and $since[4] -ge 3) 'the probes asked all the time'
+    Check ((Get-Least $since[0..3]) -ge 100 -and $since[4] -ge 20) 'the probes asked all the time'
     # Says no more than this on purpose: the log is public.
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
     Check $works 'the connection works again after the network was off'
@@ -388,10 +443,11 @@ try {
     # XRay's network adapter and its routes stay until the app ends them, and that has to wait for the block. The probe past
     # the tunnel and the look-up by Windows can use the network card, where nothing stops them before the block (KI-33).
     if ($Method -eq 'XRay') { Check (($return.Answers[0..1] | Measure-Object -Sum).Sum -eq 0) 'the end of the old tunnel opened nothing' }
-    Check ($null -ne $return.AfterBlock -and ($return.AfterBlock | Measure-Object -Sum).Sum -eq 0) 'nothing got past the block'
-    Stop-Probes $probes
-    $probes = $null
+    Check ($null -ne $return.AfterBlock -and ($return.AfterBlock[0..3] | Measure-Object -Sum).Sum -eq 0) 'nothing got past the block'
     $back = [System.Diagnostics.Stopwatch]::StartNew()
+    Stop-Probes $probes
+    Test-NamesAfterBlock $probes.Names.All $return.Block
+    $probes = $null
     Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says that the service stopped'
     if ($back.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds ([int](10000 - $back.Elapsed.TotalMilliseconds)) }
     $probes = Start-Probes
@@ -400,7 +456,7 @@ try {
     $tries = Get-Tries $probes
     $answers = Get-Answers $probes
     $probes = $null
-    Check ((Get-Least $tries[0..3]) -ge 50 -and $tries[4] -ge 2) 'the probes asked after the service was back'
+    Check ((Get-Least $tries[0..3]) -ge 50 -and $tries[4] -ge 20) 'the probes asked after the service was back'
     Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes after the service was back'
     Check (Invoke-AppButton $app 'Close') 'the message can be closed'
     Start-Sleep -Seconds 2
