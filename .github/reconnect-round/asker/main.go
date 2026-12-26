@@ -19,6 +19,7 @@ import (
 func main() {
 	ip := flag.String("ip", "", "address of the page")
 	host := flag.String("host", "www.msftconnecttest.com", "name of the page")
+	card := flag.String("card", "", "address of the network card")
 	token := flag.String("token", "", "text of the test's server")
 	out := flag.String("out", "", "file for the results")
 	flag.Parse()
@@ -50,9 +51,9 @@ func main() {
 		fmt.Fprintf(file, "%d %s %s\n", time.Now().UnixMilli(), kind, result)
 		lock.Unlock()
 	}
-	question := func(kind, server string) {
+	question := func(kind, server, from string) {
 		result := "none"
-		if conn, err := net.Dial("udp4", server+":53"); err == nil {
+		if conn, err := (&net.Dialer{LocalAddr: &net.UDPAddr{IP: net.ParseIP(from)}}).Dial("udp4", server+":53"); err == nil {
 			conn.SetDeadline(time.Now().Add(time.Second))
 			conn.Write([]byte{0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
 			if n, err := conn.Read(make([]byte, 1500)); err == nil && n > 0 {
@@ -65,8 +66,9 @@ func main() {
 		lock.Unlock()
 	}
 	for {
-		go question("dns1", "1.1.1.1")
-		go question("dns2", "1.0.0.1")
+		go question("dns1", "1.1.1.1", "0.0.0.0")
+		go question("dns2", "1.0.0.1", "0.0.0.0")
+		go question("card1", "1.1.1.1", *card)
 		go ask("address")
 		go ask("name")
 		time.Sleep(200 * time.Millisecond)

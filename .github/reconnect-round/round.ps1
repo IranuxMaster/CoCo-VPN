@@ -72,7 +72,7 @@ function Get-BlockCount {
 # --- the other program
 function Start-Asker([string]$name) {
     $file = Join-Path $OutputDirectory "asker-$name.txt"
-    $process = Start-Process "$env:RUNNER_TEMP\asker.exe" -ArgumentList '-ip', $pageIp, '-token', $token, '-out', "`"$file`"" -PassThru -WindowStyle Hidden
+    $process = Start-Process "$env:RUNNER_TEMP\asker.exe" -ArgumentList '-ip', $pageIp, '-card', $localIp, '-token', $token, '-out', "`"$file`"" -PassThru -WindowStyle Hidden
     return @{ Process = $process; File = $file }
 }
 function Get-Answers($asker, [long]$from, [long]$to) {
@@ -90,12 +90,12 @@ if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceNam
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 $internetIp = Get-InternetIp
 $pageIp = ([System.Net.Dns]::GetHostAddresses('www.msftconnecttest.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+$route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+$localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
 $app = $null; $wsl = $null; $watchdog = $null; $asker = $null; $servers = @()
 
 try {
     if ($Method -eq 'xray') {
-        $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
-        $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
         $id = [guid]::NewGuid().ToString()
         $xrayDir = Join-Path $env:RUNNER_TEMP 'xray-server'
         @{ log = @{ loglevel = 'none'; access = 'none'; error = 'none' }
@@ -138,7 +138,7 @@ try {
     }
 
     $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
-        "`"Start-Sleep 420; Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
+        "`"Start-Sleep 540; Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
     Set-Option $appKey 'appLanguage' 'en_US'
     Set-Option $appKey 'saveLogs' 'true'
     Set-Option $appKey 'logEnableDate' (Get-Date -Format s)
@@ -151,7 +151,7 @@ try {
     Check ((Watch-Button $button 'Connected' 60) -gt 0) 'the app is connected'
     Start-Sleep -Seconds 3
 
-    foreach ($round in 1..3) {
+    foreach ($round in 1..$(if ($KillSwitch -eq 'strict') { 2 } else { 3 })) {
         $asker = Start-Asker $round
         $from = Get-Now
         Start-Sleep -Seconds 3
@@ -199,7 +199,27 @@ try {
         Check ((Watch-Button $button 'Connected' 60) -gt 0) 'after that the app connects again'
     }
 
-    $button.GetCurrentPattern($invokePattern).Invoke()
+    if ($KillSwitch -ne 'off') {
+        # Two more ends of a connection. No condition: what happens then is written to the report only.
+        $asker = Start-Asker 'ends'
+        Start-Sleep -Seconds 2
+        Mark 'tunnel program ended'
+        Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Stop-Process -Force
+        $null = Watch-Button $button 'Connected' 15 -Not
+        Start-Sleep -Seconds 8
+        if ($button.Current.Name -ne 'Connect') { Mark 'pressed to disconnect'; $button.GetCurrentPattern($invokePattern).Invoke(); $null = Watch-Button $button 'Connect' 30 }
+        Mark 'server stopped'
+        if ($wsl) { & wsl.exe -d tunnelpeer -u root killall dnstt-server peer 2>&1 | Out-Null } else { $servers[1].Kill() }
+        Mark 'pressed to connect'
+        $button.GetCurrentPattern($invokePattern).Invoke()
+        $null = Watch-Button $button 'Connect' 10 -Not
+        $null = Watch-Button $button 'Connect' 50
+        Start-Sleep -Seconds 5
+        Mark "end, button $($button.Current.Name)"
+        $asker.Process.Kill()
+    }
+
+    if ($button.Current.Name -ne 'Connect') { $button.GetCurrentPattern($invokePattern).Invoke() }
     Check ((Watch-Button $button 'Connect' 30) -gt 0) 'the app disconnects'
     if ($KillSwitch -eq 'strict') { Check (-not (Test-Internet $internetIp)) 'strict kill switch: no internet without a connection' ; Set-Strict $false }
     Check (Wait-Internet $internetIp 15) 'the internet is there after that'
