@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     else {
         qInfo() << "Started as system service";
 #ifdef Q_OS_WIN
+        ProtectedFolder::repairInstallationFolder();
         ProtectedFolder::removePrivateFiles();
         SystemService systemService(argc, argv);
         return systemService.exec();

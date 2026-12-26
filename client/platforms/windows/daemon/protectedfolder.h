@@ -16,6 +16,12 @@ class ProtectedFolder final {
   // its path; empty when it failed. The caller removes it.
   static QString writePrivateFile(const QByteArray& content);
 
+  // Looks at the owner and the rights of the installation folder and of
+  // everything in it, and sets them right where somebody else could change
+  // something; such a file is replaced by a copy of it. Links are left alone.
+  // Says so in the log.
+  static void repairInstallationFolder();
+
   // Removes what an earlier service has left behind.
   static void removePrivateFiles();
 };

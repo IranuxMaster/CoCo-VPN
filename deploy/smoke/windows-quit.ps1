@@ -244,12 +244,14 @@ function Test-CommandLineWhileBlocked([System.Diagnostics.Process]$app, [string]
         'install-blocked' = @($InstallerPath, @('install', '--root', "`"$cocoDir`"", '--accept-licenses', '--default-answer', '--confirm-command'))
         'uninstall-blocked' = @((Join-Path $cocoDir 'maintenancetool.exe'), @('purge', '--default-answer', '--confirm-command'))
     }
+    # The first one is a failed installation, the second one a run of the maintenance tool that changes nothing.
     foreach ($run in $runs.Keys) {
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $exit = Run $run $runs[$run][0] $runs[$run][1] 30 # -1 when it has not ended by then
         Check ($exit -notin 0, -1) "${name}, ${run} on the command line: it refuses and ends by itself (exit code $exit, $([int]$watch.Elapsed.TotalSeconds) s)"
         Check (-not $app.HasExited -and (Test-Path -LiteralPath $appExe)) "${name}, ${run} on the command line: the app is still there and runs"
         Check (-not (Test-Internet $internetIp)) "${name}, ${run} on the command line: the internet is still blocked"
+        Test-FolderRights $cocoDir "${name}, after ${run}"
     }
 }
 
@@ -295,6 +297,7 @@ function Test-InstallWhileBlocked {
             }
             Check $state.Asked "${case}: it asks for the app to be closed"
             Check $state.Finished "${case}: it finished"
+            if ($step -eq 'installing again') { Test-FolderRights $cocoDir "${case}, afterwards" }
             Note "  MEASURE seconds of $step after the app has closed: $($state.SecondsAfter)"
             Check (Test-Internet $internetIp) "${case}: the internet is open at the end"
             Stop-Peer $peer

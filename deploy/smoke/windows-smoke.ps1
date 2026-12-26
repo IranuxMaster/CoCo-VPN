@@ -100,16 +100,12 @@ $appExe = Join-Path $InstallRoot "$appName.exe"
 Note "  app: $appName, service: $serviceName"
 Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
-# The service runs from this folder as the system, so only the system and administrators may change what is in it.
-$changeable = @(@(Get-Item -LiteralPath $InstallRoot) + @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force) | Where-Object {
-    $acl = Get-Acl -LiteralPath $_.FullName
-    $changers = @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) + @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
-        $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band -bnot ([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize'))
-    } | ForEach-Object { $_.IdentityReference.Value })
-    @($changers | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' }).Count -gt 0
-})
-$changeable | Select-Object -First 10 | ForEach-Object { Note "  others can change: $($_.Name)" }
-Check ($changeable.Count -eq 0) "only the system and administrators can change the installed files (others can change $($changeable.Count))"
+# Before the service starts for the first time, because it repairs the folder, too: this is the installer's work alone.
+Check ((Get-Service -Name $serviceName -ErrorAction SilentlyContinue).Status -eq 'Stopped') 'the service has not started yet'
+Test-FolderRights $InstallRoot 'after the installation'
+Get-Content -LiteralPath (Join-Path $InstallRoot 'InstallationLog.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Writing maintenance tool:|rights of the|replaced files|left alone' } |
+    ForEach-Object { Note "  installer: $_" }
+Test-LastStep
 Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
@@ -153,6 +149,8 @@ Test-ServiceDump
 Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
+
+Test-FolderRepair
 
 # This version does not offer the strict kill switch. If an earlier one left it on, the service switches it off when it
 # starts, instead of blocking the internet.
