@@ -35,6 +35,9 @@ public static class Mouse {
     public static void Minimise(IntPtr h) { ShowWindow(h, 6); }
     public static void Restore(IntPtr h) { ShowWindow(h, 9); }
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    public static uint FrontProcess() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
     public static void Close(IntPtr h) { PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
     // What Windows sends the app after a right click on its icon.
     public static string OpenTrayMenu(int app) {
@@ -184,6 +187,17 @@ function Reset-OpenVpnAddress([string]$address) {
     for ($i = 0; $i -lt 20 -and (Get-NetIPAddress -IPAddress $address).AddressState -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
 }
 
+# What the screen shows, for the encrypted report only.
+Add-Type -AssemblyName System.Drawing
+function Save-Picture([string]$name) {
+    $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $full = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+    [System.Drawing.Graphics]::FromImage($full).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+    $stream = New-Object System.IO.MemoryStream
+    $full.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    Add-Content -LiteralPath (Join-Path $OutputDirectory 'zpictures.txt') -Value "PIC $name $([Convert]::ToBase64String($stream.ToArray()))"
+}
+function Mark-Window([string]$when) { Mark "${when}: visible $([Mouse]::IsWindowVisible($window)), minimised $([Mouse]::IsIconic($window)), app in front $([Mouse]::FrontProcess() -eq $app.Id)"; Save-Picture $when }
 # --- the other program
 function Start-Asker([string]$name) {
     $file = Join-Path $OutputDirectory "asker-$name.txt"
@@ -471,13 +485,14 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Test-StillBlocked 'Escape'
 
         $window = (Get-Process -Id $app.Id).MainWindowHandle
-        foreach ($case in 'window not active', 'window hidden', 'window minimised') {
+        foreach ($case in 'window not active', 'window minimised', 'window hidden') {
             switch ($case) {
                 'window not active' { $other = Start-Process notepad.exe -PassThru; Start-Sleep -Seconds 3; [Mouse]::Front($other.MainWindowHandle) }
                 'window minimised' { [Mouse]::Minimise($window) }
                 'window hidden' { [Mouse]::Close($window) }
             }
             Start-Sleep -Seconds 2
+            Mark-Window "$case before"
             Mark "tray: $([Mouse]::OpenTrayMenu($app.Id))"
             $item = $null
             $byName = New-Object System.Windows.Automation.PropertyCondition ($AE::NameProperty), 'Connect'
@@ -489,18 +504,22 @@ try {
             Check ($null -ne $item) "${case}: the tray menu has Connect"
             if ($item) {
                 $area = $item.Current.BoundingRectangle
+                Mark "item at $($area.X) $($area.Y) $($area.Width) $($area.Height)"; Save-Picture "$case menu"
                 [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+                Start-Sleep -Seconds 3; Mark-Window "$case after"
                 if ($case -eq 'window minimised') {
-                    Start-Sleep -Seconds 3; $isSmall = [Mouse]::IsIconic($window)
+                    $isSmall = [Mouse]::IsIconic($window)
                     Mark "minimised after the tray menu: $isSmall, in front: $([System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name)"
                     Check (-not $isSmall) 'window minimised, tray menu: the window comes up'
-                    if ($isSmall) { [Mouse]::Restore($window); Start-Sleep -Seconds 1 }
+                    
                 }
                 Test-Question "${case}, tray menu"
                 try { (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke() } catch { Note "  $($_.Exception.Message)" }
                 Test-StillBlocked "${case}, tray menu"
             } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
             if ($other -and -not $other.HasExited) { $other.Kill() }
+            # As a user would: starting the app again brings its window up.
+            $null = Start-Process $appExe -PassThru; Start-Sleep -Seconds 4; Mark-Window "$case, app started again"
         }
 
         $button = Find-Button $app $states 10

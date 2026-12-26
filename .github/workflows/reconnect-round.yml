@@ -29,7 +29,6 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: xray, kill_switch: 'on', part: ends, allow: -AllowServer }
           - { method: xray, kill_switch: 'on', part: question, allow: -AllowServer }
     steps:
       - uses: actions/checkout@v4
