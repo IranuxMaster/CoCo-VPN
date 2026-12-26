@@ -46,6 +46,7 @@ function vcRuntimeIsInstalled()
 function Component()
 {
     component.loaded.connect(this, Component.prototype.componentLoaded);
+    installer.installationFinished.connect(this, Component.prototype.protectLastFiles);
     installer.installationFinished.connect(this, Component.prototype.installationFinishedPageIsShown);
     installer.finishButtonClicked.connect(this, Component.prototype.installationFinished);
 }
@@ -60,6 +61,22 @@ Component.prototype.installationFinishedPageIsShown = function()
     if (installer.isInstaller() && installer.status === QInstaller.Success) {
         gui.clickButton(buttons.FinishButton);
     }
+}
+
+// CoCo: the installer writes the files of the uninstaller after all operations and moves some of them here from the folder for
+// temporary files, with the rights they had there. So the files take over the rights of the folder once more. This also runs
+// when CoCo is installed from the command line.
+Component.prototype.protectLastFiles = function()
+{
+    if (!runningOnWindows() || !installer.isInstaller() || installer.status !== QInstaller.Success) {
+        return;
+    }
+    const folder = installer.value("TargetDir").replace(/\//g, '\\');
+    installer.gainAdminRights();
+    const owner = installer.execute(icacls(), [folder, "/setowner", "*S-1-5-32-544", "/T", "/L", "/Q"]);
+    const rights = installer.execute(icacls(), [folder + "\\*", "/reset", "/T", "/L", "/Q"]);
+    installer.dropAdminRights();
+    console.log("The rights of the last files are set: " + owner[1] + ", " + rights[1]);
 }
 
 function icacls()
@@ -81,6 +98,9 @@ Component.prototype.beginInstallation = function()
     }
     const quoted = function(text) { return "'" + text.replace(/'/g, "''") + "'"; };
     const folder = installer.value("TargetDir").replace(/\//g, '\\');
+    // The installer writes its log into the installation folder at the end, also when it stops here. Until the rights of the
+    // folder are set, the log goes elsewhere, so that a refused folder stays as it was.
+    installer.setValue("LogFileName", installer.environmentVariable("SystemRoot").replace(/\\/g, '/') + "/Logs/CoCoVPN-installation.txt");
     const fixed = [COCO_FIXED_FOLDERS];
     const command = "$bytes = [byte[]]('COCO_PROTECT_FOLDERS_HEX' -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }); "
             + "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($bytes))) -Target " + quoted(folder)
@@ -94,6 +114,7 @@ Component.prototype.beginInstallation = function()
     if (code !== 0) {
         throw new Error("The rights of the installation folder cannot be set (" + code + "). " + (result.length < 1 ? "" : result[0]));
     }
+    installer.setValue("LogFileName", "InstallationLog.txt");
     console.log("The rights of the installation folder are set");
 }
 
