@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'starts')] [string]$Part)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'starts')] [string]$Part, [switch]$AllowServer)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -220,6 +220,11 @@ try {
         $servers += Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -WindowStyle Hidden
         $servers += Start-XrayServer
         Start-Sleep -Seconds 2
+        if ($AllowServer) {
+            $servers += Start-Process "$env:RUNNER_TEMP\allow.exe" -ArgumentList '-program', "`"$xrayDir\xray.exe`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
+            Start-Sleep -Seconds 2
+            Check ("$(Get-Content "$env:TEMP\allow.out")" -eq 'allowed') "the test server may be reached at any time $(Get-Content "$env:TEMP\allow.err")"
+        }
         Check (-not ($servers | Where-Object HasExited)) 'the test server runs'
         $hostPart = if ($Part -eq 'again') { ($localIp -replace '\.', '-') + '.sslip.io' } else { $localIp }
         $data = "vless://$id@${hostPart}:18443?type=tcp&security=none&encryption=none#QuickXray"

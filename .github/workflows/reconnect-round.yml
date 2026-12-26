@@ -26,10 +26,11 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 5
       matrix:
         include:
           - { method: xray, kill_switch: 'on', part: ends }
+          - { method: xray, kill_switch: 'on', part: ends, allow: -AllowServer }
           - { method: xray, kill_switch: 'on', part: question }
           - { method: xray, kill_switch: 'on', part: reconnect }
           - { method: xray, kill_switch: 'on', part: starts }
@@ -51,6 +52,7 @@ jobs:
           (cd asker && go build -o "$temp/asker.exe" .)
           if [ "${{ matrix.method }}" = xray ]; then
             (cd xray-target && go build -o "$temp/xray-target.exe" .)
+            (cd allow && go build -mod=readonly -o "$temp/allow.exe" .)
             curl -sSfL "$XRAY_URL" -o "$temp/xray.zip"
             echo "$XRAY_SHA256  $temp/xray.zip" | sha256sum -c -
             7z x -bso0 "$temp/xray.zip" "-o$temp/xray-server"
@@ -64,4 +66,4 @@ jobs:
       - name: Round
         shell: pwsh
         run: |
-          & .\.github\reconnect-round\round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }}
+          & .\.github\reconnect-round\round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }} ${{ matrix.allow }}
