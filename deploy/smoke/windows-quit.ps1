@@ -1,0 +1,300 @@
+# Part of windows-tunnel.ps1: the app is closed from its tray menu while the internet is blocked. It must ask first, in
+# front of everything, also when its window was hidden. Test-InstallWhileBlocked, which windows-smoke.ps1 calls last, does
+# the same while the installer and the uninstaller wait for the app to be closed.
+
+$quitTexts = @{
+    'en_US' = @{ Quit = 'Quit CoCo VPN'; Close = 'Close'; Stay = 'Stay'; Open = 'Close and open the internet'; Notice = 'Disconnect and unblock the internet' }
+    'fa_IR' = @{ Quit = 'خروج CoCo VPN'; Close = 'بستن'; Stay = 'می‌مانم'; Open = 'بستن و باز کردن اینترنت'; Notice = 'قطع اتصال و باز کردن اینترنت' }
+}
+
+function Add-WindowType {
+    Add-MouseType
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    if (-not ('Smoke.Window' -as [type])) {
+        Add-Type -Namespace Smoke -Name Window -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern System.IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+public static uint GetFrontProcess() { uint process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
+'@
+    }
+}
+
+# Moves the mouse to the middle of an element, as a hand does, and clicks. Windows removes the icon of a program that has
+# ended when the mouse comes over it.
+function Invoke-RealClick($area, [switch]$Right) {
+    $x = [int]($area.X + $area.Width / 2); $y = [int]($area.Y + $area.Height / 2)
+    for ($i = 8; $i -ge 0; $i--) { $null = [Smoke.Mouse]::SetCursorPos($x - 3 * $i, $y - $i); Start-Sleep -Milliseconds 25 }
+    Start-Sleep -Milliseconds 200
+    $down = if ($Right) { 8 } else { 2 }
+    [Smoke.Mouse]::mouse_event($down, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [Smoke.Mouse]::mouse_event(2 * $down, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# What $filter lets through on the right half of the taskbar and in the part behind its arrow.
+function Find-OnTaskbar([scriptblock]$filter) {
+    $everything = [System.Windows.Automation.Condition]::TrueCondition
+    $middle = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2
+    foreach ($bar in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $everything)) {
+        if ($bar.Current.ClassName -notin 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') { continue }
+        $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything) | Where-Object $filter |
+            ForEach-Object { $_.Current.BoundingRectangle } | Where-Object { $_.Width -gt 0 -and $_.X -gt $middle }
+    }
+}
+
+# Opens the app's tray menu with a right click on its icon and returns where the entry $text is. The icon has no name for
+# UI Automation, and icons of programs that were ended by force can still be there, so it tries them one after another.
+function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
+    $isIcon = { $_.Current.AutomationId -eq 'NotifyItemIcon' -and ($_.Current.Name -match '^CoCo' -or -not $_.Current.Name.Trim()) }
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
+    $next = 0
+    $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
+    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 60; $try++) {
+        $icons = @(Find-OnTaskbar $isIcon)
+        if ($icons.Count -eq 0) {
+            $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
+            if ($arrow.Count) { Invoke-RealClick $arrow[0] }
+            Start-Sleep -Seconds 2
+            $icons = @(Find-OnTaskbar $isIcon)
+            if ($icons.Count -eq 0) { continue }
+        }
+        if ($next -ge $icons.Count) { $next = 0 }
+        Invoke-RealClick $icons[$next] -Right
+        for ($i = 0; $i -lt 4; $i++) {
+            Start-Sleep -Milliseconds 300
+            foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
+                $entry = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
+                if ($entry -and $entry.Current.BoundingRectangle.Width -gt 0) {
+                    Note "  the tray menu opened at try $($try + 1), icon $($next + 1) of $($icons.Count)"
+                    return $entry.Current.BoundingRectangle
+                }
+            }
+        }
+        # An icon that is gone now has left its place to the next one.
+        if (@(Find-OnTaskbar $isIcon).Count -ge $icons.Count) { $next++ }
+    }
+    $null = Save-Screenshot 'quit-no-menu.png' -InLog
+    Note '  the tray menu of the app did not open'
+    return $null
+}
+
+# Hides the window as its close button does, and takes Quit in the tray menu. The window has to come to the front by itself.
+function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$language, [string]$case, [string]$picture) {
+    $texts = $quitTexts[$language]
+    $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+    Start-Sleep -Seconds 2
+    Check (-not $app.HasExited -and -not [Smoke.Window]::IsWindowVisible($window)) "${case}: the window is hidden and the app runs on"
+    $entry = Open-TrayMenu $app $texts.Quit
+    Check ($null -ne $entry) "${case}: the tray menu has '$($texts.Quit)'"
+    if ($null -eq $entry) { return $false }
+    Invoke-RealClick $entry
+    Start-Sleep -Seconds 2
+    # Before anything else here touches the window.
+    $front = [Smoke.Window]::GetFrontProcess()
+    $null = Save-Screenshot $picture -InLog
+    Check (-not $app.HasExited) "${case}: the app does not close without asking"
+    if ($app.HasExited) { return $false }
+    Check ([Smoke.Window]::IsWindowVisible($window)) "${case}: Quit in the tray shows the window"
+    Check ($front -eq $app.Id) "${case}: the window is in front, with the keyboard (process $front, the app is $($app.Id))"
+    $isAsked = (Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)
+    Check $isAsked "${case}: the app asks, with both answers"
+    return $isAsked
+}
+
+# The app is connected with the kill switch on, and then its tunnel ends: the internet is blocked and the message is closed.
+function Start-BlockedApp($config, [string]$localIp, [string]$language, [string]$internetIp, [string]$case) {
+    Add-WindowType
+    $conf = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+    if (-not (Test-Path -LiteralPath $conf)) { New-Item -Path $conf -Force | Out-Null }
+    $app = Start-AppForService $config $localIp $language $true
+    Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${case}: the app connected"
+    Start-Sleep -Seconds 3
+    # Still online: this also clears away the icons of programs that have ended.
+    $null = Open-TrayMenu $app $quitTexts[$language].Quit
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    @(Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'") | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    $null = Wait-TunnelGone
+    Check (Invoke-AppButton $app $quitTexts[$language].Close) "${case}: the error message can be closed"
+    Start-Sleep -Seconds 1
+    Check (-not (Test-Internet $internetIp)) "${case}: the internet is blocked"
+    return $app
+}
+
+function Get-AppWindow([System.Diagnostics.Process]$app) {
+    $app.Refresh()
+    $window = $app.MainWindowHandle
+    # The window is taller than the runner's screen: its lower end, where the question is, goes above the taskbar, without
+    # giving the window the focus.
+    $title = New-Object Smoke.Mouse+Point
+    $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr]::Zero, 0, 0, 0, 0, 0x15)
+    $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$title)
+    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 800 - $title.Y
+    $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr]::Zero, 0, [Math]::Min(0, $top), 0, 0, 0x15)
+    return $window
+}
+
+# Whatever has gone wrong before: no app, no tunnel, and the internet open.
+function Clear-BlockedApp($app, $peer, [string]$internetIp) {
+    if ($app -and -not $app.HasExited) { $app.Kill(); Wait-Exit $app }
+    Stop-Peer $peer
+    Remove-ItemProperty -LiteralPath 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf' -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
+    if ((Get-TunnelServiceCount) -gt 0) {
+        try { $service = Connect-Service; Send-Service $service @{ type = 'deactivate' }; $null = Wait-TunnelGone; $service.Pipe.Dispose() } catch { Note "  $($_.Exception.Message)" }
+    }
+    if (-not (Wait-Internet $internetIp 15)) {
+        Note '  the internet did not come back: ending the service'
+        Stop-ServiceProcesses
+    }
+}
+
+function Test-QuitWhileBlocked([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
+    foreach ($language in 'en_US', 'fa_IR') {
+        $case = "$name, $language"
+        Start-Round $case
+        $texts = $quitTexts[$language]
+        $internetIp = Get-InternetIp
+        $peer = $null; $app = $null; $watchdog = $null; $probe = $null
+        try {
+            $watchdog = Start-Watchdog 240
+            $peer = Start-Peer $peerExe $port $true
+            $app = Start-BlockedApp $peer.Config $localIp $language $internetIp $case
+            $probe = Start-Probe $internetIp
+            $window = Get-AppWindow $app
+            if (Invoke-TrayQuit $app $window $language $case "quit-question-$language.png") {
+                Check (Invoke-AppButton $app $texts.Stay) "${case}: '$($texts.Stay)' can be pressed"
+                Start-Sleep -Seconds 3
+                Check (-not $app.HasExited) "${case}: the app stays"
+                Check (Test-AppText $app $texts.Notice) "${case}: the notice is still there"
+                Check (-not (Test-Internet $internetIp)) "${case}: the internet is still blocked"
+                $null = Save-Screenshot "quit-stay-$language.png" -InLog
+                $isAsked = Invoke-TrayQuit $app $window $language "$case, the second time" "quit-again-$language.png"
+                $state = Stop-Probe $probe
+                $probe = $null
+                Check ($state.Tries -gt 0 -and $state.Successes -eq 0) "${case}: nothing answered from the internet until the user opened it"
+                if ($isAsked) {
+                    Check (Invoke-AppButton $app $texts.Open) "${case}: '$($texts.Open)' can be pressed"
+                    Check ($app.WaitForExit(15000)) "${case}: the app has closed"
+                    Check (Wait-Internet $internetIp 15) "${case}: the internet is open after that"
+                }
+            }
+            Check (-not $watchdog.HasExited) "${case}: the watchdog was not needed"
+        } catch {
+            Check $false "${case}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+        } finally {
+            if ($probe) { $null = Stop-Probe $probe }
+            Clear-BlockedApp $app $peer $internetIp
+            if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+        }
+        if ($language -eq 'en_US') {
+            Start-Round 'a break with the internet open' 120
+            Wait-OnlineBreak
+        }
+    }
+}
+
+# Clicks through the pages of the installer or the uninstaller, and of the uninstaller that the installer starts, until
+# $program closes. When it says that the app is still active, $closeApp runs once; Retry comes after that.
+function Invoke-SetupPages([System.Diagnostics.Process]$program, [int]$seconds, [scriptblock]$closeApp) {
+    $everything = [System.Windows.Automation.Condition]::TrueCondition
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $state = [pscustomobject]@{ Finished = $false; Asked = $false; SecondsAfter = 0 }
+    $names = @()
+    while ($watch.Elapsed.TotalSeconds -lt $seconds -and -not $program.HasExited) {
+        Start-Sleep -Seconds 1
+        $button = $null
+        try {
+            $programs = @($program.Id) + @(Get-Process -Name 'maintenancetool' -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $elements = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $everything) |
+                Where-Object { $_.Current.ProcessId -in $programs } | ForEach-Object { $_.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything) })
+            $names = @($elements | Where-Object { $_.Current.Name } | ForEach-Object { $_.Current.Name })
+            foreach ($wanted in '^Retry$', '^OK$', '^Yes$', '^Finish$', '^Install$', '^Uninstall$', '^Next') {
+                $button = $elements | Where-Object {
+                    $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and ($_.Current.Name -replace '&') -match $wanted -and
+                    $_.Current.IsEnabled -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+                if ($button) { break }
+            }
+            $text = if ($button) { $button.Current.Name -replace '&' }
+        } catch { Write-Host "  setup window: $($_.Exception.Message)"; continue } # pages change while they are read
+        if (-not $button) { continue }
+        if ($text -eq 'Retry' -and -not $state.Asked) {
+            $state.Asked = $true
+            $null = Save-Screenshot 'setup-app-active.png' -InLog
+            & $closeApp
+            $watch.Restart()
+        }
+        Note "  setup: pressing '$text'"
+        try { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { Write-Host "  setup window: $($_.Exception.Message)" }
+    }
+    $state.SecondsAfter = [int]$watch.Elapsed.TotalSeconds
+    $state.Finished = $program.HasExited
+    if (-not $program.HasExited) {
+        Note "  it is still open and shows: $($names -join ' | ')"
+        $null = Save-Screenshot 'setup-stuck.png' -InLog
+        $program.Kill()
+    }
+    return $state
+}
+
+# The app sits in the tray with the internet blocked when the user installs CoCo again, or uninstalls it. Both ask for the
+# app to be closed; Quit in the tray asks its question, and after the answer both go on without another wait.
+function Test-InstallWhileBlocked {
+    $name = 'installed while blocked'
+    Start-Round $name 600
+    $internetIp = Get-InternetIp
+    $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
+    $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+    $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+    $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 31892 -Action Allow
+    $peer = $null; $app = $null; $watchdog = $null
+    try {
+        Check (Install-ByHand 300) "${name}: the installer finished"
+        $script:InstallRoot = $cocoDir
+        $script:appExe = Join-Path $cocoDir "$appName.exe"
+        foreach ($step in 'installing again', 'uninstalling') {
+            $case = "$name, $step"
+            for ($i = 0; $i -lt 30 -and -not (Get-Process -Name $appName -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
+            Start-Sleep -Seconds 5
+            Check ((Get-Service -Name $serviceName).Status -eq 'Running') "${case}: the installer started the service"
+            Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Wait-OnlineBreak
+
+            $watchdog = Start-Watchdog 420
+            $peer = Start-Peer $peerExe 31892 $true
+            $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
+            $window = Get-AppWindow $app
+            $file = if ($step -eq 'uninstalling') { Join-Path $cocoDir 'maintenancetool.exe' } else { $InstallerPath }
+            $setup = Start-Process -FilePath $file -PassThru
+            $state = Invoke-SetupPages $setup 180 {
+                Check (-not (Test-Internet $internetIp)) "${case}: the internet is still blocked while it waits"
+                if (Invoke-TrayQuit $app $window 'en_US' $case "quit-$($step -replace ' ', '-').png") {
+                    Check (Invoke-AppButton $app $quitTexts['en_US'].Open) "${case}: the answer can be pressed"
+                }
+                $isClosed = $app.WaitForExit(15000)
+                Check $isClosed "${case}: the app has closed"
+                if (-not $isClosed) { $app.Kill() } # so that the rest does not go on offline
+                Check (Wait-Internet $internetIp 15) "${case}: the internet is open after that"
+            }
+            Check $state.Asked "${case}: it asks for the app to be closed"
+            Check $state.Finished "${case}: it finished"
+            Note "  MEASURE seconds of $step after the app has closed: $($state.SecondsAfter)"
+            Check (Test-Internet $internetIp) "${case}: the internet is open at the end"
+            Stop-Peer $peer
+            $peer = $null
+            $watchdog.Kill()
+        }
+        # The uninstaller's own program goes a moment after its window.
+        for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $appExe); $i++) { Start-Sleep -Seconds 1 }
+        Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) "${name}: the service is removed at the end"
+        Check (-not (Test-Path -LiteralPath $appExe)) "${name}: the app is removed at the end"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+    } finally {
+        Clear-BlockedApp $app $peer $internetIp
+        Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+        if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+        $rule | Remove-NetFirewallRule
+    }
+}

@@ -3,8 +3,9 @@
 # (componentscript.js), which a command-line install does not press, so this script starts them itself.
 # Then it connects the installed service to a throwaway peer on this machine (windows-tunnel.ps1 says what that proves).
 # During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
-# Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
+# Then it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
+# After that it is installed again and uninstalled while the app blocks the internet (windows-quit.ps1).
 # All the while, the background service may only end where a round ends it (windows-service-ends.ps1).
 # No part may take longer than its limit (windows-rounds.ps1, windows-guard.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
@@ -242,6 +243,9 @@ Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $L
 
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia
+
+# 7. Installing again and uninstalling with the app in the tray and the internet blocked
+Test-InstallWhileBlocked
 Test-ServiceEnds 'from the tunnel rounds to the end'
 
 Stop-Guard

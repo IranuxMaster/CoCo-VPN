@@ -3,12 +3,14 @@
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
 # itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, a wake-up
-# (windows-wake.ps1) and a service that starts again (windows-service-return.ps1). Not covered: the app's other
+# (windows-wake.ps1), a service that starts again (windows-service-return.ps1) and Quit in the tray while the internet is
+# blocked (windows-quit.ps1). Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
 
 . (Join-Path $PSScriptRoot 'windows-wake.ps1')
 . (Join-Path $PSScriptRoot 'windows-service-return.ps1')
+. (Join-Path $PSScriptRoot 'windows-quit.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -1242,6 +1244,9 @@ function Test-AllTunnels {
         Wait-OnlineBreak
         # It removes the imported servers.
         Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
+        Start-Round 'a break with the internet open' 120
+        Wait-OnlineBreak
+        Test-QuitWhileBlocked 'Quit while the internet is blocked' $peerExe $localIp 31892
         Start-Round 'a break with the internet open' 120
         Wait-OnlineBreak
         # Ten times, because the service must not end by itself in any of them. It removes the servers too.
