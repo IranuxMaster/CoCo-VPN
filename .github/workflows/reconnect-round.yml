@@ -14,7 +14,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  INSTALLER_ARTIFACT: '17890725491'
   XRAY_URL: https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip
   XRAY_SHA256: d004c39288ce9ada487c6f398c7c545f7d749e44bdfdd59dbc9f865afba4e1ad
   ROOTFS_URL: https://raw.githubusercontent.com/alpinelinux/docker-alpine/v3.22/x86_64/alpine-minirootfs-3.22.8-x86_64.tar.gz
@@ -29,7 +28,10 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: dnstt, kill_switch: 'on', part: reopened }
+          - { method: xray, kill_switch: 'on', part: reopened, allow: '-AllowServer', installer: '17890725491' }
+          - { method: dnstt, kill_switch: 'on', part: reopened, installer: '17891242808' }
+    env:
+      INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -62,4 +64,4 @@ jobs:
       - name: Round
         shell: pwsh
         run: |
-          & .\.github\reconnect-round\round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }} ${{ matrix.allow }}
+          & .\.github\reconnect-round\guard.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }} ${{ matrix.allow }}

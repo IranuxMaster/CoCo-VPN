@@ -1,0 +1,34 @@
+# Runs round.ps1 in a process of its own. When it takes too long, this writes down what is there, ends the round, brings
+# the network back and prints the report (encrypted).
+param([string]$InstallerPath, [string]$OutputDirectory, [string]$Method, [string]$KillSwitch, [string]$Part, [switch]$AllowServer, [int]$Seconds = 660)
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+$dns = Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses }
+$child = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -NoNewWindow -ArgumentList (@('-NoProfile', '-File', "`"$PSScriptRoot\round.ps1`"",
+    '-InstallerPath', "`"$InstallerPath`"", '-OutputDirectory', "`"$OutputDirectory`"", '-Method', $Method, '-KillSwitch', $KillSwitch, '-Part', $Part) + @(if ($AllowServer) { '-AllowServer' }))
+$null = $child.Handle
+if ($child.WaitForExit($Seconds * 1000)) { exit $child.ExitCode }
+$state = "$OutputDirectory\state.txt"
+function Save([string]$title) {
+    Add-Content $state "== $title $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+    Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'CoCo|tun2|dnstt|asker' } | ForEach-Object { Add-Content $state "process $($_.Name) $($_.Id) since $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss')) responding $($_.Responding)" }
+    Get-NetRoute -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -match '^tun2' -or $_.DestinationPrefix -in '0.0.0.0/0', '1.0.0.0/8', '128.0.0.0/1', '2000::/4' } | ForEach-Object { Add-Content $state "route $($_.DestinationPrefix) $($_.InterfaceAlias) $($_.NextHop)" }
+    Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | ForEach-Object { Add-Content $state "dns $($_.InterfaceAlias) $($_.ServerAddresses -join ',')" }
+    $online = try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 4 -NoProxy).StatusCode } catch { $_.Exception.Message }
+    Add-Content $state "online: $online"
+}
+Save 'as it is'
+Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+Get-Process -Name 'CoCoVPN' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'app ended'
+Get-Process -Name 'tun2socks', 'dnstt-client' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'tunnel programs ended'
+Get-Process -Name 'CoCoVPN-service' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'service ended'
+Get-NetRoute -ErrorAction SilentlyContinue | Where-Object InterfaceAlias -match '^tun2' | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
+$dns | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.InterfaceIndex -ServerAddresses $_.ServerAddresses -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 3; Save 'network repaired'
+Get-ChildItem $env:ProgramData -Recurse -Filter 'CoCoVPN-service*.log' -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Add-Content "$OutputDirectory\service.txt" }
+Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Dnstt|tun2|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
+Set-Content "$env:TEMP\all.log" (Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName })
+Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
+& 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.zip" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem"
+Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
+Write-Host 'measured, not finished in time'
+exit 1
