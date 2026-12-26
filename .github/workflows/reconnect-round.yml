@@ -31,8 +31,9 @@ jobs:
         include:
           - { method: xray, kill_switch: 'on', part: ends, allow: -AllowServer }
           - { method: xray, kill_switch: 'on', part: reconnect }
-          - { method: xray, kill_switch: strict, part: reconnect }
-          - { method: xray, kill_switch: strict, part: ends }
+          - { method: xray, kill_switch: strict, part: reconnect, allow: -AllowServer }
+          - { method: xray, kill_switch: strict, part: ends, allow: -AllowServer }
+          - { method: xray, kill_switch: strict, part: again, allow: -AllowServer }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
