@@ -7,7 +7,7 @@
 WebpackApiTest 20
 WebpackKeysTest 9
 WebpackShopTest 27
-DnsttUtilsTest 24
+DnsttUtilsTest 36
 DnsttProtocolTest 12
 ServerAnswerCheckTest 37
 XraySerializationTest 10

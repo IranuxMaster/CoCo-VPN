@@ -53,6 +53,11 @@ namespace amnezia::dnstt
     // shutdown usually the only ones that still reach foreign name servers), then two public DoH resolvers.
     QList<Resolver> defaultResolvers(const QStringList &systemDnsServers);
 
+    // The connection's configuration with DNS servers other than the resolver, which has its own route outside the
+    // tunnel: the ones left of "dns1" and "dns2" in their order, then a fixed one. The same change is made in the list
+    // of sites that go through the tunnel, which holds the DNS servers too. Unchanged when none is the resolver.
+    QJsonObject withDnsServersApartFrom(const QString &resolverIp, const QJsonObject &configuration);
+
     // dnstt-client arguments: "-udp ip:53 | -doh URL | -dot ip:853", "-pubkey KEY", DOMAIN, "127.0.0.1:PORT".
     QStringList clientArguments(const Resolver &resolver, const QString &publicKey, const QString &domain, int localPort);
 
