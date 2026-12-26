@@ -1,0 +1,16 @@
+# Android libraries in the APK: module, version, licence as the library's own description names it.
+# CI compares this list with Gradle's; it prints all lines when they differ.
+androidx.activity:activity-ktx	1.9.1	Apache-2.0
+androidx.biometric:biometric-ktx	1.2.0-alpha05	Apache-2.0
+androidx.camera:camera-camera2	1.5.3	Apache-2.0
+androidx.camera:camera-core	1.5.3	Apache-2.0
+androidx.camera:camera-lifecycle	1.5.3	Apache-2.0
+androidx.camera:camera-view	1.5.3	Apache-2.0
+androidx.core:core-ktx	1.13.1	Apache-2.0
+androidx.datastore:datastore-preferences	1.1.1	Apache-2.0
+androidx.fragment:fragment-ktx	1.8.2	Apache-2.0
+androidx.security:security-crypto-ktx	1.1.0-alpha06	Apache-2.0
+com.google.mlkit:barcode-scanning	17.3.0	ML Kit Terms of Service
+org.jetbrains.kotlin:kotlin-stdlib	2.1.0	Apache-2.0
+org.jetbrains.kotlinx:kotlinx-coroutines-android	1.8.1	Apache-2.0
+org.jetbrains.kotlinx:kotlinx-serialization-protobuf	1.6.3	Apache-2.0
