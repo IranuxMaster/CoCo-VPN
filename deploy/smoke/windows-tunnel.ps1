@@ -58,6 +58,9 @@ function Start-Peer([string]$peerExe, [int]$port, [bool]$awg) {
     } finally {
         Remove-Item -LiteralPath $configPath -ErrorAction SilentlyContinue
     }
+    # windows-logs.ps1 looks for these in the logs.
+    Add-LogSecret 'private key' $config.clientPrivateKey
+    Add-LogSecret 'preshared key' $config.presharedKey
     return [pscustomobject]@{ Process = $process; Config = $config; Log = (Join-Path $OutputDirectory "peer-$port.err.log") }
 }
 
@@ -564,6 +567,16 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     }
 }
 
+# Every tunnel has a process of its own from the service's program. It must end with the tunnel, or one more stays each time.
+function Test-TunnelProcessesEnded([string]$after) {
+    for ($i = 0; $i -lt 20; $i++) {
+        $count = @(Get-Process -Name $serviceName -ErrorAction SilentlyContinue).Count
+        if ($count -eq 1) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    Check ($count -eq 1) "after ${after}: only the service's own process is left (processes: $count)"
+}
+
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -577,14 +590,19 @@ function Test-AllTunnels {
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882' -Action Allow
     try {
+        Start-LogCheck
         Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false
         Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 31879 $true $false
+        Test-TunnelProcessesEnded 'two connections and a refused server'
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
+        Test-TunnelProcessesEnded 'all rounds, also those of the app'
+        Test-Logs
     } finally {
+        Stop-LogCheck
         $rule | Remove-NetFirewallRule
     }
 }

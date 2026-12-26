@@ -17,6 +17,7 @@
 #include "winsock.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QNetworkInterface>
@@ -25,6 +26,7 @@
 #include <QtEndian>
 
 #include "ipaddress.h"
+#include "core/utils/utilities.h"
 #include "leakdetector.h"
 #include "logger.h"
 #include "platforms/windows/windowsutils.h"
@@ -464,6 +466,40 @@ void WindowsFirewall::endBlock(bool removeRules) {
     disablePeerTraffic(BLOCK_ALL_PEER);
   }
   m_blockingAll = false;
+}
+
+bool WindowsFirewall::allowDnsTunnelClient() {
+  return allowTrafficForAppOnAll(
+      QDir::toNativeSeparators(Utils::executable("dnstt-client", true)),
+      MAX_WEIGHT, "Allow all for the DNS tunnel client");
+}
+
+bool WindowsFirewall::blockAfterConnection() {
+  const QList<uint64_t> previousRules =
+      m_activeRules + m_peerRules.values();
+  const QList<uint64_t> previousActiveRules = m_activeRules;
+  const QMultiMap<QString, uint64_t> previousPeerRules = m_peerRules;
+  m_activeRules.clear();
+  m_peerRules.clear();
+  if (!enableInterface(-1)) {
+    m_activeRules += previousActiveRules;
+    m_peerRules.unite(previousPeerRules);
+    return false;
+  }
+  m_blockingAll = false;
+
+  int left = 0;
+  for (const uint64_t filterID : previousRules) {
+    const DWORD result = FwpmFilterDeleteById0(m_sessionHandle, filterID);
+    if (result != ERROR_SUCCESS && result != FWP_E_FILTER_NOT_FOUND) {
+      m_activeRules.append(filterID); // for the next time
+      ++left;
+    }
+  }
+  if (left > 0) {
+    logger.error() << "Failed to remove rules of the connection:" << left;
+  }
+  return left == 0;
 }
 
 bool WindowsFirewall::allowAllTraffic() {

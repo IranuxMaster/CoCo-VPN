@@ -47,6 +47,9 @@ bool ImportUiController::extractConfigFromFile(const QString &fileName)
 #endif
     
     auto result = m_importController->extractConfigFromData(data, configFileName);
+    if (result.errorCode == ErrorCode::NoError) {
+        result.errorCode = m_importController->checkPlatformSupport(result.config);
+    }
     
     if (result.errorCode != ErrorCode::NoError) {
         emit importErrorOccurred(result.errorCode, false);
@@ -65,6 +68,9 @@ bool ImportUiController::extractConfigFromFile(const QString &fileName)
 bool ImportUiController::extractConfigFromData(QString data)
 {
     auto result = m_importController->extractConfigFromData(data);
+    if (result.errorCode == ErrorCode::NoError) {
+        result.errorCode = m_importController->checkPlatformSupport(result.config);
+    }
     
     if (result.errorCode != ErrorCode::NoError) {
         emit importErrorOccurred(result.errorCode, false);

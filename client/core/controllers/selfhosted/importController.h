@@ -63,6 +63,8 @@ public:
     int qrChunksReceived() const;
     int qrChunksTotal() const;
 
+    // An error when this platform can do nothing with the profile, so that it is refused before the user is asked about it.
+    ErrorCode checkPlatformSupport(const QJsonObject &config) const;
     void importConfig(const QJsonObject &config);
     QJsonObject processNativeWireGuardConfig(const QJsonObject &config);
 
