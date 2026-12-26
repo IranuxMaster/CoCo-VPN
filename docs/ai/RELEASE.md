@@ -11,6 +11,12 @@ release. Publishing is the owner's own step, by hand, on GitHub.
 - `APP_ANDROID_VERSION_CODE` in the same file: +1 on every release. It continues Amnezia's count (2171), so it always
   rises although the visible version started again.
 
+## Changing the workflow or its script
+
+A pull request that changes `release.yml` or `deploy/release/` runs only the first job. When the change touches a later
+step (building, signing, notes, checksums), start one rehearsal on the branch once the change is ready, and name it in
+the pull request: `gh workflow run release.yml --ref <branch>`.
+
 ## Making a draft
 
 1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian, without its
