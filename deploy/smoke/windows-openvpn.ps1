@@ -143,6 +143,19 @@ function Test-AdapterClean {
     }
 }
 
+# The service starts OpenVPN from its own copy of the profile: one while connected, which only the system and administrators
+# can open, and none afterwards, also when OpenVPN was ended by force.
+function Test-ProfileCopy([string]$when, [int]$expected) {
+    $run = Join-Path $InstallRoot 'run'
+    $count = Get-OpenVpnCopyCount
+    Check ($count -eq $expected) "${when}: the service has $expected copies of the profile ($count)"
+    foreach ($path in @($run) + @(Get-ChildItem -LiteralPath $run -File -Force -ErrorAction SilentlyContinue).FullName | Where-Object { $_ }) {
+        $others = @((Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin 'S-1-5-18', 'S-1-5-32-544' })
+        Check ($others.Count -eq 0) "${when}: only the system and administrators can open its $(if ($path -eq $run) { 'folder' } else { 'copy' })"
+    }
+}
+
 function Show-Routes {
     Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.DestinationPrefix -in '0.0.0.0/0', '0.0.0.0/1', '128.0.0.0/1', "$($guest.Address)/32", "$pageBeside/32" } |
         ForEach-Object { Note "  route $($_.DestinationPrefix) by $($_.NextHop) on '$($_.InterfaceAlias)', metric $($_.RouteMetric)+$($_.InterfaceMetric)" }
@@ -227,6 +240,7 @@ try {
     Show-Routes
     Check $isLoaded 'connected: 2 MB came whole from the page in the tunnel'
     if (-not $isLoaded) { throw 'the round needs a connection' }
+    Test-ProfileCopy 'connected' 1
     $before = (Get-GuestSeen).Direct
     Check (Test-Upload $page 5) 'connected: 2 MB went whole to it'
     Check (@([System.Net.Dns]::GetHostAddresses($name).IPAddressToString) -contains $page) 'connected: a name that only the server knows was looked up'
@@ -245,6 +259,7 @@ try {
     # Disconnected and connected again, as a user does
     Check (Invoke-AppButton $app 'Connected') 'the button disconnects'
     Check (Wait-OpenVpnGone) 'disconnected: OpenVPN has ended'
+    Test-ProfileCopy 'disconnected' 0
     Test-AdapterClean
     Stop-Stretch
     Start-Stretch
@@ -260,6 +275,7 @@ try {
             }
             Get-Process -Name 'openvpn' | Stop-Process -Force
             Check (Wait-AppText $app 'The VPN connection was lost or failed' 30) "ended by force ${i}: the app says so"
+            Test-ProfileCopy "ended by force ${i}" 0
             if ($i -eq 1) { Test-WaysShut 'ended by force' }
             Check (Invoke-AppButton $app 'Close') "ended by force ${i}: the message can be closed"
             Start-Sleep -Seconds 2
@@ -303,6 +319,7 @@ try {
             $isLoaded = Wait-Page "connection after the forced end $i" 40
             Check $isLoaded "ended by force ${i}: the page comes whole through the next connection"
             if (-not $isLoaded) { throw 'the round needs a connection' }
+            Test-ProfileCopy "connected after the forced end $i" 1
             # The service has removed the old routes, and only those
             $tunnel = (Get-TunnelAddress).InterfaceIndex
             $pairs = (Get-Route '0.0.0.0/1' $tunnel).Count, (Get-Route '128.0.0.0/1' $tunnel).Count
@@ -334,6 +351,7 @@ try {
     # Disconnected
     Check (Invoke-AppButton $app 'Connected') 'the app shows that it is connected, and can be disconnected'
     Check (Wait-OpenVpnGone) 'disconnected at the end: OpenVPN has ended'
+    Test-ProfileCopy 'disconnected at the end' 0
     Stop-Stretch $false
     Test-WaysOpen 'disconnected'
     Test-AdapterClean
