@@ -140,7 +140,7 @@ function Wait-TunnelGone {
 }
 
 function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$refused) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $peer = $null
     $service = $null
     try {
@@ -192,7 +192,7 @@ function Test-Tunnel([string]$name, [string]$peerExe, [string]$localIp, [int]$po
 
 # The server goes away for 15 s while the tunnel is in use, and comes back on the same port with the same keys.
 function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$port, [bool]$awg, [bool]$killSwitch, [bool]$holdPort) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $holder = $null
     $keysPath = Join-Path $env:TEMP "tunnel-peer-$port.keys"
     $peer = $null
@@ -234,7 +234,7 @@ function Test-Restart([string]$name, [string]$peerExe, [string]$localIp, [int]$p
 
 # The server is not there yet when the user connects: nothing listens on its port for the first 8 s.
 function Test-LateServer([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $keysPath = Join-Path $env:TEMP "tunnel-peer-$port.keys"
     $peer = $null
     $service = $null
@@ -301,7 +301,6 @@ function Wait-Internet([string]$ip, [int]$seconds) {
     return $false
 }
 
-# Ends the service, and any block with it, if a round that takes the runner offline does not finish.
 # An address outside the tunnel. Looked up once, before the first block.
 function Get-InternetIp {
     if (-not $script:internetIp) {
@@ -321,11 +320,6 @@ function Wait-Lookup([int]$seconds) {
         } catch { Start-Sleep -Milliseconds 250 }
     } while ($watch.Elapsed.TotalSeconds -lt $seconds)
     return $false
-}
-
-function Start-Watchdog([int]$seconds) {
-    return Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-Command', "`"Start-Sleep $seconds; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
 }
 
 # Presses a button of the app by its text, through Windows UI Automation, as a screen reader does.
@@ -366,7 +360,7 @@ function Test-AppText([System.Diagnostics.Process]$app, [string]$text) {
 # The app itself: it imports a profile and connects (its own command-line options), with the kill switch on as by default.
 # Then the tunnel is ended, and the screenshots show what a user sees.
 function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $peer = $null
     $app = $null
     $watchdog = $null
@@ -409,7 +403,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (Wait-Lookup 10) "${name}: names can be looked up again after that"
 
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
 
         # The same again in Persian, the language most users see.
         $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
@@ -429,7 +423,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${name}: the notice has its button in Persian"
         Check (Wait-Internet $internetIp 15) "${name}: the button ends the block again"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
 
         # The same server, but it no longer answers.
         $peer.Process.Kill()
@@ -445,7 +439,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
         Check (Test-Internet $internetIp) "${name}: a first connection that gets no answer does not block traffic"
         $app.Kill()
-        $app.WaitForExit()
+        Wait-Exit $app
 
         # A second server, whose XRay settings cannot be used (the REALITY key is not a key): the page says so.
         $link = 'vless://00000000-0000-4000-8000-000000000001@203.0.113.10:443?type=tcp&security=reality&sni=example.com&fp=chrome&pbk=not-a-key&sid=01#damaged'
@@ -479,7 +473,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
 # With the kill switch on, a reconnect that fails must keep traffic blocked until the user disconnects or a connection
 # succeeds. The runner itself is offline while traffic is blocked, so a watchdog ends the service, and the block with it.
 function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $peer = $null
     $service = $null
     $watchdog = $null
@@ -732,7 +726,7 @@ function Show-OpenVpnSteps([DateTime]$since) {
 # that cannot start.
 # The app is in Persian since Test-App, and its first two servers are the ones imported there.
 function Test-OpenVpn([string]$name, [int]$port) {
-    Note "Tunnel round: $name"
+    Start-Round $name
     $internetIp = Get-InternetIp
     $directory = Join-Path $env:TEMP 'openvpn-server'
     $address = '10.66.0.1'
@@ -766,7 +760,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $null = Save-Screenshot 'openvpn-no-answer.png' -InLog
         Check (Test-AppText $app 'سرور پاسخ نداد') "${name}: it says in Persian that the server did not answer"
         Check (Wait-Internet $internetIp 15) "${name}: the internet works after that"
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
         Check ($silent.Available -gt 0) "${name}: OpenVPN had asked the server"
 
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
@@ -789,7 +783,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         }
         Check $hasReason "${name}: it gives a reason when OpenVPN ends before it is connected"
         Check (Wait-Internet $internetIp 15) "${name}: the internet works after that as well"
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
         $silent.Dispose(); $silent = $null
 
         # The same program under another name, because this round ends every openvpn.exe. It has no network adapter.
@@ -810,7 +804,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
         Check (Invoke-AppButton $app 'متصل') "${name}: the button disconnects"
         Check (Wait-Internet $internetIp 20) "${name}: the internet works after disconnecting"
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
 
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
@@ -818,16 +812,16 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected before OpenVPN ends"
         Get-Process -Name 'openvpn' | Stop-Process -Force
         Test-OpenVpnBlock $app $internetIp "${name}, OpenVPN ended by itself" 'openvpn-ended.png'
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
 
         # OpenVPN connects again by itself, and this time a route cannot be set. The kill switch is on.
         Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: connected again"
-        $server.Kill(); $server.WaitForExit()
+        $server.Kill(); Wait-Exit $server
         $server = Start-OpenVpnServer $directory ($badRoute + $serverConfig)
         Test-OpenVpnBlock $app $internetIp "${name}, a route that cannot be set after a reconnect" 'openvpn-route-later.png'
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
 
         # The same on a first connection, which never protected anything.
         Reset-OpenVpnAddress $address
@@ -836,7 +830,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $null = Save-Screenshot 'openvpn-route-first.png' -InLog
         Check (Wait-OpenVpnGone) "${name}: OpenVPN has ended there too"
         Check (Wait-Internet $internetIp 15) "${name}: a first connection that fails does not block traffic"
-        $app.Kill(); $app.WaitForExit()
+        $app.Kill(); Wait-Exit $app
 
         # A program that is not there.
         $moved = Join-Path $program.DirectoryName 'openvpn.moved'
@@ -852,7 +846,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
         if ($silent) { $silent.Dispose() }
-        if ($server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit() }
+        if ($server -and -not $server.HasExited) { $server.Kill(); Wait-Exit $server }
         Get-Content -LiteralPath (Join-Path $directory 'server.log') -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Note "  server: $_" }
         Get-Process -Name 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force
         if ($moved -and (Test-Path -LiteralPath $moved)) { Move-Item -LiteralPath $moved -Destination $program.FullName }
@@ -886,6 +880,7 @@ function Show-ServiceEnds([DateTime]$since) {
 }
 
 function Test-AllTunnels {
+    Start-Round 'the peer for the tunnels'
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
     try { & go build -mod=readonly -o $peerExe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }

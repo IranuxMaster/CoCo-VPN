@@ -5,6 +5,7 @@
 # During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
 # Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
+# No part may take longer than its limit (windows-rounds.ps1, windows-guard.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
@@ -68,11 +69,15 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
     return $process.ExitCode
 }
 
+. (Join-Path $PSScriptRoot 'windows-rounds.ps1')
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
 
+Start-Guard
+
 # 1. Install
+Start-Round 'installation' 960
 $exit = Run 'install' $InstallerPath @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') 900
 Check ($exit -eq 0) 'installer finished with exit code 0'
 
@@ -100,6 +105,7 @@ $programText = $null
 Get-ChildItem -LiteralPath $InstallRoot -Filter '*.exe' -File | ForEach-Object { Note "  exe: $($_.Name) $($_.Length) bytes" }
 
 # 2. Service
+Start-Round 'service and app' 420
 $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
 Check ($null -ne $service) "the Windows service $serviceName is registered"
 if ($null -ne $service -and $service.Status -ne 'Running') {
@@ -154,6 +160,7 @@ Start-Sleep -Seconds 2
 try { Test-AllTunnels } catch { Check $false "VPN connection test: $($_.Exception.Message)" }
 
 # 5. Uninstall
+Start-Round 'uninstallation' 660
 $exit = Run 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
 Check ($exit -eq 0) 'uninstaller finished with exit code 0'
 Start-Sleep -Seconds 5
@@ -167,6 +174,7 @@ Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $L
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia
 
+Stop-Guard
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
     exit 1

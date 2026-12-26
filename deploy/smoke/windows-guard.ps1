@@ -1,0 +1,203 @@
+# The guard of windows-smoke.ps1 (see windows-rounds.ps1). Without -Finish it runs beside the test. With -Finish it runs once
+# after the test: when the test did not come to its end, it does the same work then, and it prints the record.
+# The record is public: no address, id or key, and of the logs only what the filter below lets through.
+param([Parameter(Mandatory)] [string]$OutputDirectory, [int]$ParentId, [switch]$Finish, [switch]$Look)
+# One question without an answer must not keep the others, or the end of the connection, from their turn.
+$ErrorActionPreference = 'Continue'
+$secondsOffline = 240
+$serviceName = 'CoCoVPN-service'
+$appName = 'CoCoVPN'
+$roundFile = Join-Path $OutputDirectory 'round.json'
+$record = Join-Path $OutputDirectory 'guard.txt'
+$hosts = Join-Path $OutputDirectory 'guard-hosts.txt'
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+function Hide([string]$text) {
+    $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>' -replace '(?i)\b([0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}\b', '<ip>'
+    return $text -replace '[A-Za-z0-9+/_=-]{24,}', '<long>'
+}
+
+function Write-Record([string]$line) {
+    $line = "[$((Get-Date).ToUniversalTime().ToString('HH:mm:ss'))] $(Hide $line)"
+    for ($i = 0; $i -lt 20; $i++) { try { Add-Content -LiteralPath $record -Value $line -Encoding utf8; return } catch { Start-Sleep -Milliseconds 100 } }
+}
+
+# Runs a Windows program with a limit; its output is not wanted, so nothing can wait for it. The answer is the exit code.
+function Invoke-Limited([string]$program, [string]$arguments, [int]$seconds) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo $program, $arguments
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    try {
+        $process = [System.Diagnostics.Process]::Start($start)
+        if ($process.WaitForExit($seconds * 1000)) { return $process.ExitCode }
+        $process.Kill()
+        return 'no end'
+    } catch { return 'no start' }
+}
+
+function Test-Online {
+    foreach ($address in @(Get-Content -LiteralPath $hosts -ErrorAction SilentlyContinue)) {
+        $client = New-Object System.Net.Sockets.TcpClient
+        try { if ($client.ConnectAsync($address, 443).Wait(3000) -and $client.Connected) { return $true } } catch { } finally { $client.Dispose() }
+    }
+    return $false
+}
+
+function Read-Shared([string]$path) {
+    $stream = New-Object System.IO.FileStream $path, 'Open', 'Read', 'ReadWrite, Delete'
+    $reader = New-Object System.IO.StreamReader $stream
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+
+function Get-OurProcesses {
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProcessName -in $appName, $serviceName -or ($_.ProcessName -in 'openvpn', 'tun2socks', 'dnstt-client' -and "$($_.Path)" -like '*\CoCo*')
+    }
+}
+
+# How things stand. In a process of its own with a limit, because any of these questions may hang; the lines before that
+# one are kept. The pipe comes last: a visitor who leaves can change what the service does.
+function Write-State {
+    Write-Record "the computer has been running for $([int]([Environment]::TickCount64 / 60000)) min"
+    foreach ($process in Get-OurProcesses) {
+        Write-Record "$($process.ProcessName) $($process.Id) runs, since $($process.StartTime.ToUniversalTime().ToString('HH:mm:ss'))"
+        if ($process.ProcessName -eq $appName) { Write-Record "  its window answers: $($process.Responding)" }
+    }
+    $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    Write-Record "the service is: $(if ($service) { $service.Status } else { 'not installed' })"
+    foreach ($adapter in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { Write-Record "adapter '$($adapter.Name)': $($adapter.OperationalStatus)" }
+    $routes = @(& route.exe print -4)
+    Write-Record "routes: $(@($routes -match '^\s+0\.0\.0\.0\s+0\.0\.0\.0\s').Count) for everything, $(@($routes -match '^\s+(0|128)\.0\.0\.0\s+128\.0\.0\.0\s').Count) for one half"
+    Write-Record "the internet can be reached: $(Test-Online)"
+    $lookup = [System.Net.Dns]::GetHostAddressesAsync('github.com')
+    Write-Record "names can be looked up: $(try { $lookup.Wait(5000) } catch { $false })"
+
+    $logs = [ordered]@{ app = Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log'; service = Join-Path $env:ProgramData 'CoCoVPN\log' }
+    foreach ($log in $logs.GetEnumerator()) {
+        $file = Get-ChildItem -LiteralPath $log.Value -Recurse -File -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+        if (-not $file) { Write-Record "the $($log.Key) has no log"; continue }
+        Write-Record "the end of the log of the $($log.Key), last written $($file.LastWriteTimeUtc.ToString('HH:mm:ss')):"
+        # No line with a configuration in it or about keys, and of the others only the beginning.
+        (Read-Shared $file.FullName) -split "`r?`n" | Where-Object { $_ -and $_ -notmatch '[{}<>]|key|cert|pass|secret|token|vpn://|vless' } | Select-Object -Last 40 |
+            ForEach-Object { $line = Hide $_; Write-Record "  | $($line.Substring(0, [Math]::Min(160, $line.Length)))" }
+    }
+
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $bitmap.Save((Join-Path $OutputDirectory "guard-$([DateTime]::UtcNow.ToString('HHmmss')).jpg"), [System.Drawing.Imaging.ImageFormat]::Jpeg)
+
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', 'cocovpn', 'InOut', 'Asynchronous'
+    try {
+        $pipe.Connect(2000)
+        $bytes = [Text.Encoding]::ASCII.GetBytes('{"type":"status"}' + "`n")
+        $null = $pipe.WriteAsync($bytes, 0, $bytes.Length).Wait(2000)
+        $answer = (New-Object System.IO.StreamReader $pipe).ReadLineAsync()
+        Write-Record "the service answers on its pipe: $($answer.Wait(5000) -and "$($answer.Result)".Contains('status'))"
+    } catch { Write-Record "the service answers on its pipe: False ($($_.Exception.GetBaseException().GetType().Name))" }
+}
+
+# The filters of the kill switch belong to the service's process and go with it.
+function Write-FilterCount([string]$when) {
+    $file = Join-Path $env:TEMP 'coco-guard-filters.xml'
+    $code = Invoke-Limited 'netsh.exe' "wfp show filters file=`"$file`" verbose=off" 25
+    $count = 'not known'
+    if (Test-Path -LiteralPath $file) {
+        $count = [regex]::Matches((Read-Shared $file), '(?i)<subLayerKey>\{?c78056ff-2bc1-4211-aadd-7f358def202d|<subLayerKey>\{?60090787-cca1-4937-aace-51256ef481f3').Count
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+    Write-Record "filters of the kill switch ${when}: $count (netsh: $code)"
+}
+
+# The app first: it would ask the service for the block again. The service is killed and not stopped, because it may hang,
+# and Windows must not start it again.
+function Stop-Connection {
+    $ends = Join-Path $env:TEMP 'coco-round-ends.txt'
+    if (Test-Path -LiteralPath $ends) { try { Add-Content -LiteralPath $ends -Value "$(Get-Date -Format o)|60" } catch { } }
+    Get-Process -Name $appName -ErrorAction SilentlyContinue | ForEach-Object { try { $_.Kill() } catch { Write-Record "the app could not be ended: $($_.Exception.Message)" } }
+    if (Get-Service -Name $serviceName -ErrorAction SilentlyContinue) {
+        Write-Record "the service is switched off: $(Invoke-Limited 'sc.exe' "config $serviceName start= disabled" 5), $(Invoke-Limited 'sc.exe' "failure $serviceName reset= 0 actions= `"`"" 5)"
+    }
+    for ($i = 0; $i -lt 10; $i++) {
+        $left = @(Get-OurProcesses)
+        if ($left.Count -eq 0 -and $i -gt 3) { break }
+        foreach ($process in $left) { try { $process.Kill() } catch { $null = Invoke-Limited 'taskkill.exe' "/F /T /PID $($process.Id)" 5 } }
+        Start-Sleep -Seconds 1
+    }
+    Write-Record "programs left: $(@(Get-OurProcesses).Count)"
+    $online = Test-Online
+    Write-Record "the internet can be reached after that: $online"
+    if (-not $online) {
+        # Never the route or the adapter of the computer itself.
+        Write-Record "routes for one half removed: $(Invoke-Limited 'route.exe' 'delete 0.0.0.0 mask 128.0.0.0' 5), $(Invoke-Limited 'route.exe' 'delete 128.0.0.0 mask 128.0.0.0' 5)"
+        $null = Invoke-Limited 'ipconfig.exe' '/flushdns' 5
+        Write-Record "the internet can be reached after that: $(Test-Online)"
+    }
+    if (-not (Test-Online)) {
+        Write-Record "the split tunnel driver is stopped: $(Invoke-Limited 'sc.exe' 'stop CoCoVPNSplitTunnel' 10)"
+        for ($i = 0; $i -lt 12 -and -not (Test-Online); $i++) { Start-Sleep -Seconds 5 }
+        Write-Record "the internet can be reached after that: $(Test-Online)"
+    }
+    Write-FilterCount 'afterwards'
+}
+
+function Invoke-Rescue([string]$reason) {
+    Write-Record "the guard steps in: $reason"
+    try { Read-Shared (Join-Path $OutputDirectory 'smoke.txt') | ForEach-Object { $_ -split "`r?`n" } | Where-Object { $_ } | Select-Object -Last 6 | ForEach-Object { Write-Record "  last line: $_" } } catch { }
+    $look = Invoke-Limited (Get-Process -Id $PID).Path "-NoProfile -File `"$PSCommandPath`" -OutputDirectory `"$OutputDirectory`" -Look" 60
+    Write-Record "looking around ended with: $look"
+    Write-FilterCount 'before'
+    Stop-Connection
+}
+
+if ($Look) {
+    Write-State
+    $Error | Select-Object -First 5 | ForEach-Object { Write-Record "no answer: $($_.Exception.Message)" }
+    exit 0
+}
+
+if ($Finish) {
+    # The guard beside the test may be at work just now.
+    $guard = if (Test-Path -LiteralPath "$roundFile.guard") { Get-Process -Id ([int](Get-Content -LiteralPath "$roundFile.guard")) -ErrorAction SilentlyContinue }
+    if ($guard -and -not $guard.WaitForExit(180000)) { $guard.Kill() }
+    $isCutOff = (Test-Path -LiteralPath $OutputDirectory) -and -not (Test-Path -LiteralPath "$roundFile.done")
+    if ($isCutOff -and -not ((Test-Path -LiteralPath $record) -and (Test-Online))) { Invoke-Rescue 'the test did not come to its end' }
+    if (-not (Test-Path -LiteralPath $record)) { Write-Host 'The guard did not have to step in.'; exit 0 }
+    Get-Content -LiteralPath $record | Write-Host
+    foreach ($picture in Get-ChildItem -LiteralPath $OutputDirectory -Filter 'guard-*.jpg') {
+        Write-Host "PICTURE-BEGIN $($picture.Name)"
+        [Convert]::ToBase64String([IO.File]::ReadAllBytes($picture.FullName)) -split '(.{4000})' | Where-Object { $_ } | Write-Host
+        Write-Host "PICTURE-END $($picture.Name)"
+    }
+    exit 1
+}
+
+foreach ($name in 'github.com', 'api.github.com') {
+    try { [System.Net.Dns]::GetHostAddresses($name) | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1 | ForEach-Object { Add-Content -LiteralPath $hosts -Value $_.IPAddressToString } } catch { }
+}
+Set-Content -LiteralPath "$roundFile.guard" -Value $PID
+$round = $null
+$handled = 0
+$since = 0.0
+$online = $clock.Elapsed.TotalSeconds
+while (-not (Test-Path -LiteralPath "$roundFile.done")) {
+    Start-Sleep -Seconds 2
+    try {
+        $now = Read-Shared $roundFile | ConvertFrom-Json
+        if ($now -and $now.number -ne $round.number) { $round = $now; $since = $clock.Elapsed.TotalSeconds }
+    } catch { } # being replaced, or not there yet
+    if (Test-Online) { $online = $clock.Elapsed.TotalSeconds }
+    $isAlone = $null -eq (Get-Process -Id $ParentId -ErrorAction SilentlyContinue)
+    $seconds = [int]($clock.Elapsed.TotalSeconds - $since)
+    $offline = [int]($clock.Elapsed.TotalSeconds - $online)
+    $reason = if ($isAlone) { 'the test is gone' }
+        elseif ($round -and $round.number -ne $handled -and $seconds -gt $round.seconds) { "$seconds s in this part" }
+        elseif ($round -and $round.number -ne $handled -and $offline -gt $secondsOffline) { "$offline s offline" }
+    if (-not $reason) { continue }
+    if ((Test-Path -LiteralPath "$roundFile.done")) { break }
+    Invoke-Rescue "$($round.name): $reason"
+    if ($isAlone) { break }
+    $handled = $round.number
+    $online = $clock.Elapsed.TotalSeconds
+}

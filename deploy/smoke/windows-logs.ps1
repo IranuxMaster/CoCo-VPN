@@ -62,7 +62,7 @@ function Start-LogCheck {
     $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
     for ($i = 0; $i -lt 60 -and ((Get-LogLength 'app') -eq 0 -or @(Read-Logs 'service').Count -eq 0); $i++) { Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
-    if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    if (-not $app.HasExited) { $app.Kill(); Wait-Exit $app }
     $script:logLengthBefore = @{}
     foreach ($who in $logFolders.Keys) {
         $script:logLengthBefore[$who] = Get-LogLength $who
