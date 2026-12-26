@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'starts')] [string]$Part, [switch]$AllowServer)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'closed', 'starts')] [string]$Part, [switch]$AllowServer)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -184,6 +184,16 @@ function Reset-OpenVpnAddress([string]$address) {
     for ($i = 0; $i -lt 20 -and (Get-NetIPAddress -IPAddress $address).AddressState -ne 'Preferred'; $i++) { Start-Sleep -Milliseconds 500 }
 }
 
+# What the screen shows, for the encrypted report only.
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+function Save-Picture([string]$name) {
+    $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $full = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+    [System.Drawing.Graphics]::FromImage($full).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+    $stream = New-Object System.IO.MemoryStream
+    $full.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    Add-Content -LiteralPath (Join-Path $OutputDirectory 'zpictures.txt') -Value "PIC $name $([Convert]::ToBase64String($stream.ToArray()))"
+}
 # --- the other program
 function Start-Asker([string]$name) {
     $file = Join-Path $OutputDirectory "asker-$name.txt"
@@ -413,6 +423,44 @@ try {
         $asker.Process.Kill()
     }
 
+    if ($Part -eq 'closed') {
+        # The app was ended, its server went away, and the app is opened again: is there a way out for the user?
+        $asker = Start-Asker 'closed'; $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$serviceName'").ProcessId
+        Start-Sleep -Seconds 2
+        $app.Kill(); $app.WaitForExit(); Mark 'app ended'
+        Stop-Server
+        Start-Sleep -Seconds 5
+        $app = Start-App @(); $button = Find-Button $app $states 60
+        Start-Sleep -Seconds 5; $app.Refresh()
+        Save-Picture 'opened-again'
+        Check ($null -ne $button -and $app.Responding) "opened again: the app's window answers, the button says '$($button.Current.Name)'"
+        $from = Get-Now; Press $button
+        $null = Watch-Button $button 'Connect' 5 -Not
+        $deadline = (Get-Date).AddSeconds(120)
+        while ($button.Current.Name -notin 'Connect', 'Connected' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $failed = Get-Now; Start-Sleep -Seconds 4; $app.Refresh()
+        Save-Picture 'after-the-failed-start'
+        Check ($button.Current.Name -eq 'Connect') "no server: the start ends after $([int](($failed - $from) / 1000)) s, the button says '$($button.Current.Name)'"
+        Check ($app.Responding) "no server: the app's window answers"
+        if (Wait-AppText $app 'ErrorCode' 1) { $close = Find-Button $app @('Close') 5; if ($close) { Press $close; Start-Sleep -Seconds 1; Save-Picture 'message-closed' } }
+        $leave = Find-Button $app @($unblock) 10
+        Check ($null -ne $leave) 'no server: the notice with its button is there'
+        Mark "blocked: $((Get-Answers $asker $failed (Get-Now)).Other.Count) answers from outside"
+        $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+        Check ($service.State -eq 'Running' -and $service.ProcessId -eq $servicePid) 'no server: the service runs, as the same process'
+        $length = (Get-Item -LiteralPath $serviceLog).Length; $pressed = Get-Now
+        if ($leave) { Press $leave }
+        Check (Wait-Internet $internetIp 15) 'the button opens the internet'
+        Start-Sleep -Seconds 3; $app.Refresh(); $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+        Save-Picture 'after-the-button'
+        Check ((Get-Item -LiteralPath $serviceLog).Length -gt $length -and $service.State -eq 'Running' -and $service.ProcessId -eq $servicePid) 'the service answered: it did what the button asked'
+        Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -gt 0) 'the other program gets its page'
+        Check ($app.Responding -and $button.Current.Name -eq 'Connect' -and (Wait-AppText $app $unblock 3 -Not)) "the notice is gone and the app's window answers"
+        $left = @(Get-Process -Name 'tun2socks', 'dnstt-client' -ErrorAction SilentlyContinue | ForEach-Object Name) + @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2' } | ForEach-Object Name)
+        Check ($left.Count -eq 0) "nothing of the connection is left$(if ($left) { ": $($left -join ', ')" })"
+        $asker.Process.Kill()
+    }
+
     if ($Part -eq 'reopened') {
         function Get-Left { @(Get-Process -Name 'tun2socks', 'dnstt-client', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object Name) + @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2' } | ForEach-Object Name) + @(Get-NetRoute -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -in '2000::/4', '1.0.0.0/8', '128.0.0.0/1' } | ForEach-Object DestinationPrefix) }
         $asker = Start-Asker 'reopened'
@@ -434,6 +482,7 @@ try {
             Note "  internet without a connection: $(Test-Internet $internetIp)"
         }
         Check ($state -eq 'Connected') 'app opened again: it connects'
+        $app.Refresh(); Save-Picture 'opened-again'; Check ($app.Responding) "app opened again: the app's window answers"
         if ($state -eq 'Connected') { Check ((Get-Answers $asker $ended (Get-Now)).Tunnel -gt 0) 'app opened again: the other program gets its page through the tunnel' }
         if ($state -eq 'Connected') { Press $button; Check ((Watch-Button $button 'Connect' 30) -gt 0) 'app opened again: it disconnects' }
         for ($i = 0; $i -lt 20 -and @(Get-Left).Count; $i++) { Start-Sleep -Milliseconds 500 }

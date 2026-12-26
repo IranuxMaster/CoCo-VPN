@@ -18,6 +18,33 @@ function Save([string]$title) {
 }
 Save 'as it is'
 Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+# Does the app still give the user a way out? Its window, the notice with its button, what the button does, the service.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+function Save-Picture([string]$name) {
+    $all = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $full = New-Object System.Drawing.Bitmap $all.Width, $all.Height
+    [System.Drawing.Graphics]::FromImage($full).CopyFromScreen($all.Location, [System.Drawing.Point]::Empty, $all.Size)
+    $stream = New-Object System.IO.MemoryStream; $full.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    Add-Content "$OutputDirectory\zpictures.txt" "PIC $name $([Convert]::ToBase64String($stream.ToArray()))"
+}
+Save-Picture 'guard-as-it-is'
+$service = Get-CimInstance Win32_Service -Filter "Name='CoCoVPN-service'"; Add-Content $state "service $($service.State) $($service.ProcessId)"
+foreach ($app in @(Get-Process -Name 'CoCoVPN' -ErrorAction SilentlyContinue)) {
+    Add-Content $state "window answers: $($app.Responding)"
+    # In a job, because reading an app that hangs can take for ever.
+    $job = Start-ThreadJob -ArgumentList $app.Id -ScriptBlock {
+        param($id)
+        $AE = [System.Windows.Automation.AutomationElement]
+        $ofApp = New-Object System.Windows.Automation.PropertyCondition ($AE::ProcessIdProperty), $id
+        $seen = @($AE::RootElement.FindAll('Children', $ofApp) | ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } | Where-Object { $_.Current.Name -and -not $_.Current.IsOffscreen })
+        $seen | ForEach-Object { "text $($_.Current.Name)" }
+        $button = $seen | Where-Object { $_.Current.Name -eq 'Disconnect and unblock the internet' } | Select-Object -First 1
+        "notice with its button: $($null -ne $button)"
+        if ($button) { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); 'button pressed' }
+    }
+    $null = Wait-Job $job -Timeout 30; Receive-Job $job -ErrorAction SilentlyContinue | Add-Content $state; Add-Content $state "read: $($job.State)"
+}
+Start-Sleep -Seconds 10; Save-Picture 'guard-after-the-button'; Save 'after the button'
 Get-Process -Name 'CoCoVPN' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'app ended'
 Get-Process -Name 'tun2socks', 'dnstt-client' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'tunnel programs ended'
 Get-Process -Name 'CoCoVPN-service' -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 3; Save 'service ended'

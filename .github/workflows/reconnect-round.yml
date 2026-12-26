@@ -3,14 +3,14 @@ name: Reconnect round
 
 on:
   push:
-    branches: [claude/measure-reconnect]
+    branches: [claude/measure-closed]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: reopened-round
+  group: closed-round
   cancel-in-progress: false
 
 env:
@@ -28,7 +28,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: xray, kill_switch: 'on', part: reopened, allow: '-AllowServer', installer: '17890725491' }
+          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17891242808' }
           - { method: dnstt, kill_switch: 'on', part: reopened, installer: '17891242808' }
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
