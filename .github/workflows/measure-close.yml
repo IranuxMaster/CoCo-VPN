@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        round: [round, ends]
+        round: [ends, install]
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4

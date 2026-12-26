@@ -250,6 +250,7 @@ function Get-Texts([int]$process) {
 function Invoke-EndTask {
     $isWindow = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'TaskManagerWindow'
     $everything = [System.Windows.Automation.Condition]::TrueCondition
+    $isPictured = $false
     Start-Process taskmgr.exe
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt 25) {
@@ -258,17 +259,24 @@ function Invoke-EndTask {
             $manager = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $isWindow)
             if (-not $manager) { continue }
             $all = @($manager.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything))
-            $row = $all | Where-Object { $_.Current.Name -match '^CoCo ?VPN' -and $_.Current.BoundingRectangle.Width -gt 0 -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+            # The list moves while it settles, so the row is chosen by what it is and not by where it was.
+            if ($watch.Elapsed.TotalSeconds -lt 8) { continue }
+            $row = $all | Where-Object { $_.Current.Name -match '^CoCo VPN( \(\d+\))?$' -and $_.GetSupportedPatterns() -contains [System.Windows.Automation.SelectionItemPattern]::Pattern } | Select-Object -First 1
             if (-not $row) { continue }
-            Note "  Task Manager: the row '$($row.Current.Name)' ($($row.Current.ControlType.ProgrammaticName))"
-            $area = $row.Current.BoundingRectangle
-            Invoke-RealClick ([pscustomobject]@{ X = $area.X + 60; Y = $area.Y; Width = 4; Height = $area.Height })
+            $choice = $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+            $choice.Select()
             Start-Sleep -Milliseconds 700
-            $null = Save-Screenshot 'end-task-row.png' -InLog
             $button = @($manager.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything)) |
-                Where-Object { $_.Current.Name -match '^End task' -and $_.Current.IsEnabled -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+                Where-Object { $_.Current.Name -match '^End task' -and $_.Current.IsEnabled -and $_.GetSupportedPatterns() -contains [System.Windows.Automation.InvokePattern]::Pattern } | Select-Object -First 1
             if (-not $button) { Note '  Task Manager: no "End task" that can be pressed'; continue }
-            Invoke-RealClick $button.Current.BoundingRectangle
+            if (-not $isPictured) { $null = Save-Screenshot 'end-task-row.png' -InLog; $isPictured = $true }
+            $chosen = @($manager.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything) | Where-Object {
+                $_.GetSupportedPatterns() -contains [System.Windows.Automation.SelectionItemPattern]::Pattern -and
+                $_.Current.ControlType -eq $row.Current.ControlType -and
+                $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } | ForEach-Object { $_.Current.Name })
+            if ($chosen.Count -ne 1 -or $chosen[0] -notmatch '^CoCo VPN( \(\d+\))?$') { Note "  Task Manager: chosen is '$($chosen -join "', '")'"; continue }
+            Note "  Task Manager: 'End task' for '$($chosen[0])'"
+            $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
             return $true
         } catch { Write-Host "  Task Manager: $($_.Exception.Message)" }
     }
@@ -317,10 +325,35 @@ try {
     Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
 
-    Invoke-Case 'taskkill without force' $true {
+    Invoke-Case 'the question behind, by the taskbar' $true {
         param($window, $case)
         Set-Behind $app $window $case
-        & taskkill.exe /PID $app.Id 2>&1 | ForEach-Object { Note "  taskkill: $_" }
+        Send-Close $window
+        Start-Sleep -Seconds 2
+        Write-State $app $window "$case, before"
+        Note "  the app shows: $(Get-Texts $app.Id)"
+        $bar = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children,
+            (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'Shell_TrayWnd'))
+        $button = $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.Name -match '^CoCo VPN' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.AutomationId -ne 'NotifyItemIcon' } | Select-Object -First 1
+        Check ($null -ne $button) "${case}: the app has a button in the taskbar"
+        if ($button) {
+            Invoke-RealClick $button.Current.BoundingRectangle
+            $null = [Smoke.Mouse]::SetCursorPos(500, 5)
+            Start-Sleep -Seconds 2
+            $null = Save-Screenshot 'close-by-the-taskbar.png' -InLog
+            Write-State $app $window "$case, after"
+            Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the window is in front"
+            Check ((Get-TextCount $stay) -eq 1) "${case}: the question is still there"
+            $focus = try { [System.Windows.Automation.AutomationElement]::FocusedElement.Current } catch { }
+            Check ($focus -and $focus.ProcessId -eq $app.Id -and $focus.Name -eq $stay) "${case}: the keyboard is on '$stay' (it is on '$($focus.Name)')"
+        }
+        Check (-not (Test-Internet $internetIp)) "${case}: the internet is still blocked"
+    }
+    Invoke-Case 'an installer asks for the files' $true {
+        param($window, $case)
+        Set-Behind $app $window $case
+        Note "  Restart Manager: $([RestartManager]::Ask($app))"
         Write-End $window $case
     }
     foreach ($isBlocked in $false, $true) {
@@ -328,12 +361,6 @@ try {
             param($window, $case)
             try { if (Invoke-EndTask) { Write-End $window $case } } finally { Get-Process -Name Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force }
         }
-    }
-    Invoke-Case 'an installer asks for the files' $true {
-        param($window, $case)
-        Set-Behind $app $window $case
-        Note "  Restart Manager: $([RestartManager]::Ask($app))"
-        Write-End $window $case
     }
 } catch {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
