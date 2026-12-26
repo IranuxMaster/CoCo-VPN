@@ -410,7 +410,9 @@ ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int l
 {
     const QString program = Utils::executable(QStringLiteral("dnstt-client"), true);
 #ifdef Q_OS_WIN
-    Utils::killProcessByName(program); // one that was left by an app that ended while connected
+    // What an app that ended while connected has left. The tunnel first, because it needs this program.
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) { iface->xrayStop().waitForFinished(); });
+    Utils::killProcessByName(program);
 #endif
     m_dnsttProcess.reset(new QProcess());
     m_dnsttProcess->setProgram(program);

@@ -126,14 +126,19 @@ bool Xray::startXray(const QString &cfg)
     return true;
 }
 
-void Xray::endLeftTunnel()
+// Without XRay its routes lead nowhere. The app that has started it ends it too; this is for one that was left.
+static void endTun2Socks()
 {
 #ifdef Q_OS_WIN
-    // First, because its routes lead to that XRay. A start that fails after this leaves the internet working.
     if (Utils::killProcessByName(Utils::tun2socksPath())) {
         Router::StartRoutingIpv6();
     }
 #endif
+}
+
+void Xray::endLeftTunnel()
+{
+    endTun2Socks();
     if (m_isConfigured) {
         qDebug() << "[xray] ending the one of an earlier connection";
         stopXray();
@@ -143,6 +148,7 @@ void Xray::endLeftTunnel()
 bool Xray::stopXray()
 {
     qDebug() << "Xray::stopXray()";
+    endTun2Socks();
     bool success = true;
     m_isConfigured = false;
     if (auto err = amnezia_xray_stop(); err != nullptr) {

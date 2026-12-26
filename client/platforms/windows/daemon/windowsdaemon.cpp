@@ -79,6 +79,12 @@ bool WindowsDaemon::activate(const InterfaceConfig& config) {
   openSplitTunnel(config);
 
   QScopedValueRollback<bool> activating(m_activating, true);
+  // A block has replaced the rules of a tunnel that is still up, and only a new
+  // interface brings them back.
+  if (isTrafficBlocked() && hasTunnel() && !deactivate(false)) {
+    emit activationFailure();
+    return false;
+  }
   if (!Daemon::activate(config)) {
     return false;
   }

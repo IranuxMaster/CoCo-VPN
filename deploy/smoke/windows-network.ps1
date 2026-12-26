@@ -275,6 +275,7 @@ try {
     $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (UDP)' -Direction Inbound -Protocol UDP -LocalPort 31892 -Action Allow
     $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (TCP)' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
     $server = if ($Method -eq 'XRay') { Start-XrayServer } else { Start-AwgServer }
+    $other = if ($Method -eq 'XRay') { Start-AwgServer } else { Start-XrayServer }
     Test-ProbesSee 'before the connection'
 
     # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
@@ -349,7 +350,6 @@ try {
 
     # The same with another method. The routes of the tunnel that is left would win against those of the new one.
     if ($Method -eq 'XRay') {
-        $other = Start-AwgServer
         Start-Sleep -Seconds 2
         Check (Invoke-AppButton $app 'Connect') 'the app connects with XRay again'
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay again'
@@ -382,7 +382,6 @@ try {
         Test-ProbesSee 'after the failed connection'
         Test-NothingLeft
     } else {
-        $other = Start-XrayServer
         Start-Sleep -Seconds 2
         Check (Invoke-AppButton $app 'Connect') 'the app connects with AmneziaWG again'
         Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through AmneziaWG again'

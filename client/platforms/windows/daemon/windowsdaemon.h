@@ -29,7 +29,6 @@ class WindowsDaemon final : public Daemon {
   bool deactivateForReconnect() override;
   void failActivation() override;
   bool isTrafficBlocked() const override;
-  bool hasTunnel() const { return !m_connections.isEmpty(); }
   void clientsGone() override;
   int appSplitTunnelState() const override;
 
