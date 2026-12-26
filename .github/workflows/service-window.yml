@@ -1,0 +1,34 @@
+# Temporary, never merged: asks the Wi-Fi service of the Windows runner, as SYSTEM in session 0, what the app's service asks it.
+name: Wi-Fi service probe
+
+on:
+  push:
+    branches: [claude/measure-wifi-service]
+    paths: ['.github/workflows/service-window.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  Probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          function Ask([string]$title) {
+              $out = Join-Path $env:TEMP "$([guid]::NewGuid().ToString('n')).txt"
+              $act = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\deploy\smoke\session0-windows.ps1`" -Action list -ServicePid $PID -Out `"$out`""
+              Register-ScheduledTask -TaskName CoCoProbe -Action $act -User SYSTEM -RunLevel Highest -Force | Out-Null
+              Start-ScheduledTask -TaskName CoCoProbe
+              for ($i = 0; $i -lt 120 -and -not (Test-Path $out); $i++) { Start-Sleep -Milliseconds 250 }
+              Write-Host "== $title; wlansvc $((Get-Service wlansvc).Status)"
+              Get-Content $out -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Wlan|error' }
+          }
+          Write-Host "Wireless feature: $((Get-WindowsFeature Wireless-Networking -ErrorAction SilentlyContinue).InstallState)"
+          Ask 'as the runner comes'
+          Set-Service wlansvc -StartupType Manual; Start-Service wlansvc
+          Ask 'right after the start'
+          Start-Sleep -Seconds 20
+          Ask '20 s later'

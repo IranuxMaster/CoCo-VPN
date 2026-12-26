@@ -18,10 +18,20 @@ public static class Session0 {
     [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("wlanapi.dll")] static extern uint WlanOpenHandle(uint v, IntPtr r, out uint n, out IntPtr h);
     [DllImport("wlanapi.dll")] static extern uint WlanRegisterNotification(IntPtr h, uint src, bool ignore, IntPtr cb, IntPtr ctx, IntPtr r, out uint prev);
+    delegate void WlanCallback(IntPtr data, IntPtr context);
+    [DllImport("wlanapi.dll")] static extern uint WlanRegisterNotification(IntPtr h, uint src, bool ignore, WlanCallback cb, IntPtr ctx, IntPtr r, out uint prev);
+    [DllImport("wlanapi.dll")] static extern uint WlanEnumInterfaces(IntPtr h, IntPtr r, out IntPtr list);
+    static WlanCallback callback = (d, c) => { };
+    // Each source of notices by itself, as the service asks for them: 0x10 is MSM.
     public static string Wlan() {
         uint n; IntPtr h; uint prev;
         uint open = WlanOpenHandle(2, IntPtr.Zero, out n, out h);
-        return "WlanOpenHandle " + open + (open == 0 ? ", WlanRegisterNotification " + WlanRegisterNotification(h, 0, true, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out prev) : "");
+        var text = "WlanOpenHandle " + open + ", version " + n;
+        if (open != 0) return text;
+        foreach (uint source in new uint[] { 0x10, 0x8, 0x20, 0xFFFF, 0 })
+            text += "; WlanRegisterNotification 0x" + source.ToString("x") + ": " + WlanRegisterNotification(h, source, true, source == 0 ? null : callback, IntPtr.Zero, IntPtr.Zero, out prev);
+        IntPtr list; uint e = WlanEnumInterfaces(h, IntPtr.Zero, out list);
+        return text + "; WlanEnumInterfaces " + e + (e == 0 ? ", interfaces " + Marshal.ReadInt32(list) : "");
     }
     public static List<KeyValuePair<IntPtr, string>> Windows(uint wanted) {
         var found = new List<KeyValuePair<IntPtr, string>>();
@@ -46,8 +56,8 @@ public static class Session0 {
         $lines += $windows | ForEach-Object { "  $($_.Value)" }
     } else {
         $power = @($windows | Where-Object { $_.Value -eq 'PowerMonitorClass | Power Monitor' })
-        # WM_POWERBROADCAST, PBT_APMRESUMESUSPEND
-        $lines += if ($power.Count -eq 1) { "sent: $([Session0]::PostMessageW($power[0].Key, 0x218, [IntPtr]7, [IntPtr]::Zero))" } else { 'no Power Monitor window' }
+        # WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC
+        $lines += if ($power.Count -eq 1) { "sent: $([Session0]::PostMessageW($power[0].Key, 0x218, [IntPtr]18, [IntPtr]::Zero))" } else { 'no Power Monitor window' }
     }
 } catch { $lines += "error: $($_.Exception.Message)" }
 Set-Content -LiteralPath "$Out.tmp" -Value $lines
