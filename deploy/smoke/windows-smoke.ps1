@@ -30,7 +30,16 @@ $isLaterPart = $Part -notin 'all', 'app'
 if (-not $isLaterPart) { Set-Content -LiteralPath $report -Value "Windows smoke test of $([IO.Path]::GetFileName($InstallerPath)), $(Get-Date -Format s)" -Encoding utf8 }
 $failures = New-Object System.Collections.Generic.List[string]
 
-function Note([string]$line) { Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8 }
+# GitHub stores the log of a running step in pieces of about 2.1 MB. With FILL_LOG set, lines without a meaning make a piece full
+# about once a minute.
+$fillClock = [System.Diagnostics.Stopwatch]::StartNew()
+$fillBytes = [byte[]]::new(3000)
+function Note([string]$line) {
+    Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8
+    if (-not $env:FILL_LOG -or $fillClock.Elapsed.TotalSeconds -lt 50) { return }
+    for ($i = 0; $i -lt 560; $i++) { [Random]::Shared.NextBytes($fillBytes); Write-Host ([Convert]::ToBase64String($fillBytes)) }
+    $fillClock.Restart()
+}
 function Check([bool]$passed, [string]$what) {
     if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) }
 }
