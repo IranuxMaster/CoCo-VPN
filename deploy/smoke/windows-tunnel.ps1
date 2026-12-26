@@ -1243,6 +1243,7 @@ function Test-AllTunnels {
         Wait-OnlineBreak
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        Test-LostServer 'the server goes silent while connected' $peerExe $localIp 31881
         Start-Round 'a break with the internet open' 120
         Wait-OnlineBreak
         # It removes the imported servers.
