@@ -3,14 +3,14 @@ name: DNS measure batch
 
 on:
   push:
-    branches: [claude/measure-batch]
+    branches: [claude/measure-lost]
 
 permissions:
   contents: write # its encrypted report, on a branch of its own
   actions: read
 
 concurrency:
-  group: dns-batch-final
+  group: dns-lost-5
   cancel-in-progress: true
 
 env:
@@ -25,26 +25,13 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 15
+      max-parallel: 19
       matrix:
         include:
-          - { method: wireguard, card: 25, case: same, copy: 1 }
-          - { method: awg, card: 25, case: same, copy: 1 }
-          - { method: xray, card: 25, case: same, copy: 1 }
-          - { method: dnstt, card: 25, case: same, copy: 1 }
-          - { method: wireguard, card: 25, case: other, copy: 1 }
-          - { method: awg, card: 25, case: other, copy: 1 }
-          - { method: xray, card: 25, case: other, copy: 1 }
-          - { method: dnstt, card: 25, case: other, copy: 1 }
-          - { method: openvpn, card: 25, case: same, copy: 1 }
-          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9, copy: 1 }
-          - { method: openvpn, card: 25, case: same, own: 'true', copy: 1 }
-          - { method: openvpn, card: 25, case: other, copy: 1 }
-          - { method: awg, card: 5, case: all, copy: 1 }
-          - { method: awg, card: 25, case: all, copy: 1 }
-          - { method: dnstt, card: 5, case: all, copy: 1 }
+          - { method: dnstt, card: 25, case: other, copy: 1, records: claude/measure-smoke-once }
+          - { method: dnstt, card: 25, case: other, copy: 2, records: claude/measure-installer }
     env:
-      INSTALLER_ARTIFACT: 'TO-BE-FILLED'
+      INSTALLER_ARTIFACT: '17897627465'
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -61,6 +48,7 @@ jobs:
         run: |
           temp="$(cygpath -u "$RUNNER_TEMP")"
           (cd asker && go build -o "$temp/asker.exe" .)
+          [ -z "${{ matrix.records }}" ] || (cd beacon && go build -mod=readonly -o "$temp/beacon.exe" .)
           case "${{ matrix.method }}" in
             xray*)
               (cd xray-target && go build -o "$temp/xray-target.exe" .)
@@ -82,6 +70,7 @@ jobs:
         env:
           REPORT_TOKEN: ${{ github.token }}
           COPY: ${{ matrix.copy }}
+          BEACON_BRANCH: ${{ matrix.records }}
         run: |
           $env:RUNNER_TRACKING_ID = ''
           $null = Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', '.github\dns-round\clock.ps1', '-Name', "clock-${{ matrix.method }}-${{ matrix.case }}${{ matrix.own && '-own' }}${{ matrix.allowed && '-allowed' }}-${{ matrix.copy }}-$env:GITHUB_RUN_ID", '-Directory', "$env:RUNNER_TEMP\round"
