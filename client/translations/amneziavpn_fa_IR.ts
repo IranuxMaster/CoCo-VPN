@@ -5204,6 +5204,11 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="161"/>
+        <source>To use CoCo VPN you need your own server (VPS), or a key from someone you trust.</source>
+        <translation>برای استفاده از ⁦CoCo VPN⁩ به یک سرور شخصی (⁦VPS⁩) یا کلیدی از کسی که به او اعتماد دارید نیاز دارید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSetupWizardConfigSource.qml" line="161"/>
         <source>Insert the key, add a configuration file or scan the QR-code</source>
         <translation>کلید را وارد کنید، فایل پیکربندی را اضافه کنید یا کد ⁦QR⁩ را اسکن کنید</translation>
     </message>
