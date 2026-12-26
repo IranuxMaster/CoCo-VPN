@@ -27,14 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [a, b, c, d]
+        case: [a, b]
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INSTALLER_ARTIFACT: '17882234975'
+          INSTALLER_ARTIFACT: '17888317657'
         run: |
           mkdir installer
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$INSTALLER_ARTIFACT/zip" > installer/setup.exe

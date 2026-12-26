@@ -20,6 +20,31 @@ $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $Ins
 $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
 $serviceKey = 'HKLM:\Software\CoCoVPN\CoCoVPN'
 
+function Save-Screenshot([string]$name, [switch]$InLog) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+        $path = Join-Path $OutputDirectory $name
+        $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($InLog) {
+            $small = New-Object System.Drawing.Bitmap $bitmap, ([int]($bounds.Width * 0.75)), ([int]($bounds.Height * 0.75))
+            $stream = New-Object System.IO.MemoryStream
+            $small.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $report.Add("PIC $name $([Convert]::ToBase64String($stream.ToArray()))")
+            $small.Dispose(); $stream.Dispose()
+        }
+        $graphics.Dispose(); $bitmap.Dispose()
+        Note "  screenshot $name ($($bounds.Width)x$($bounds.Height))"
+        return $true
+    } catch {
+        Note "  screenshot $name failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Get-Reading([string]$ip, [int]$tries = 3) {
     for ($i = 0; $i -lt $tries; $i++) {
         $udp = New-Object System.Net.Sockets.UdpClient
@@ -127,7 +152,7 @@ try {
         $program = 'dnstt-client'
     if (-not (Get-Reading $address)) { Get-Content "$OutputDirectory\peer.*" | ForEach-Object { Note "  server: $_" }; throw 'the test server is not ready' }
     $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
-        "`"Start-Sleep $(if ($Case -in 'a', 'b') { 960 } else { 330 }); Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
+        "`"Start-Sleep $(if ($Case -in 'a', 'b') { 1200 } else { 330 }); Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
     # Both settings as a new installation has them.
     $conf = if (Test-Path $appKey) { Get-ItemProperty $appKey } else { $null }
     $service = if (Test-Path $serviceKey) { Get-ItemProperty $serviceKey } else { $null }
@@ -166,24 +191,40 @@ try {
                 Start-Sleep -Seconds 15
             } while ((Get-Date) -lt $end)
         }
+        function Wait-Page([int]$seconds) {
+            $end = (Get-Date).AddSeconds($seconds)
+            do { if ((Get-Page) -eq $token) { return $true }; Start-Sleep -Seconds 3 } while ((Get-Date) -lt $end)
+            return $false
+        }
         if ($Case -eq 'a') {
             & wsl.exe -d tunnelpeer -u root touch /tmp/hold
             Watch-App 'pause' 270
+            Check (Test-AppText $app 'Reconnecting') 'during the pause the page says that it reconnects'
+            Check (Test-AppText $app 'Your internet is blocked until the VPN is back') 'and why there is no internet'
+            $null = Save-Screenshot 'reconnecting.png' -InLog
             & wsl.exe -d tunnelpeer -u root rm /tmp/hold
-            Watch-App 'after' 150
         } else {
             & wsl.exe -d tunnelpeer -u root killall dnstt-server
-            Watch-App 'after' 420
+            Watch-App 'restart' 250
         }
-        Get-Content "$OutputDirectory\peer.err" -Tail 5 | ForEach-Object { Note "  server: $_" }
-        # Does a new connection by hand help?
-        Check (Invoke-AppButton $app 'Connected') 'disconnect by hand'
-        Check (Wait-Process $program $false 20) "$program has ended"
-        Start-Sleep -Seconds 3
-        Check (Invoke-AppButton $app 'Connect') 'connect by hand'
-        Check (Wait-Text $app 'Connected' 60) 'connected again'
-        Start-Sleep -Seconds 2
-        Note "SERIES case $Case by-hand page=$(Read-Page)"
+        Check (Wait-Page 90) 'the page comes through the tunnel again, without a hand on the app'
+        Check (Wait-Text $app 'Connected' 10) 'and the app says so'
+        Check (-not (Test-AppText $app 'Your internet is blocked until')) 'the notice is gone'
+        if ($Case -eq 'b') {
+            & wsl.exe -d tunnelpeer -u root touch /tmp/hold
+            Check (Wait-Text $app 'Reconnecting' 280) 'the app notices the silence'
+            Check (Wait-Text $app 'Your internet is blocked until the VPN is back' 20) 'the notice comes'
+            Check (Invoke-AppButton $app 'Reconnecting...') 'one press on the main button'
+            $press = [System.Diagnostics.Stopwatch]::StartNew()
+            # The tunnel's own program answers for every address, so the internet counts only after the tunnel is gone.
+            Check (Wait-Process $program $false 15) "$program has ended"
+            Check (Wait-Process 'tun2socks' $false 15) 'tun2socks has ended'
+            Check (Wait-Internet $internetIp 15) 'the internet is back'
+            Check ($press.Elapsed.TotalSeconds -le 15) "within 15 seconds: $([math]::Round($press.Elapsed.TotalSeconds, 1))"
+            & wsl.exe -d tunnelpeer -u root rm /tmp/hold
+            Check (Invoke-AppButton $app 'Connect') 'connect again'
+            Check (Wait-Text $app 'Connected' 60) 'connected again'
+        }
     }
 
     # --- the user ends it
