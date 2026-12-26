@@ -8,10 +8,12 @@
 #include <QDebug>
 #include <QFile>
 #include <QHostAddress>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
-#include <QSettings>
 #include <QStringList>
+
+#include <optional>
 
 #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
 
@@ -56,26 +58,42 @@ namespace
         return QHostAddress(destinationOf(route)).toString() + '/' + QString::number(route.DestinationPrefix.PrefixLength);
     }
 
-    // "route -p" keeps them here as "destination,mask,next hop,metric".
-    QStringList persistentRoutes()
+    QString nameOf(const QString &prefix, const QString &nextHop)
     {
-        QSettings settings("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\PersistentRoutes",
-                           QSettings::NativeFormat);
-        return settings.childKeys();
+        return prefix + ' ' + nextHop;
     }
 
-    bool isPersistent(const MIB_IPFORWARD_ROW2 &route, const QStringList &persistent)
+    QString nameOf(const MIB_IPFORWARD_ROW2 &route)
     {
-        const int length = route.DestinationPrefix.PrefixLength;
-        const quint32 mask = length == 0 ? 0 : 0xffffffffu << (32 - length);
-        const QString start = QStringList({ QHostAddress(destinationOf(route)).toString(), QHostAddress(mask).toString(),
-                                            QHostAddress(nextHopOf(route)).toString(), QString() }).join(',');
-        for (const QString &entry : persistent) {
-            if (entry.startsWith(start)) {
-                return true;
-            }
+        return nameOf(prefixOf(route), QHostAddress(nextHopOf(route)).toString());
+    }
+
+    // The routes that Windows sets again after a restart. No documented function tells them apart, and the registry list
+    // "PersistentRoutes" lacks those made with "route -p ... if" or New-NetRoute. netsh knows all; only the addresses in
+    // its lines are read, because its words depend on the language of Windows.
+    std::optional<QSet<QString>> permanentRoutes()
+    {
+        wchar_t folder[MAX_PATH];
+        const UINT length = GetSystemDirectoryW(folder, MAX_PATH);
+        if (length == 0 || length >= MAX_PATH) {
+            return std::nullopt;
         }
-        return false;
+        QProcess netsh;
+        netsh.start(QString::fromWCharArray(folder) + "\\netsh.exe",
+                    { "interface", "ipv4", "show", "route", "store=persistent" });
+        if (!netsh.waitForFinished(5000) || netsh.exitStatus() != QProcess::NormalExit || netsh.exitCode() != 0) {
+            netsh.kill();
+            netsh.waitForFinished(1000);
+            return std::nullopt;
+        }
+        static const QRegularExpression line("\\s(\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+)\\s+\\d+\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)");
+        QSet<QString> routes;
+        auto matches = line.globalMatch(QString::fromLatin1(netsh.readAllStandardOutput()));
+        while (matches.hasNext()) {
+            const QRegularExpressionMatch match = matches.next();
+            routes.insert(nameOf(match.captured(1), match.captured(2)));
+        }
+        return routes;
     }
 
     QSet<quint32> serversOf(const QString &configPath)
@@ -99,7 +117,7 @@ namespace
     }
 
     // One pass over the routes. Returns whether old routes may be on an adapter that is still in use.
-    bool removeOnce(const QSet<quint32> &servers, const QStringList &persistent)
+    bool removeOnce(const QSet<quint32> &servers)
     {
         PMIB_IPFORWARD_TABLE2 table = nullptr;
         const DWORD error = GetIpForwardTable2(AF_INET, &table);
@@ -109,33 +127,46 @@ namespace
         }
         QList<MIB_IPFORWARD_ROW2> routes;
         for (ULONG i = 0; i < table->NumEntries; ++i) {
-            const MIB_IPFORWARD_ROW2 &route = table->Table[i];
             // Windows' own routes of an adapter have no next hop, or another origin.
-            if (route.Protocol == MIB_IPPROTO_NETMGMT && nextHopOf(route) != 0 && !isPersistent(route, persistent)) {
-                routes.append(route);
+            if (table->Table[i].Protocol == MIB_IPPROTO_NETMGMT && nextHopOf(table->Table[i]) != 0) {
+                routes.append(table->Table[i]);
             }
         }
         FreeMibTable(table);
 
         bool isInUse = false;
-        QSet<QPair<ulong, quint32>> old; // adapter and next hop of an ended OpenVPN
+        QSet<QPair<ulong, quint32>> ended; // adapter and next hop of an OpenVPN that has ended
         for (const MIB_IPFORWARD_ROW2 &route : routes) {
             if (isHalfOfAll(route)) {
                 const Adapter adapter = adapterOf(route);
                 isInUse = isInUse || adapter == Adapter::InUse;
                 if (adapter == Adapter::Free) {
-                    old.insert({ route.InterfaceIndex, nextHopOf(route) });
+                    ended.insert({ route.InterfaceIndex, nextHopOf(route) });
                 }
             }
         }
-        for (const MIB_IPFORWARD_ROW2 &route : routes) {
-            const bool isToServer = route.DestinationPrefix.PrefixLength == 32 && servers.contains(destinationOf(route))
+        const auto isToServer = [&servers](const MIB_IPFORWARD_ROW2 &route) {
+            return route.DestinationPrefix.PrefixLength == 32 && servers.contains(destinationOf(route))
                     && adapterOf(route) == Adapter::Other;
-            if (!isToServer && !old.contains({ route.InterfaceIndex, nextHopOf(route) })) {
+        };
+        routes.removeIf([&](const MIB_IPFORWARD_ROW2 &route) {
+            return !isToServer(route) && !ended.contains({ route.InterfaceIndex, nextHopOf(route) });
+        });
+        if (routes.isEmpty()) {
+            return isInUse;
+        }
+
+        const std::optional<QSet<QString>> permanent = permanentRoutes();
+        if (!permanent) {
+            qWarning() << "OpenVpnLeftovers: cannot tell which routes are permanent, nothing is removed";
+            return false;
+        }
+        for (const MIB_IPFORWARD_ROW2 &route : routes) {
+            if (permanent->contains(nameOf(route))) {
                 continue;
             }
             const DWORD result = DeleteIpForwardEntry2(&route);
-            qDebug().noquote() << "OpenVpnLeftovers: old route" << (isToServer ? "to the server" : prefixOf(route))
+            qDebug().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
                                << (result == NO_ERROR ? "removed" : "not removed, error " + QString::number(result));
         }
         return isInUse;
@@ -149,8 +180,7 @@ void OpenVpnLeftovers::removeRoutes(const QString &configPath)
         return;
     }
     const QSet<quint32> servers = serversOf(configPath);
-    const QStringList persistent = persistentRoutes();
-    for (int step = 0; step < waitSteps && removeOnce(servers, persistent); ++step) {
+    for (int step = 0; step < waitSteps && removeOnce(servers); ++step) {
         Sleep(waitStepMs);
     }
 }

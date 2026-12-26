@@ -227,9 +227,11 @@ try {
 
     # OpenVPN is ended by force, as if it had crashed: the internet stays blocked, and the next connection works
     if ($Without -eq 'nothing') {
-        $otherRoutes = Add-OtherRoutes
-        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check ([bool](Get-Route @other)) "before a forced end: $kind" }
         foreach ($i in 1..6) {
+            if ($i -eq 2) {   # the first time there is no permanent route at all
+                $otherRoutes = Add-OtherRoutes
+                foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check ([bool](Get-Route @other)) "before a forced end: $kind" }
+            }
             Get-Process -Name 'openvpn' | Stop-Process -Force
             Check (Wait-AppText $app 'The VPN connection was lost or failed' 30) "ended by force ${i}: the app says so"
             if ($i -eq 1) { Test-WaysShut 'ended by force' }
@@ -261,7 +263,8 @@ try {
             if ($i -eq 6) {
                 $null = Invoke-Guest 'other-network'
                 # An OpenVPN of CoCo that was left running, and another app's program with the same name
-                $leftRunning = Start-Process (Join-Path $InstallRoot 'openvpn.exe') '--dev null --management 127.0.0.1 31890 --management-hold' -WindowStyle Hidden -PassThru
+                $waiting = '--client --dev null --remote 127.0.0.1 9 --auth-user-pass --management-query-passwords --management 127.0.0.1 31890 --management-hold'
+                $leftRunning = Start-Process (Join-Path $InstallRoot 'openvpn.exe') "$waiting --peer-fingerprint $((@('00') * 32) -join ':')" -WindowStyle Hidden -PassThru
                 $ofOthers = Join-Path $env:TEMP 'another-app\openvpn.exe'
                 $null = New-Item -ItemType Directory -Force (Split-Path $ofOthers)
                 Copy-Item "$env:SystemRoot\System32\ping.exe" $ofOthers
