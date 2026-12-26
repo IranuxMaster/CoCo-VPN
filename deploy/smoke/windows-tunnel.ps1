@@ -592,6 +592,16 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
     }
 }
 
+# When processes of the service ended unexpectedly, by Windows' own record: program, module and exception code. The rounds
+# end some themselves.
+function Show-ServiceEnds([DateTime]$since) {
+    $filters = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7000, 7009, 7011, 7031, 7034; StartTime = $since },
+        @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since }
+    $filters | ForEach-Object { Get-WinEvent -FilterHashtable $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Message -match 'CoCo' } |
+        Sort-Object TimeCreated | ForEach-Object {
+            Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($_.ProviderName) $($_.Id): $((($_.Message -split "`r?`n")[0..3]) -join ' | ')" }
+}
+
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -604,6 +614,7 @@ function Test-AllTunnels {
     Note "  peer address: $localIp"
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882' -Action Allow
+    $startedAt = Get-Date
     try {
         Test-KeySearch
         Start-LogCheck
@@ -616,6 +627,7 @@ function Test-AllTunnels {
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
         Test-Logs
     } finally {
+        Show-ServiceEnds $startedAt
         Stop-LogCheck
         $rule | Remove-NetFirewallRule
     }
