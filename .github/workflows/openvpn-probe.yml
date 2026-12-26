@@ -1,6 +1,6 @@
 name: OpenVPN data probe
 
-# Temporary: tries deploy/smoke/windows-openvpn.ps1 with an installer that another run has built. Removed before merging.
+# Temporary: tries the OpenVPN test, with the checks of the profile's copy, on an installer that is already built. Will be reverted.
 
 on:
   push:
