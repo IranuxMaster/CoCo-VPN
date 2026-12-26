@@ -145,17 +145,55 @@ jobs:
 
       # Installs the installer just built, opens the app, takes a screenshot and uninstalls (deploy/smoke/windows-smoke.ps1).
       # After the upload, so a smoke failure never costs the installer.
-      # Each part has a limit of its own (windows-rounds.ps1); this one is for the whole.
+      # Each round has a limit of its own (windows-rounds.ps1); the ones here are for whole parts. The parts are steps of their
+      # own, because GitHub keeps the log of a step that has ended also when the machine is lost later. A part goes on after a
+      # failure in the one before it, and does not start when that one did not come to its end (windows-parts.ps1).
       - name: Smoke test (install, open, uninstall)
+        id: smoke
         timeout-minutes: 90
         shell: pwsh
-        run: |
+        env:
+          PART: app
+        run: &smoke |
           $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          try {
-            & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke"
-          } finally {
-            Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
-          }
+          & .\deploy\smoke\windows-smoke.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part $env:PART
+
+      - name: Smoke test (beside AmneziaVPN)
+        if: ${{ !cancelled() && steps.smoke.conclusion != 'skipped' }}
+        timeout-minutes: 25
+        shell: pwsh
+        env:
+          PART: beside
+        run: *smoke
+
+      - name: Smoke test (beside AmneziaVPN, the app)
+        if: ${{ !cancelled() && steps.smoke.conclusion != 'skipped' }}
+        timeout-minutes: 25
+        shell: pwsh
+        env:
+          PART: beside-app
+        run: *smoke
+
+      - name: Smoke test (upgrade beside AmneziaVPN)
+        if: ${{ !cancelled() && steps.smoke.conclusion != 'skipped' }}
+        timeout-minutes: 40
+        shell: pwsh
+        env:
+          PART: upgrade
+        run: *smoke
+
+      - name: Smoke test (install and uninstall while blocked)
+        if: ${{ !cancelled() && steps.smoke.conclusion != 'skipped' }}
+        timeout-minutes: 35
+        shell: pwsh
+        env:
+          PART: blocked
+        run: *smoke
+
+      - name: Summary of the smoke test
+        if: always()
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
 
       # When the smoke test was cut off or a part of it ran out of time: ends what is left of the connection and prints the record.
       - name: Where the smoke test stood

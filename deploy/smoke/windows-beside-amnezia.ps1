@@ -291,9 +291,19 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
     }
 }
 
+# The three parts of the round, which windows-smoke.ps1 can run in processes of their own. What they share is in $beside: the
+# state of the stand-in and the address of the peer. After an error the rest is left out and the stand-in is removed.
+$beside = $null
+
+function Remove-Beside {
+    $script:beside = $null
+    Get-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer beside' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+    Remove-AmneziaStandIn
+}
+
 function Test-BesideAmnezia {
     Start-Round 'CoCo VPN beside an installed AmneziaVPN' 960
-    $rule = $null
     try {
         Install-AmneziaStandIn
         $before = @(Get-AmneziaState)
@@ -340,21 +350,44 @@ function Test-BesideAmnezia {
 
         $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
         $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-        $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
+        $null = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer beside' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
         # The service writes no log here: "Save logs" is off again after the earlier rounds.
         Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
+        $script:beside = @{ Before = $before; LocalIp = $localIp }
+    } catch {
+        Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+        Remove-Beside
+    }
+}
+
+function Test-BesideApp {
+    if (-not $beside) { Check $false 'beside AmneziaVPN, the app: left out, because the round before it had an error'; return }
+    $isDone = $false
+    try {
         Start-Round 'beside AmneziaVPN, the app' 600
-        Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
+        $before = $beside.Before
+        Test-AppsBesideAmnezia (Join-Path $env:TEMP 'tunnel-peer.exe') $beside.LocalIp 31877 $before
         # Its tunnel service was stopped and started by this script, so that one line differs.
         $after = @(Get-AmneziaState)
         $changes = @(Compare-Object $before $after | Where-Object { $_.InputObject -notlike 'service AmneziaWGTunnel$AmneziaVPN *' })
         $changes | ForEach-Object { Note "  $($_.SideIndicator) $($_.InputObject)" }
         Check ($changes.Count -eq 0) "beside AmneziaVPN: nothing of AmneziaVPN changed after the app's connections"
-        $before = $after
+        $beside.Before = $after
+        $isDone = $true
+    } catch {
+        Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+    } finally {
+        if (-not $isDone) { Remove-Beside }
+    }
+}
 
-        # The service cleans up a tunnel left from before when it starts.
+function Test-BesideUpgrade {
+    if (-not $beside) { Check $false 'beside AmneziaVPN, the upgrade: left out, because the round before it had an error'; return }
+    try {
         Start-Round 'beside AmneziaVPN, the upgrade' 1900
+        $before = $beside.Before
+        # The service cleans up a tunnel left from before when it starts.
         Restart-Service -Name $serviceName -Force
         Start-Sleep -Seconds 3
         Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'beside AmneziaVPN: the service restarts'
@@ -382,8 +415,6 @@ function Test-BesideAmnezia {
     } catch {
         Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
     } finally {
-        if ($rule) { $rule | Remove-NetFirewallRule }
-        Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
-        Remove-AmneziaStandIn
+        Remove-Beside
     }
 }
