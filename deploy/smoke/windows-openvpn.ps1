@@ -147,6 +147,23 @@ function Show-Routes {
         ForEach-Object { Note "  route $($_.DestinationPrefix) by $($_.NextHop) on '$($_.InterfaceAlias)', metric $($_.RouteMetric)+$($_.InterfaceMetric)" }
 }
 
+function Get-Route([string]$prefix, $adapterIndex, $nextHop) {
+    @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix $prefix -InterfaceIndex $adapterIndex -ErrorAction SilentlyContinue |
+        Where-Object { -not $nextHop -or $_.NextHop -eq $nextHop })
+}
+
+# Routes that are not OpenVPN's, or that somebody wants to keep. The service must leave them when it removes old ones.
+function Add-OtherRoutes {
+    $tunnel = (Get-TunnelAddress).InterfaceIndex
+    $nextHop = (Get-Route '0.0.0.0/1' $tunnel)[0].NextHop
+    $null = & route.exe -p add 198.51.100.7 mask 255.255.255.255 $nextHop if $tunnel
+    $null = New-NetRoute -DestinationPrefix '198.51.100.8/32' -InterfaceIndex $tunnel -NextHop '10.8.0.200' -PolicyStore ActiveStore
+    $null = New-NetRoute -DestinationPrefix '128.0.0.0/1' -InterfaceIndex $route.InterfaceIndex -NextHop $route.NextHop -RouteMetric 5000 -PolicyStore ActiveStore
+    return @{ 'a permanent route on the OpenVPN adapter' = '198.51.100.7/32', $tunnel, $nextHop
+        'a route on it with another next hop' = '198.51.100.8/32', $tunnel, '10.8.0.200'
+        'half of all traffic on the network adapter' = '128.0.0.0/1', $route.InterfaceIndex, $route.NextHop }
+}
+
 $guest = $null
 $app = $null
 $watchdog = $null
@@ -207,6 +224,8 @@ try {
 
     # OpenVPN is ended by force, as if it had crashed: the internet stays blocked, and the next connection works
     if ($Without -eq 'nothing') {
+        $otherRoutes = Add-OtherRoutes
+        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check (Get-Route @other) "before a forced end: $kind" }
         foreach ($i in 1..6) {
             Get-Process -Name 'openvpn' | Stop-Process -Force
             Check (Wait-AppText $app 'The VPN connection was lost or failed' 30) "ended by force ${i}: the app says so"
@@ -217,15 +236,36 @@ try {
             $isOpen = $false
             for ($t = 0; $t -lt 10 -and -not $isOpen; $t++) { if ($t) { Start-Sleep -Seconds 1 }; $isOpen = Test-RealPage '' }
             Check $isOpen "ended by force ${i}: the button ends the block"
-            # OpenVPN has left its routes, and the service removes them before it connects (Test-AdapterClean below shows it).
+            # An old way to the server, as after a change of the network: nothing answers there.
+            $toServer = "$($guest.Address)/32", $route.InterfaceIndex, $route.NextHop
+            $null = New-NetRoute -DestinationPrefix $toServer[0] -InterfaceIndex $toServer[1] -NextHop $toServer[2] -RouteMetric 0 -PolicyStore ActiveStore
             # The sixth server is one with another tunnel network.
-            if ($i -eq 6) { $null = Invoke-Guest 'other-network' }
+            if ($i -eq 6) {
+                $null = Invoke-Guest 'other-network'
+                # An OpenVPN of CoCo that was left running, and another app's program with the same name
+                $leftRunning = Start-Process (Join-Path $InstallRoot 'openvpn.exe') '--dev null --management 127.0.0.1 31890 --management-hold' -WindowStyle Hidden -PassThru
+                $ofOthers = Join-Path $env:TEMP 'another-app\openvpn.exe'
+                $null = New-Item -ItemType Directory -Force (Split-Path $ofOthers)
+                Copy-Item "$env:SystemRoot\System32\ping.exe" $ofOthers
+                $ofOthers = Start-Process $ofOthers '-t 127.0.0.1' -WindowStyle Hidden -PassThru
+                Start-Sleep -Seconds 2
+                Check (-not $leftRunning.HasExited -and -not $ofOthers.HasExited) 'ended by force 6: two other openvpn.exe are running'
+            }
             Check (Invoke-AppButton $app 'Connect') "ended by force ${i}: the button to connect"
             $isLoaded = Wait-Page "connection after the forced end $i" 60
             Check $isLoaded "ended by force ${i}: the page comes whole through the next connection"
             if (-not $isLoaded) { throw 'the round needs a connection' }
+            # The service has removed the old routes, and only those
+            $tunnel = (Get-TunnelAddress).InterfaceIndex
+            $pairs = (Get-Route '0.0.0.0/1' $tunnel).Count, (Get-Route '128.0.0.0/1' $tunnel).Count
+            Check ("$pairs" -eq '1 1') "ended by force ${i}: only the new routes are on the adapter ($pairs)"
+            Check (-not (Get-Route @toServer)) "ended by force ${i}: the old way to the server is gone"
         }
         Check ((Get-TunnelAddress).IPAddress -like '10.9.0.*') 'ended by force 6: the last connection is in the other tunnel network'
+        Check $leftRunning.HasExited 'after the forced ends: the OpenVPN that CoCo had left running was ended'
+        Check (-not $ofOthers.HasExited) "after the forced ends: another app's program with the same name still runs"
+        $ofOthers | Stop-Process -Force
+        foreach ($kind in $otherRoutes.Keys) { $other = $otherRoutes[$kind]; Check (Get-Route @other) "after the forced ends: still there is $kind" }
         Show-Routes
         Test-WaysShut 'connected again'
     }
@@ -255,6 +295,7 @@ try {
     if ($app -and -not $app.HasExited) { $app.Kill() }
     if ($failures.Count) { Get-Process -Name $serviceName, 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force }
     if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
+    $null = & route.exe delete 198.51.100.7 2>&1
     Stop-Guest
 }
 if ($Without -ne 'nothing') {

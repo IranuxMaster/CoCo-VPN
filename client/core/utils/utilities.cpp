@@ -1,6 +1,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -213,6 +214,32 @@ bool Utils::processIsRunning(const QString &fileName, const bool fullFlag)
 #endif
 }
 
+#ifdef Q_OS_WIN
+// Whether the running program is the one with this name, or with this full path when "program" is one. Other apps can
+// have a program with the same name.
+static bool isProgram(const PROCESSENTRY32W &process, const QString &program)
+{
+    const QString fileName = QFileInfo(program).fileName();
+    if (fileName.compare(QString::fromWCharArray(process.szExeFile), Qt::CaseInsensitive) != 0) {
+        return false;
+    }
+    if (fileName == program) {
+        return true;
+    }
+    HANDLE hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, process.th32ProcessID);
+    if (hProcess == NULL) {
+        return false;
+    }
+    wchar_t path[MAX_PATH * 4];
+    DWORD length = ARRAYSIZE(path);
+    const bool isRead = QueryFullProcessImageNameW(hProcess, 0, path, &length);
+    CloseHandle(hProcess);
+    return isRead
+            && QDir::fromNativeSeparators(QString::fromWCharArray(path, static_cast<int>(length)))
+                            .compare(QDir::fromNativeSeparators(program), Qt::CaseInsensitive) == 0;
+}
+#endif
+
 bool Utils::killProcessByName(const QString &name)
 {
     qDebug().noquote() << "Kill process" << name;
@@ -230,11 +257,12 @@ bool Utils::killProcessByName(const QString &name)
         do {
             QString exeFile = QString::fromWCharArray(pe32.szExeFile);
 
-            if (exeFile.compare(name, Qt::CaseInsensitive) == 0) {
-                HANDLE hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, pe32.th32ProcessID);
+            if (isProgram(pe32, name)) {
+                HANDLE hProcess = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pe32.th32ProcessID);
                 if (hProcess != NULL) {
                     if (TerminateProcess(hProcess, 0)) {
                         success = true;
+                        WaitForSingleObject(hProcess, 2000); // it gives back its network adapter only when it has ended
                     } else {
                         DWORD error = GetLastError();
                         qCritical() << "Can't terminate process" << exeFile << "(PID:" << pe32.th32ProcessID << "). Error:" << printErrorMessage(error);

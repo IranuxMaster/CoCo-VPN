@@ -37,10 +37,14 @@ void IpcServerProcess::start()
         qDebug() << "IpcServerProcess failed to start, program is empty";
     }
 
-    Utils::killProcessByName(m_process->program());
+    // One of ours can be left when the service did not end properly. CertUtil belongs to Windows, and others use it too.
+    if (m_program != amnezia::PermittedProcess::CertUtil) {
+        Utils::killProcessByName(m_process->program());
+    }
 #ifdef Q_OS_WIN
     if (m_program == amnezia::PermittedProcess::OpenVPN) {
-        OpenVpnLeftovers::removeRoutes();
+        const QStringList arguments = m_process->arguments();
+        OpenVpnLeftovers::removeRoutes(arguments.value(arguments.indexOf("--config") + 1));
     }
 #endif
     m_process->start();
