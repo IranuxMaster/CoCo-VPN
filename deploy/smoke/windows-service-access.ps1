@@ -44,6 +44,7 @@ function Test-TakenFolder {
         $exit = Run 'install-taken' $InstallerPath @('install', '--root', "`"$folder`"", '--accept-licenses', '--auto-answer', 'OverwriteTargetDirectory=Yes', '--default-answer', '--confirm-command') 600
         $isOurs = [bool](Select-String -Path (Join-Path $OutputDirectory 'install-taken.*.log') -Pattern 'is not empty and other users' -Quiet)
         Check ($exit -ne 0 -and $isOurs) 'taken folder: the installer refuses it and says why'
+        Get-ChildItem -LiteralPath $folder -Force | ForEach-Object { Note "  in the folder afterwards: $($_.Name)" }
         Check (@(Get-ChildItem -LiteralPath $folder -Force).Count -eq 1 -and (Get-Content -LiteralPath $file -Raw).Trim() -eq 'not from CoCo') 'taken folder: nothing was put there, and the file is still there'
         Check (@(Get-Service -Name '*CoCo*' -ErrorAction SilentlyContinue).Count -eq 0) 'taken folder: no service was installed'
     } catch {

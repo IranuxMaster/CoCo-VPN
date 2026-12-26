@@ -26,7 +26,7 @@ function Set-RoundLimit([int]$seconds) {
 }
 
 # For the guard: the internet was there just now.
-function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value $clock.Elapsed.TotalSeconds }
+function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value (Get-Date -Format o) }
 
 # After a part that takes the machine offline, with the internet open again. GitHub's program on this machine reports about
 # once a minute. In two runs it gave the job up when it could not for about two and a half minutes, although the internet had
@@ -34,8 +34,8 @@ function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value $clock
 function Wait-OnlineBreak {
     $tries = 0
     $online = 0
-    $end = $clock.Elapsed.TotalSeconds + 75
-    while ($clock.Elapsed.TotalSeconds -lt $end) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt 75) {
         Start-Sleep -Seconds 5
         $tries++
         if (Test-Online) { $online++; Set-Online }

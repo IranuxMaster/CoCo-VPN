@@ -101,14 +101,15 @@ Note "  app: $appName, service: $serviceName"
 Check (Test-Path -LiteralPath $appExe) "$appName.exe is installed"
 Check (Test-Path -LiteralPath (Join-Path $InstallRoot 'maintenancetool.exe')) 'the uninstaller (maintenancetool.exe) is installed'
 # The service runs from this folder as the system, so only the system and administrators may change what is in it.
-$changers = @(@(Get-Item -LiteralPath $InstallRoot) + @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force) | ForEach-Object {
+$changeable = @(@(Get-Item -LiteralPath $InstallRoot) + @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force) | Where-Object {
     $acl = Get-Acl -LiteralPath $_.FullName
-    @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)
-    $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+    $changers = @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) + @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
         $_.AccessControlType -eq 'Allow' -and ($_.FileSystemRights -band -bnot ([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize'))
-    } | ForEach-Object { $_.IdentityReference.Value }
-} | Sort-Object -Unique | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' })
-Check ($changers.Count -eq 0) "only the system and administrators can change the installed files (others: $($changers.Count))"
+    } | ForEach-Object { $_.IdentityReference.Value })
+    @($changers | Where-Object { $_ -notin 'S-1-5-18', 'S-1-5-32-544' }).Count -gt 0
+})
+$changeable | Select-Object -First 10 | ForEach-Object { Note "  others can change: $($_.Name)" }
+Check ($changeable.Count -eq 0) "only the system and administrators can change the installed files (others can change $($changeable.Count))"
 Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
