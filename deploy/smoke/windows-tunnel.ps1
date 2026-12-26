@@ -683,9 +683,8 @@ function New-OpenVpnIdentity([string]$name) {
     }
 }
 
-# Only a program started for a connection, which gets a profile. Before that the service also starts openvpn.exe for a
-# moment to read its version.
-function Get-OpenVpnCount { @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'" | Where-Object { $_.CommandLine -like '*--config*' }).Count }
+# Not the one that the service starts for a moment to read the version. One whose command line cannot be read counts.
+function Get-OpenVpnCount { @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'" | Where-Object { $_.CommandLine -notlike '*--version*' }).Count }
 
 function Wait-OpenVpnGone {
     for ($i = 0; $i -lt 30 -and (Get-OpenVpnCount) -gt 0; $i++) { Start-Sleep -Milliseconds 500 }
