@@ -1,0 +1,44 @@
+# Temporary, never merged: the Windows smoke test once more, with an installer that is already built.
+name: Smoke test once
+on:
+  push:
+    branches: [claude/measure-smoke-once]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  Smoke:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17893716154/zip" > installer/CoCoVPN_0.1.0.0_windows_x64.exe
+      - name: Smoke test
+        timeout-minutes: 90
+        shell: pwsh
+        run: |
+          $script:notes = 0
+          & .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Resolve-Path installer\*.exe) -OutputDirectory "$env:RUNNER_TEMP\smoke" 6>&1 | ForEach-Object {
+            "$_"
+            if ("$_" -match '^FAIL ' -and $script:notes -lt 9) { $script:notes++; "::error title=Smoke test::$_" }
+          }
+          exit $LASTEXITCODE
+      # Stays readable when the log is lost.
+      - name: Results
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @(Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt")
+          "::notice title=Results::$(@($lines -match '^(FAIL|RESULT|MEASURE)|service') -join '%0A')"
+          "::notice title=Last lines::$(@($lines | Select-Object -Last 15) -join '%0A')"
+      - name: Where the smoke test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\smoke" -Finish'
