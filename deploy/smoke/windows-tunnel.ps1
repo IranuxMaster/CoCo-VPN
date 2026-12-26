@@ -292,12 +292,13 @@ function Test-Internet([string]$ip) {
 }
 
 # Tries an address again and again in the background until Stop-Probe, which returns the number of tries and of successes.
-function Start-Probe([string]$ip) {
+# With an own address, it starts from there, so Windows sends it by that network card.
+function Start-Probe([string]$ip, [string]$from = '0.0.0.0') {
     $state = [hashtable]::Synchronized(@{ Stop = $false; Tries = 0; Successes = 0 })
-    $job = Start-ThreadJob -ArgumentList $ip, $state -ScriptBlock {
-        param($ip, $state)
+    $job = Start-ThreadJob -ArgumentList $ip, $state, $from -ScriptBlock {
+        param($ip, $state, $from)
         while (-not $state.Stop) {
-            $client = New-Object System.Net.Sockets.TcpClient
+            $client = [System.Net.Sockets.TcpClient]::new([System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse($from), 0))
             try { if ($client.ConnectAsync($ip, 443).Wait(500) -and $client.Connected) { $state.Successes++ } } catch { } finally { $client.Dispose() }
             $state.Tries++
             Start-Sleep -Milliseconds 100
@@ -1146,6 +1147,7 @@ function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, 
         } while (-not $isBlocked -and $watch.Elapsed.TotalSeconds -lt 20)
         $seconds = [Math]::Round($watch.Elapsed.TotalSeconds, 1)
         $null = Stop-Probe $probe
+        Test-ServiceBlockTime $name (Get-ServiceBlock 5)
         Check ($isBlocked -and $seconds -le 10) "${name}: the internet is blocked within 10 s of the service's return ($seconds s)"
         Check (-not (Test-Internet $internetIp)) "${name}: no page loads"
         Check (Wait-AppText $app 'به‌طور غیرمنتظره متوقف شد' 20) "${name}: the app says that the service stopped"
@@ -1158,6 +1160,7 @@ function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connects from inside the block"
 
         Restart-ServiceProcess
+        Test-ServiceBlockTime "$name, the second time" (Get-ServiceBlock 10)
         Check (Invoke-AppButton $app 'بستن') "${name}: the message can be closed the second time"
         Start-Sleep -Seconds 5
         Check (-not (Test-Internet $internetIp)) "${name}: blocked the second time"

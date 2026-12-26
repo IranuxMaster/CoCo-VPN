@@ -282,6 +282,9 @@ try {
     Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
     if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
     New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value 'true' -Force | Out-Null
+    # The service's log says when it has set the block. It is not printed.
+    New-ItemProperty -LiteralPath $settings -Name 'saveLogs' -PropertyType String -Value 'true' -Force | Out-Null
+    New-ItemProperty -LiteralPath $settings -Name 'logEnableDate' -PropertyType String -Value (Get-Date -Format s) -Force | Out-Null
 
     $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
     $adapter = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).Name
@@ -381,7 +384,11 @@ try {
     $probes = Start-Probes
     Start-Sleep -Seconds 2
     $program = if ($Method -eq 'XRay') { 'tun2socks' } else { $serviceName }
-    $null = Watch-ServiceReturn { Get-Answers $probes } $program 15
+    $return = Watch-ServiceReturn { Get-Answers $probes } $program 15 'the first end' $true
+    # XRay's network adapter and its routes stay until the app ends them, and that has to wait for the block. The probe past
+    # the tunnel and the look-up by Windows can use the network card, where nothing stops them before the block (KI-33).
+    if ($Method -eq 'XRay') { Check (($return.Answers[0..1] | Measure-Object -Sum).Sum -eq 0) 'the end of the old tunnel opened nothing' }
+    Check ($null -ne $return.AfterBlock -and ($return.AfterBlock | Measure-Object -Sum).Sum -eq 0) 'nothing got past the block'
     Stop-Probes $probes
     $probes = $null
     $back = [System.Diagnostics.Stopwatch]::StartNew()
@@ -404,6 +411,7 @@ try {
     # Once more, and now the notice's button. The leftovers of the tunnel must not hold the internet back.
     Start-Sleep -Seconds 5
     Restart-ServiceProcess
+    Test-ServiceBlockTime 'the second end' (Get-ServiceBlock 10)
     Check (Invoke-AppButton $app 'Close') 'the second message can be closed'
     Start-Sleep -Seconds 5
     Check (Invoke-AppButton $app 'Disconnect and unblock the internet') 'the notice has its button'

@@ -358,6 +358,12 @@ bool DnsttProtocol::keepTrafficBlocked()
     return m_isBlockKept;
 }
 
+void DnsttProtocol::leaveTrafficBlock()
+{
+    m_isTrafficHeld = true;
+    m_isBlockKept = true;
+}
+
 bool DnsttProtocol::takeTrafficBlock()
 {
     m_isTrafficHeld = XrayProtocol::holdTraffic(m_rawConfig, false);

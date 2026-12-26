@@ -130,8 +130,11 @@ flowchart LR
   kill switch the internet stays closed without a tunnel, so nothing is asked.
 - On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
   the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
-  When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, and the user goes on from
-  the block of a lost connection (`blockAfterServiceLoss`). It does not connect by itself.
+  When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, shows the block, and only
+  then ends what is left of the old tunnel (`blockAfterServiceLoss`): the protocol leaves the firewall alone
+  (`leaveTrafficBlock`), and the service ends programs that the service before it had started (`endLeftTunnel`). The user
+  goes on from the block of a lost connection. The app does not connect by itself. If the block cannot be set, a second
+  message (715) says that the internet is not protected.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

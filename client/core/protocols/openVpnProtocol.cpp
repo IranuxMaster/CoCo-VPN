@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRandomGenerator>
@@ -6,6 +7,7 @@
 #include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QNetworkInterface>
 
 #include "core/utils/networkUtilities.h"
@@ -83,6 +85,12 @@ bool OpenVpnProtocol::keepTrafficBlocked()
     return m_isBlockKept;
 }
 
+void OpenVpnProtocol::leaveTrafficBlock()
+{
+    m_isTrafficBlocked = true;
+    m_isBlockKept = true;
+}
+
 void OpenVpnProtocol::stopForReconnect()
 {
     m_answerLimit.stop();
@@ -152,6 +160,19 @@ ErrorCode OpenVpnProtocol::prepare()
 bool OpenVpnProtocol::waitForOpenVpnEnd()
 {
     if (!m_openVpnProcess) {
+        return true;
+    }
+    if (!m_openVpnProcess->isReplicaValid()) {
+        // The service that has started it is gone and tells nothing more, so this looks for the program itself.
+        const QString program = QFileInfo(Utils::openVpnExecPath()).fileName();
+        QElapsedTimer timer;
+        timer.start();
+        while (Utils::processIsRunning(program)) {
+            if (timer.hasExpired(3000)) {
+                return false;
+            }
+            QThread::msleep(50);
+        }
         return true;
     }
     QRemoteObjectPendingReply<bool> reply = m_openVpnProcess->waitForFinished(3000);
