@@ -137,15 +137,15 @@ class Dnstt : Protocol() {
         }
     }
 
-    @Synchronized
     override fun stopVpn() {
-        // It may be starting dnstt-client right now, which must not outlive this.
-        runBlocking {
-            sessionCheckJob?.cancelAndJoin()
-            reconnectJob?.cancelAndJoin()
+        // Before taking the lock: the check may be waiting for it in onSessionEnd.
+        runBlocking { sessionCheckJob?.cancelAndJoin() }
+        synchronized(this) {
+            // It may be starting dnstt-client right now, which must not outlive this.
+            runBlocking { reconnectJob?.cancelAndJoin() }
+            xray.stopVpn()
+            stopClient()
         }
-        xray.stopVpn()
-        stopClient()
     }
 
     /** Returns at once; the state is CONNECTED again when the server has answered. */
