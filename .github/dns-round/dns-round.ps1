@@ -253,6 +253,10 @@ function Stop-Recording([string]$name) {
     $time = ''; $card = ''; $rows = New-Object System.Collections.Generic.List[string]; $tunnel = 0
     foreach ($line in [System.IO.File]::ReadLines("$env:TEMP\$name.txt")) {
         if ($line -match '::(\S+ [\d:]+\.\d{3})\d* \[Microsoft-Windows-PktMon\].*Component (\d+)') { $time = $Matches[1]; $card = $Matches[2]; continue }
+        if ($line -match '(\S+) > (\S+\.(53|853)): Flags \[S\]') {
+            $at = ([DateTimeOffset]::new([DateTime]::SpecifyKind([DateTime]::Parse($time), 'Utc'))).ToUnixTimeMilliseconds()
+            $rows.Add("$at card $card $($Matches[1]) > $($Matches[2]) TCP tcp-connect-$($Matches[3])"); continue
+        }
         if ($line -match '(\S+) > (\S+\.53): .*? ([A-Z]+)\? (\S+)') {
             if ($Matches[4] -like '*coco-ci.example.') { $tunnel++; continue }   # the DNS tunnel itself
             $at = ([DateTimeOffset]::new([DateTime]::SpecifyKind([DateTime]::Parse($time), 'Utc'))).ToUnixTimeMilliseconds()
@@ -261,7 +265,8 @@ function Stop-Recording([string]$name) {
     }
     $rows = @($rows | Sort-Object -Unique)
     Mark "recording ${name}: $($rows.Count) questions at the cards, and $tunnel of the DNS tunnel"
-    $rows | Select-Object -First 1500 | Set-Content "$OutputDirectory\questions-$name.txt"
+    Mark "recording ${name}: $(@($rows | Where-Object { $_ -like '*tcp-connect-*' }).Count) of them open a TCP connection to port 53 or 853"
+    $rows | Select-Object -First 5000 | Set-Content "$OutputDirectory\questions-$name.txt"
     Remove-Item -LiteralPath "$env:TEMP\$name.etl", "$env:TEMP\$name.txt"
 }
 
@@ -393,7 +398,10 @@ Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm
     & netsh.exe wfp set options netevents=on | Out-Null
     & pktmon.exe comp list | Set-Content "$OutputDirectory\cards.txt"
     & pktmon.exe filter add names -p 53 | Out-Null
+    & pktmon.exe filter add tls -p 853 | Out-Null
     Start-Recording 'first'
+    # Before the connection, so that the recording is seen to see each kind.
+    $asker = Start-Asker 'control' -Names; Start-Sleep -Seconds 3; $asker.Process.Kill()
     # The state of the tunnel's own address, from its first moment.
     $here = (Get-NetAdapter -IncludeHidden).ifIndex -join ','
     Set-Content "$env:TEMP\address.ps1" @"
@@ -420,7 +428,7 @@ while ((Get-Date) -lt `$end) {
     & netsh.exe interface ipv6 show interfaces | Where-Object { $_ -match '(CoCoVPN|tun2)\s*$' } | ForEach-Object { Mark "IPv6, index and metric first: $($_.Trim())" }
     # Nothing else asks meanwhile.
     $asker = Start-Asker 'spot' -Spot
-    $null = $asker.Process.WaitForExit(65000)
+    $null = $asker.Process.WaitForExit(40000)
     Save-State 'connected'
     # The adapter that the firewall's rule for the DNS servers names, and the tunnel's own.
     $rule = Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue |
@@ -503,7 +511,7 @@ while ((Get-Date) -lt `$end) {
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
     Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
-    & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.zip" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem"
+    & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.zip" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem" "$PSScriptRoot\report2.pem"
     Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
     # The same encrypted report on a branch: when GitHub has given this machine up, no log arrives.
     $body = @{ message = 'Temporary: an encrypted report'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\all.pem")) } | ConvertTo-Json

@@ -133,7 +133,7 @@ func main() {
 				time.Sleep(100 * time.Millisecond)
 			}
 		}()
-		for _, second := range []int{1, 5, 15, 40} {
+		for _, second := range []int{1, 5, 15} {
 			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
 			for _, letter := range []string{"s", "t"} {
 				name := fmt.Sprintf("%s%dat%d.github.io", letter, second, began.UnixMilli())
@@ -158,8 +158,25 @@ func main() {
 		time.Sleep(14 * time.Second)
 		return
 	}
-	for *names {
+	for number := 0; *names; number++ {
 		go lookUp(int(time.Now().UnixMilli()%1000), "lookup", "ip")
+		if number%3 == 0 {
+			// Over TCP on purpose: as Windows leads it, and from the network card.
+			server := strings.Split(*servers, ",")[0]
+			go ask("tcp", "tcp4", server, "")
+			go ask("tcpcard", "tcp4", server, *card)
+			for kind, from := range map[string]string{"tls": "0.0.0.0", "tlscard": *card} {
+				go func() {
+					start, result := time.Now(), "none"
+					dialer := &net.Dialer{Timeout: time.Second, LocalAddr: &net.TCPAddr{IP: net.ParseIP(from)}}
+					if conn, err := dialer.Dial("tcp4", net.JoinHostPort(server, "853")); err == nil {
+						conn.Close()
+						result = "other"
+					}
+					write(start, kind, result)
+				}()
+			}
+		}
 		time.Sleep(330 * time.Millisecond)
 	}
 	for number := 0; ; number++ {
