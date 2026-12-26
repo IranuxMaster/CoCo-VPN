@@ -31,6 +31,7 @@ function Hide([string]$text) {
 function Note([string]$line) { $line = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 
 # Asks the internet without a break: a web page every 100 ms and a DNS question every 50 ms, each on its own, so that a
@@ -269,7 +270,8 @@ try {
     $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
         -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
     Check ($install.WaitForExit(600000)) 'the app was installed'
-    if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
+    Enable-ServiceDumps
+    Restart-Service $serviceName -Force
     Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
     if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
     New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value 'true' -Force | Out-Null
@@ -463,6 +465,7 @@ try {
     Unregister-ScheduledTask -TaskName $adapterTask, $rescueTask -Confirm:$false -ErrorAction SilentlyContinue
     if ($app -and -not $app.HasExited) { $app.Kill() }
     if ($foreign -and -not $foreign.HasExited) { $foreign.Kill() }
+    try { Test-ServiceEnds 'during the round' } catch { Check $false "the service's ends: $($_.Exception.Message)" }
     if ($failures.Count) { Get-Process -Name $serviceName, 'tun2socks' -ErrorAction SilentlyContinue | Stop-Process -Force }
     foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
     if ($rules) { $rules | Remove-NetFirewallRule }

@@ -5,6 +5,7 @@
 # During those connections logging is on, and the logs are searched for the keys afterwards (windows-logs.ps1).
 # Last, it installs once more beside a stand-in for AmneziaVPN, this time through the installer's own pages
 # (windows-beside-amnezia.ps1).
+# All the while, the background service may only end where a round ends it (windows-service-ends.ps1).
 # Needs an elevated shell (GitHub-hosted Windows runners are elevated). Writes its evidence to -OutputDirectory.
 [CmdletBinding()]
 param(
@@ -69,6 +70,7 @@ function Run([string]$name, [string]$file, [string[]]$arguments, [int]$seconds) 
 }
 
 . (Join-Path $PSScriptRoot 'windows-logs.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-ends.ps1')
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
 . (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
 . (Join-Path $PSScriptRoot 'windows-service-access.ps1')
@@ -127,15 +129,19 @@ Check ($servicePath -eq "`"$($serviceExe.FullName)`"") "the path of the service 
 $restarts = & sc.exe qfailure $serviceName | Out-String
 Check ([regex]::Matches($restarts, 'RESTART -- Delay = 2000').Count -eq 3) 'Windows is set to start the service again, three times after 2 seconds'
 Check ($restarts -match 'RESET_PERIOD[^\r\n]*:\s*86400\b') 'Windows counts such ends anew after a day without one'
+# The next start of the service is the one that can leave a dump.
+Enable-ServiceDumps
 $old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
 $killed = Get-Date
+Add-RoundEnd
 Stop-Process -Id $old -Force
 $new = 0
 for ($i = 0; $i -lt 30 -and $new -in 0, $old; $i++) { Start-Sleep -Seconds 1; $new = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId }
 Check ($new -notin 0, $old) 'Windows starts the service again after an unexpected end'
-# The tunnel rounds look for such ends in the same record.
+# Test-ServiceEnds looks for such ends in the same record.
 $record = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $killed } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' })
 Check ($record.Count -gt 0) "Windows records such an end ($(($record | ForEach-Object { $_.Id }) -join ', '))"
+Test-ServiceDump
 Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
@@ -200,7 +206,7 @@ Test-OpenSslProcess $serviceName
 
 # Windows' own record of a crash, if any
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
-    Where-Object { $_.Message -match [regex]::Escape($appName) } |
+    Where-Object { $_.Message -match [regex]::Escape("$appName.exe") } |
     ForEach-Object { Note "  crash event: $(($_.Message -split "`n")[0..2] -join ' | ')" ; $failures.Add('Windows recorded an application crash') }
 
 # 4. VPN connection, with the app closed: the service answers every program connected to it
@@ -227,6 +233,7 @@ Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $L
 
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia
+Test-ServiceEnds 'from the tunnel rounds to the end'
 
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"

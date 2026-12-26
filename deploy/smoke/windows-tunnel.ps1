@@ -343,7 +343,7 @@ function Wait-Lookup([int]$seconds) {
 
 function Start-Watchdog([int]$seconds) {
     return Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
-        '-NoProfile', '-Command', "`"Start-Sleep $seconds; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
+        '-NoProfile', '-Command', "`"Start-Sleep $seconds; Add-Content -LiteralPath '$roundEndsFile' -Value ((Get-Date -Format o) + '|15'); Get-Process -Name '$serviceName' | Stop-Process -Force`"")
 }
 
 # Presses a button of the app by its text, through Windows UI Automation, as a screen reader does.
@@ -581,7 +581,7 @@ function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port)
         Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
@@ -752,7 +752,7 @@ function Test-KillSwitch([string]$name, [string]$peerExe, [string]$localIp, [int
         Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
@@ -993,7 +993,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
@@ -1018,6 +1018,7 @@ function Start-AppForService($config, [string]$localIp, [string]$language, [bool
 # Ends the service's own process, not the one of a tunnel, and waits until the service runs again.
 function Restart-ServiceProcess {
     $old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
+    Add-RoundEnd
     Stop-Process -Id $old -Force
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     do {
@@ -1097,7 +1098,7 @@ function Test-ServiceRestart([string]$name, [string]$peerExe, [string]$localIp, 
         try { $service = Connect-Service; Send-Service $service @{ type = 'deactivate' }; $null = Wait-TunnelGone; $service.Pipe.Dispose() } catch { Note "  $($_.Exception.Message)" }
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
@@ -1113,15 +1114,6 @@ function Test-TunnelProcessesEnded([string]$after) {
     Check ($count -eq 1) "after ${after}: only the service's own process is left (processes: $count)"
 }
 
-# When the service's processes ended unexpectedly during the rounds, by Windows' own record. The rounds end some themselves.
-function Show-ServiceEnds([DateTime]$since) {
-    $filters = @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7000, 7009, 7011, 7031, 7034; StartTime = $since },
-        @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since }
-    $filters | ForEach-Object { Get-WinEvent -FilterHashtable $_ -ErrorAction SilentlyContinue } | Where-Object { $_.Message -match 'CoCo' } |
-        Sort-Object TimeCreated | ForEach-Object {
-            Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($_.ProviderName) $($_.Id): $((($_.Message -split "`r?`n")[0..3]) -join ' | ')" }
-}
-
 function Test-AllTunnels {
     $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
@@ -1134,7 +1126,6 @@ function Test-AllTunnels {
     Note "  peer address: $localIp"
     # Ports below 49152 on purpose: above it is Windows' dynamic range, where it can reserve blocks that no program may open.
     $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort '31877-31882', '31886', '31887-31892' -Action Allow
-    $startedAt = Get-Date
     try {
         Test-KeySearch
         Start-LogCheck
@@ -1162,6 +1153,8 @@ function Test-AllTunnels {
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
         # It removes the imported servers.
         Test-ServiceRestart 'the service starts again while connected' $peerExe $localIp 31892
+        # Ten times, because the service must not end by itself in any of them. It removes the servers too.
+        Test-SilentServer 'a server that does not answer' $peerExe $localIp 31892 10
         # It removes the servers of the rounds before and sets the language itself.
         Test-NameIsText
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
@@ -1169,6 +1162,6 @@ function Test-AllTunnels {
     } finally {
         Stop-LogCheck
         $rule | Remove-NetFirewallRule
-        Show-ServiceEnds $startedAt
+        Test-ServiceEnds 'during the tunnel rounds'
     }
 }

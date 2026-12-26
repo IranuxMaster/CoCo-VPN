@@ -283,7 +283,7 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Stop-Peer $peer
         if (-not (Wait-Internet $internetIp 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
         Start-Service -Name $otherVpn -ErrorAction SilentlyContinue
@@ -317,6 +317,8 @@ function Test-BesideAmnezia {
         Check ($null -ne $app -and $app.Path -eq $appExe -and $app.MainWindowTitle -like '*CoCo VPN*') 'beside AmneziaVPN: the installer started the app and its window is open'
         $null = Save-Screenshot 'beside-amnezia.png'
         Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+        Enable-ServiceDumps
+        Restart-Service -Name $serviceName -Force
 
         # A saved server makes the app create the key that encrypts its settings.
         $peerExe = Join-Path $env:TEMP 'tunnel-peer.exe'

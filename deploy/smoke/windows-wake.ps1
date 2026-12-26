@@ -89,7 +89,7 @@ function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         if ($peer -and -not $peer.Process.HasExited) { $peer.Process.Kill() }
         if (-not (Wait-Internet (Get-InternetIp) 15)) {
             Note '  the internet did not come back: ending the service'
-            Get-Process -Name $serviceName -ErrorAction SilentlyContinue | Stop-Process -Force
+            Stop-ServiceProcesses
         }
         if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     }
