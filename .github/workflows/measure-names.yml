@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         method: [AmneziaWG, XRay]
-        pass: [1, 2, 3]
+        pass: [1, 2]
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4

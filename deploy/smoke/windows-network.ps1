@@ -339,6 +339,7 @@ function Stop-CardRecord {
     & pktmon.exe stop | Out-Null
     & pktmon.exe etl2txt "$env:TEMP\card.etl" --out "$env:TEMP\card.txt" | Out-Null
     $packets = Read-CardRecord "$env:TEMP\card.txt" $localIp
+    $script:cardLines = @(Read-CardLines "$env:TEMP\card.txt")
     $script:cardTimes = @([regex]::Matches([System.IO.File]::ReadAllText("$env:TEMP\card.txt"), '::(\S+ [\d:]+\.\d+) \[Microsoft-Windows-PktMon\]') | ForEach-Object { [DateTime]::SpecifyKind([DateTime]::Parse($_.Groups[1].Value, [cultureinfo]::InvariantCulture), 'Utc') })
     Remove-Item -LiteralPath "$env:TEMP\card.etl", "$env:TEMP\card.txt" -Force -ErrorAction SilentlyContinue
     return $packets
@@ -358,6 +359,33 @@ function Read-CardRecord([string]$path, [string]$own) {
         if (-not $seen.Add("$($time.Substring(0, $time.IndexOf('.') + 4)) $isQuestion $port $text")) { continue }
         [pscustomobject]@{ At = [DateTime]::SpecifyKind([DateTime]::Parse($time, [cultureinfo]::InvariantCulture), 'Utc'); IsQuestion = $isQuestion; Port = $port
             Name = if ($text -match '\? (\S+?)\.? ') { $Matches[1].ToLowerInvariant() } else { '' } }
+    }
+}
+
+# Every packet of the record in one line without addresses: each address is named by where it belongs, each port above 1023 is left out.
+function Read-CardLines([string]$path) {
+    $known = @{}
+    Get-NetIPAddress | ForEach-Object { $known[($_.IPAddress -replace '%.*$', '')] = "<$($_.InterfaceAlias)>" }
+    $known[$localIp] = '<own card>'
+    $known['8.8.8.8'] = '<probe server>'; $known['1.1.1.1'] = '<tunnel server 1>'; $known['1.0.0.1'] = '<tunnel server 2>'
+    if ($server) { $known[$server.PageIp] = '<test page>' }
+    (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).NextHop | Where-Object { $_ -and $_ -ne '0.0.0.0' } | ForEach-Object { $known[$_] = '<gateway>' }
+    $cards = @{}; Get-NetAdapter -IncludeHidden | Where-Object MacAddress | ForEach-Object { $cards[$_.MacAddress] = "<mac of $($_.Name)>" }
+    $names = $known.Keys | Sort-Object Length -Descending
+    $time = $null; $head = ''
+    foreach ($line in [System.IO.File]::ReadLines($path)) {
+        if ($line -match '::(\S+ [\d:]+\.\d+) \[Microsoft-Windows-PktMon\](.*)$') {
+            $time = [DateTime]::SpecifyKind([DateTime]::Parse($Matches[1], [cultureinfo]::InvariantCulture), 'Utc'); $rest = $Matches[2]
+            $head = if ($rest -match 'Appearance (\d+).*?Direction (\w+).*?Type (\w+).*?Component (\d+)') { "seen $($Matches[1]), $($Matches[2]), $($Matches[3]), component $($Matches[4])" } else { $rest.Substring(0, [Math]::Min(80, $rest.Length)) }
+            continue
+        }
+        if (-not $time -or -not $line.Trim()) { continue }
+        $text = $line.Trim()
+        foreach ($card in $cards.Keys) { $text = $text.Replace($card, $cards[$card]) }
+        foreach ($name in $names) { $text = $text -replace "(?<![\w.:])$([regex]::Escape($name))(?![\w:])", $known[$name] }
+        $text = $text -replace '([>\w])\.(\d{4,5})(?=[ :])', '$1.high' -replace ': \d+([+*%-]*) ', ': id$1 ' -replace 'p[0-9a-f]{16}\.github\.io', '<look-up>'
+        $text = $text -replace '(who-has|tell) (\d+\.\d+)\.\d+\.\d+', '$1 $2 net' -replace '\d+\.\d+\.\d+\.\d+', '<other ip>'
+        [pscustomobject]@{ At = $time; Text = "$head | $text" }
     }
 }
 
@@ -390,6 +418,14 @@ function Test-NamesAfterBlock($names, $block, $packets) {
     foreach ($one in $packets) { Add-Detail ('    packet {0:n3} {1} port {2} probe {3}' -f ($one.At - $block.At).TotalSeconds, $(if ($one.IsQuestion) { 'question' } else { 'answer' }), $one.Port, ($one.Name -like '*.github.io')) }
     $all = @($script:cardTimes | ForEach-Object { ($_ - $block.At).TotalSeconds } | Sort-Object)
     Add-Detail ('  packets of any kind in the record: {0}, after the block {1}, first {2:n3}, last {3:n3}' -f $all.Count, @($all | Where-Object { $_ -gt 0 }).Count, $all[0], $all[-1])
+    foreach ($part in @(@('before the block', $false), @('after the block', $true))) {
+        Add-Detail "  packets of any kind $($part[0]):"
+        $script:cardLines | Where-Object { ($_.At -gt $block.At) -eq $part[1] } | Group-Object Text | Sort-Object Count -Descending | Select-Object -First 60 | ForEach-Object {
+            Add-Detail ('    {0} times, {1:n2} to {2:n2} s: {3}' -f $_.Count, ($_.Group[0].At - $block.At).TotalSeconds, ($_.Group[-1].At - $block.At).TotalSeconds, $_.Name)
+        }
+    }
+    foreach ($one in Get-NetAdapter -IncludeHidden | Where-Object Status -eq 'Up') { Add-Detail "  adapter up: $($one.Name), $($one.InterfaceDescription)" }
+    (& pktmon.exe comp list 2>&1) | ForEach-Object { Add-Detail "  $_" }
     Write-Details
 }
 
