@@ -17,6 +17,7 @@
 #include <QTextStream>
 #include <QtGlobal>
 #include <algorithm>
+#include <utility>
 
 #include "daemon/daemonerrors.h"
 #include "dnsutilswindows.h"
@@ -39,12 +40,20 @@ WindowsDaemon::WindowsDaemon() : Daemon(nullptr) {
 
   m_wgutils = WireguardUtilsWindows::create(m_firewallManager, this);
   m_dnsutils = new DnsUtilsWindows(this);
+  m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
   m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
 
   connect(m_wgutils.get(), &WireguardUtilsWindows::backendFailure, this,
           &WindowsDaemon::monitorBackendFailure);
   connect(this, &WindowsDaemon::activationFailure, this,
           &WindowsDaemon::handleActivationFailure);
+  connect(this, &WindowsDaemon::connected, this, [this](const QString& pubkey) {
+    for (const ConnectionState& c : std::as_const(m_connections)) {
+      if (c.m_config.m_serverPublicKey == pubkey) {
+        m_wgutils->endFirstHandshake(c.m_config);
+      }
+    }
+  });
 }
 
 WindowsDaemon::~WindowsDaemon() {
@@ -62,6 +71,8 @@ bool WindowsDaemon::activate(const InterfaceConfig& config) {
       (config.m_blockOnFailure || m_firewallManager->isBlockingAll());
 
   m_allowedDnsServers = config.m_allowedDnsServers;
+
+  openSplitTunnel(config);
 
   QScopedValueRollback<bool> activating(m_activating, true);
   if (!Daemon::activate(config)) {
@@ -135,11 +146,33 @@ void WindowsDaemon::prepareActivation(const InterfaceConfig& config, int inetAda
   }
 }
 
+// The other VPN app may be gone since the service started.
+void WindowsDaemon::openSplitTunnel(const InterfaceConfig& config) {
+  if (m_splitTunnelManager || config.m_vpnDisabledApps.isEmpty()) {
+    return;
+  }
+  m_hasSplitTunnelConflict = WindowsSplitTunnel::detectConflict();
+  if (!m_hasSplitTunnelConflict) {
+    m_splitTunnelManager = WindowsSplitTunnel::create(m_firewallManager);
+  }
+}
+
+int WindowsDaemon::appSplitTunnelState() const {
+  if (m_splitTunnelManager) {
+    return Available;
+  }
+  if (WindowsSplitTunnel::detectConflict()) {
+    return TakenByOtherVpn;
+  }
+  // A conflict that has ended: the next connection tries again.
+  return m_hasSplitTunnelConflict ? Available : Unavailable;
+}
+
 void WindowsDaemon::activateSplitTunnel(const InterfaceConfig& config, int vpnAdapterIndex) {
+    openSplitTunnel(config);
     if (m_splitTunnelManager == nullptr) {
         if (config.m_vpnDisabledApps.length() > 0) {
-            logger.error() << "Split tunnel manager is not initialized";
-            emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_INIT_FAILURE);
+            logger.warning() << "Apps cannot be kept out of the VPN now";
         }
         return;
     }
@@ -175,12 +208,9 @@ bool WindowsDaemon::run(Op op, const InterfaceConfig& config) {
 
   if (!m_splitTunnelManager) {
     if (config.m_vpnDisabledApps.length() > 0) {
-      // The Client has sent us a list of disabled apps, but we failed
-      // to init the the split tunnel driver.
-      // So let the client know this was not possible
-      logger.error() << "Split tunnel manager is not initialized";
-      emit backendFailure(DaemonError::ERROR_SPLIT_TUNNEL_INIT_FAILURE);
-      return false;
+      // CoCo: connect all the same, with every app in the VPN. The app asks
+      // for appSplitTunnelState() and tells the user.
+      logger.warning() << "Apps cannot be kept out of the VPN now";
     }
     return true;
   }
@@ -217,19 +247,41 @@ void WindowsDaemon::monitorBackendFailure() {
   // CoCo: activate() returns before the first handshake. Until then the end of
   // the tunnel is a failed activation as well. With the kill switch on it is
   // treated the same way after that, too.
-  const bool wasConnected =
-      std::any_of(m_connections.cbegin(), m_connections.cend(),
-                  [](const ConnectionState& c) { return c.m_date.isValid(); });
+  const bool wasConnected = hasHandshake();
   if (!m_activating && !m_connections.isEmpty() &&
       (!wasConnected || isKillSwitchActive())) {
     m_blockOnFailure = m_blockOnFailure || wasConnected;
-    {
-      QScopedValueRollback<bool> activating(m_activating, true);
-      handleActivationFailure();
-    }
-    emit activationLost();
+    loseActivation();
     return;
   }
 
   deactivate();
+}
+
+void WindowsDaemon::failActivation() {
+  if (m_activating || hasHandshake()) {
+    return;
+  }
+  if (m_connections.isEmpty()) {
+    // The activation never arrived. The app still waits for an answer.
+    logger.warning() << "There is no activation to end";
+    emit activationLost(false);
+    return;
+  }
+  logger.warning() << "The server did not answer in time";
+  loseActivation(true);
+}
+
+void WindowsDaemon::loseActivation(bool noAnswer) {
+  {
+    QScopedValueRollback<bool> activating(m_activating, true);
+    handleActivationFailure();
+  }
+  emit activationLost(noAnswer);
+}
+
+bool WindowsDaemon::hasHandshake() const {
+  return std::any_of(
+      m_connections.cbegin(), m_connections.cend(),
+      [](const ConnectionState& c) { return c.m_date.isValid(); });
 }

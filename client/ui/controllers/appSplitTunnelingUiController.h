@@ -5,6 +5,7 @@
 #include <QVector>
 
 #include "core/controllers/appSplitTunnelingController.h"
+#include "core/protocols/vpnProtocol.h"
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
@@ -15,6 +16,8 @@ class AppSplitTunnelingUiController : public QObject
     Q_OBJECT
 
     Q_PROPERTY(int routeMode READ getRouteMode WRITE setRouteMode NOTIFY routeModeChanged)
+    // CoCo: why choosing apps does not work now; empty when it works
+    Q_PROPERTY(QString unavailableNotice READ unavailableNotice NOTIFY unavailableNoticeChanged)
     Q_PROPERTY(bool isSplitTunnelingEnabled READ isSplitTunnelingEnabled NOTIFY isSplitTunnelingEnabledChanged)
 
 public:
@@ -34,15 +37,27 @@ public slots:
 
     void updateModel();
 
+    QString unavailableNotice() const;
+    void refreshState();
+    void onConnectionStateChanged(Vpn::ConnectionState state);
+
 signals:
     void routeModeChanged();
     void isSplitTunnelingEnabledChanged();
     void errorOccurred(const QString &errorMessage);
     void finished(const QString &message);
+    void unavailableNoticeChanged();
+    void unavailableNoticeRaised(const QString &notice);
 
 private:
     AppSplitTunnelingController* m_appSplitTunnelingController;
     AppSplitTunnelingModel* m_appSplitTunnelingModel;
+
+    void setState(AppSplitTunnelingController::State state);
+
+    AppSplitTunnelingController::State m_state = AppSplitTunnelingController::State::Available;
+    bool m_isConnected = false;
+    bool m_isNoticeShown = false;
 };
 
 #endif // APPSPLITTUNNELINGUICONTROLLER_H

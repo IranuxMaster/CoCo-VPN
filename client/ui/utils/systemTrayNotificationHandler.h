@@ -21,6 +21,8 @@ public:
 
     void setConnectionState(Vpn::ConnectionState state) override;
 
+    void setTrafficBlocked(bool blocked) override;
+
     void onTranslationsUpdated() override;
 
 public slots:

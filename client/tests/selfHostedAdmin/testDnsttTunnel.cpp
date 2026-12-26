@@ -313,7 +313,7 @@ private slots:
         bool wasInstalled = false;
         const ErrorCode error = m_coreController->m_installController->installContainer(
                 m_serverId, DockerContainer::Dnstt, 53, TransportProto::Udp, wasInstalled);
-        QCOMPARE(error, ErrorCode::ServerPortAlreadyAllocatedError);
+        QCOMPARE(error, ErrorCode::ServerFixedPortBusyError);
         QVERIFY(!wasInstalled);
 
         const auto server = m_coreController->m_serversRepository->selfHostedAdminConfig(m_serverId);

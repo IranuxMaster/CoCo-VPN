@@ -2,6 +2,7 @@
 
 #include <QMap>
 
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/constants/apiKeys.h"
 #include "core/utils/constants/apiConstants.h"
@@ -156,6 +157,21 @@ ServerDescription buildServerDescription(const ApiV2ServerConfig &server, bool /
     ServerDescription row = buildBaseDescription(server);
     row.configVersion = serverConfigUtils::ConfigSource::AmneziaGateway;
     row.isApiV2 = true;
+
+    // CoCo: like a legacy subscription, it opens the ordinary server page, where it can be removed without a network.
+    if (!amneziaApiPolicy::isApiEnabled) {
+        row.isServerFromGatewayApi = false;
+        row.hasWriteAccess = false;
+        row.hasInstalledVpnContainers = false;
+        row.defaultContainer = DockerContainer::None;
+        row.hostName.clear();
+        row.serverName = server.displayName;
+        row.baseDescription = QObject::tr("Amnezia subscription, not supported in CoCo VPN");
+        row.collapsedServerDescription = row.baseDescription;
+        row.expandedServerDescription = row.baseDescription;
+        return row;
+    }
+
     row.isServerFromGatewayApi = true;
     row.isPremium = server.isPremium() || server.isExternalPremium();
     row.hasWriteAccess = false;
