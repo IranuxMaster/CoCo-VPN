@@ -104,6 +104,7 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
+    m_allowedRanges.clear();
 #ifdef Q_OS_LINUX
     if (isStrictKillSwitchEnabled()) {
         LinuxFirewall::setAnchorEnabled(LinuxFirewall::Both, QStringLiteral("000.allowLoopback"), true);
@@ -154,12 +155,12 @@ bool KillSwitch::disableKillSwitch() {
 
 #ifdef Q_OS_WIN
     if (isStrictKillSwitchEnabled()) {
-        return disableAllTraffic();
+        // CoCo: what was allowed for the connection ends with it.
+        return WindowsFirewall::create(this)->blockAfterConnection();
     }
     return WindowsFirewall::create(this)->allowAllTraffic();
 #endif
 
-    m_allowedRanges.clear();
     return true;
 }
 
@@ -232,6 +233,15 @@ bool KillSwitch::addAllowedRange(const QStringList &ranges) {
     return resetAllowedRange(m_allowedRanges);
 }
 
+bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(resolverIp)
+    return WindowsFirewall::create(this)->allowDnsTunnelClient();
+#else
+    return resetAllowedRange({ resolverIp });
+#endif
+}
+
 bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 #ifdef Q_OS_WIN
     InterfaceConfig config;
@@ -270,7 +280,10 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
         }
     }
 
-    config.m_excludedAddresses.append(configStr.value("vpnServer").toString());
+    // The DNS tunnel's resolver is reached by dnstt-client only, which allowDnsTunnel() has allowed.
+    if (!configStr.value("isDnsTunnel").toBool()) {
+        config.m_excludedAddresses.append(configStr.value("vpnServer").toString());
+    }
     if (splitTunnelType == 2) {
         for (auto v : splitTunnelSites) {
             QString ipRange = v.toString();
@@ -307,6 +320,9 @@ bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIn
 #ifdef Q_OS_WIN
     if (configStr.value("splitTunnelType").toInt() != 0) {
         WindowsFirewall::create(this)->allowAllTraffic();
+        if (configStr.value("isDnsTunnel").toBool()) {
+            WindowsFirewall::create(this)->allowDnsTunnelClient();
+        }
     }
     return WindowsFirewall::create(this)->enableInterface(vpnAdapterIndex);
 #endif
