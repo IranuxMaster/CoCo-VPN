@@ -239,6 +239,8 @@ private:
         }
 
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        // The system's program has to use the system's OpenSSL, not the one LD_LIBRARY_PATH gives this test.
+        environment.remove("LD_LIBRARY_PATH");
         environment.insert("LD_PRELOAD", "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1");
         environment.insert("FAKETIME", QString("+%1d").arg(days));
         QProcess server, client;
