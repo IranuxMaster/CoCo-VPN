@@ -598,4 +598,4 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/ui/qml/Controls2` | 41 | 0 |
 | `client/ui/qml/Filters` | 1 | 0 |
 | `client/ui/qml/Pages2` | 72 | 0 |
-| `client/ui/utils` | 15 | 4 |
+| `client/ui/utils` | 17 | 5 |

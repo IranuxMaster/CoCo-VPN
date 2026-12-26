@@ -446,6 +446,11 @@ if(NOT ANDROID)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
 
+    # CoCo: a double click on the connect button is one press
+    add_executable(test_press_guard testPressGuard.cpp)
+    target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
+    add_test(NAME PressGuardTest COMMAND test_press_guard)
+
     # CoCo: Amnezia's services are off (client/core/utils/amneziaApiPolicy.h)
     add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
     target_link_libraries(test_amnezia_api_off PRIVATE Qt6::Test test_common)
