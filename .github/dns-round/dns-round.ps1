@@ -253,7 +253,7 @@ function Stop-Recording([string]$name) {
     $time = ''; $card = ''; $rows = New-Object System.Collections.Generic.List[string]; $tunnel = 0
     foreach ($line in [System.IO.File]::ReadLines("$env:TEMP\$name.txt")) {
         if ($line -match '::(\S+ [\d:]+\.\d{3})\d* \[Microsoft-Windows-PktMon\].*Component (\d+)') { $time = $Matches[1]; $card = $Matches[2]; continue }
-        if ($line -match '(\S+) > (\S+\.(53|853)): Flags \[S\]') {
+        if ($line -match '(\S+) > (\S+\.(53|853)): Flags \[S[A-Z]*\]') {
             $at = ([DateTimeOffset]::new([DateTime]::SpecifyKind([DateTime]::Parse($time), 'Utc'))).ToUnixTimeMilliseconds()
             $rows.Add("$at card $card $($Matches[1]) > $($Matches[2]) TCP tcp-connect-$($Matches[3])"); continue
         }

@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dns-final
+  group: dns-tcp
   cancel-in-progress: true
 
 env:
@@ -32,17 +32,7 @@ jobs:
           - { method: awg, card: 25, case: same }
           - { method: xray, card: 25, case: same }
           - { method: dnstt, card: 25, case: same }
-          - { method: wireguard, card: 25, case: other }
-          - { method: awg, card: 25, case: other }
-          - { method: xray, card: 25, case: other }
-          - { method: dnstt, card: 25, case: other }
           - { method: openvpn, card: 25, case: same }
-          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9 }
-          - { method: openvpn, card: 25, case: same, own: 'true' }
-          - { method: openvpn, card: 25, case: other }
-          - { method: awg, card: 5, case: all }
-          - { method: awg, card: 25, case: all }
-          - { method: dnstt, card: 5, case: all }
     env:
       INSTALLER_ARTIFACT: '17897627465'
     steps:
