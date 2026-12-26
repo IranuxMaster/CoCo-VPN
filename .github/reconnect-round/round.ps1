@@ -510,6 +510,11 @@ try {
     if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     $servers | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
+    # The service must never end by itself (7031 and 7034: unexpected end), and neither it nor the app may crash.
+    $ends = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' }) +
+        @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCoVPN|tun2socks|dnstt' })
+    Check ($ends.Count -eq 0) "no unexpected end of the service and no crash ($($ends.Count))"
+    $ends | ForEach-Object { Mark "event $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')) $($_.Id): $(($_.Message -split "`n")[0..3] -join ' ')" }
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
         Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Set-Content "$OutputDirectory\service.txt" }
