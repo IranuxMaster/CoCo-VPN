@@ -1097,7 +1097,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
 }
 
 # Starts the app with one server, in the given language and with the kill switch on or off, and connects.
-function Start-AppForService($config, [string]$localIp, [string]$language, [bool]$killSwitch) {
+function Start-AppForService($config, [string]$localIp, [string]$language, [bool]$killSwitch, [string[]]$more = @()) {
     $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN'
     Remove-Item -LiteralPath "$settings\Servers" -Recurse -Force -ErrorAction SilentlyContinue
     New-ItemProperty -LiteralPath "$settings\Conf" -Name 'appLanguage' -PropertyType String -Value $language -Force | Out-Null
@@ -1108,7 +1108,7 @@ function Start-AppForService($config, [string]$localIp, [string]$language, [bool
         "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
     $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
     $start.WorkingDirectory = $InstallRoot
-    @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+    @('--import', ($lines -join "`n"), '--connect', '0') + $more | ForEach-Object { $start.ArgumentList.Add($_) }
     return [System.Diagnostics.Process]::Start($start)
 }
 

@@ -44,6 +44,32 @@ function Find-OnTaskbar([scriptblock]$filter) {
     }
 }
 
+# Windows shows a notification where the part behind the arrow opens, and the click would meet it. It stays while the mouse
+# is on it.
+function Close-Notification {
+    $null = [Smoke.Mouse]::SetCursorPos(500, 5)
+    $isIt = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'Windows.UI.Core.CoreWindow'
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $isPressed = $false
+    while ($watch.Elapsed.TotalSeconds -lt 8) {
+        try {
+            $shown = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $isIt) |
+                Where-Object { $_.Current.Name -match 'notification' -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+            if (-not $shown) { if ($isPressed) { Note "  the notification has gone after $([int]$watch.Elapsed.TotalSeconds) s" }; return }
+            if (-not $isPressed) {
+                $buttons = @($shown.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                    Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
+                Note "  a notification is in the way; its buttons: $(($buttons | ForEach-Object { "$($_.Current.AutomationId) '$($_.Current.Name)'" }) -join ', ')"
+                $isPressed = $true
+                $button = $buttons | Where-Object { "$($_.Current.AutomationId) $($_.Current.Name)" -match 'dismiss|close|action cent|notification cent' } | Select-Object -First 1
+                if ($button) { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+            }
+        } catch { Write-Host "  notification: $($_.Exception.Message)" } # it can go while it is read
+        Start-Sleep -Milliseconds 500
+    }
+    Note '  the notification is still there'
+}
+
 # Opens the app's tray menu with a right click on its icon and returns where the entry $text is. The icon has no name for
 # UI Automation, and icons of programs that were ended by force can still be there, so it tries them one after another.
 function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
@@ -51,6 +77,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
     $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
     $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
     $next = 0
+    Close-Notification
     $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
     for ($try = 0; $watch.Elapsed.TotalSeconds -lt 20; $try++) {
         $icons = @(Find-OnTaskbar $isIcon)
