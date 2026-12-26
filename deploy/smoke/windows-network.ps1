@@ -209,9 +209,16 @@ function Start-XrayServer {
     $target = Start-Process $targetExe -ArgumentList '-port', '18080', '-token', $token -PassThru -NoNewWindow
     $xray = Start-Process "$directory\xray.exe" -ArgumentList 'run', '-c', "`"$directory\server.json`"" -PassThru -NoNewWindow `
         -RedirectStandardOutput "$env:TEMP\xray.out" -RedirectStandardError "$env:TEMP\xray.err"
-    Start-Sleep -Seconds 2
-    if ($target.HasExited -or $xray.HasExited) { throw 'the XRay server did not start' }
-    return [pscustomobject]@{ Processes = @($xray, $target); Import = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#Test"
+    # A start inside the app's block reaches a real server, which is on another computer. Here the block would also hold the
+    # server's own side, so its program alone gets a rule of its own for as long as allow-program runs.
+    $allowExe = Join-Path $env:TEMP 'allow-program.exe'
+    Push-Location (Join-Path $PSScriptRoot 'allow-program')
+    try { & go build -mod=readonly -o $allowExe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    $allow = Start-Process $allowExe -ArgumentList '-program', "`"$directory\xray.exe`"" -PassThru -NoNewWindow `
+        -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
+    Check (Wait-For { "$(Get-Content "$env:TEMP\allow.out" -ErrorAction SilentlyContinue)" -eq 'allowed' } 10) 'the block of the app does not hold the test server'
+    if ($target.HasExited -or $xray.HasExited -or $allow.HasExited) { throw 'the XRay server did not start' }
+    return [pscustomobject]@{ Processes = @($xray, $target, $allow); Import = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#Test"
         PageIp = '198.51.100.1'; Token = $token }   # a documentation address: only the test's server answers for it
 }
 
