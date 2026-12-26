@@ -1,7 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
-    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened')] [string]$Part)
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again', 'question', 'reopened', 'starts')] [string]$Part, [switch]$AllowServer)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -33,6 +33,8 @@ public static class Mouse {
     }
     public static void Front(IntPtr h) { SetForegroundWindow(h); }
     public static void Minimise(IntPtr h) { ShowWindow(h, 6); }
+    public static void Restore(IntPtr h) { ShowWindow(h, 9); }
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     public static void Close(IntPtr h) { PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
     // What Windows sends the app after a right click on its icon.
     public static string OpenTrayMenu(int app) {
@@ -61,7 +63,7 @@ $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $Ins
 $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'; $serviceKey = 'HKLM:\Software\CoCoVPN\CoCoVPN'
 $states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
 $unblock = 'Disconnect and unblock the internet'   # the button of the app's notice
-$question = 'Open the internet to connect?'
+$question = 'Keep blocked'   # the question's main button; its text has no name that this script could read
 $ovpnAddress = '10.66.0.1'
 $token = [guid]::NewGuid().ToString('n')
 
@@ -218,6 +220,11 @@ try {
         $servers += Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -WindowStyle Hidden
         $servers += Start-XrayServer
         Start-Sleep -Seconds 2
+        if ($AllowServer) {
+            $servers += Start-Process "$env:RUNNER_TEMP\allow.exe" -ArgumentList '-program', "`"$xrayDir\xray.exe`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
+            Start-Sleep -Seconds 2
+            Check ("$(Get-Content "$env:TEMP\allow.out")" -eq 'allowed') "the test server may be reached at any time $(Get-Content "$env:TEMP\allow.err")"
+        }
         Check (-not ($servers | Where-Object HasExited)) 'the test server runs'
         $hostPart = if ($Part -eq 'again') { ($localIp -replace '\.', '-') + '.sslip.io' } else { $localIp }
         $data = "vless://$id@${hostPart}:18443?type=tcp&security=none&encryption=none#QuickXray"
@@ -335,8 +342,26 @@ try {
         Check ($connected -gt 0) 'after that the app connects again'
     }
 
+    if ($Part -eq 'starts') {
+        for ($i = 1; $i -le 15; $i++) {
+            if ($button.Current.Name -ne 'Connect') {
+                Press $button
+                if (-not (Watch-Button $button 'Connect' 30)) { Check $false "start ${i}: the app was disconnected before it"; break }
+            }
+            Start-Sleep -Seconds 1
+            $pressed = Get-Now; Press $button
+            $connected = Watch-Button $button 'Connected' 45
+            Check ($connected -gt 0) "start ${i}: the app is connected (after $(if ($connected) { [Math]::Round(($connected - $pressed) / 1000, 1) } else { 'more than 45' }) s)"
+            if (-not $connected) {
+                Mark "start ${i}: programs $(@(Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.StartTime.ToUniversalTime().ToString('HH:mm:ss.fff')) cpu $($_.CPU)" }) -join ', ')"
+                Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object Name -match 'tun' | ForEach-Object { Mark "adapter $($_.Name) $($_.Status) $($_.ifIndex)" }
+            }
+        }
+    }
+
     if ($Part -eq 'ends') {
         $isStrict = $KillSwitch -eq 'strict'
+        & auditpol.exe /set /subcategory:"{0CCE9226-69AE-11D9-BED3-505054503030}" /failure:enable | Out-Null
         $asker = Start-Asker 'ends'; $from = Get-Now
         Start-Sleep -Seconds 2
         $null = Stop-Tunnel
@@ -351,6 +376,12 @@ try {
         Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -eq 0) 'connect again: only the tunnel answers the other program'
         Check ((Get-Answers $asker $connected (Get-Now)).Tunnel -gt 0) 'connect again: the other program gets its page through the tunnel'
         if (-not $isStrict) { Check (Wait-AppText $app $unblock 5 -Not) 'connect again: the notice is gone' }
+        # Which program was refused, and in which direction (events 5157: blocked connection).
+        & auditpol.exe /set /subcategory:"{0CCE9226-69AE-11D9-BED3-505054503030}" /failure:disable | Out-Null
+        Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 5157, 5152; StartTime = (Get-Date).AddSeconds(-70) } -ErrorAction SilentlyContinue |
+            ForEach-Object { $x = [xml]$_.ToXml(); $d = @{}; $x.Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }
+                "$($_.Id) $([System.IO.Path]::GetFileName($d.Application)) $($d.Direction) $($d.SourceAddress):$(if ([int]$d.SourcePort -lt 49152) { $d.SourcePort } else { 'x' }) $($d.DestAddress):$(if ([int]$d.DestPort -lt 49152) { $d.DestPort } else { 'x' }) $($d.Protocol)" } |
+            Group-Object | Sort-Object Count -Descending | Select-Object -First 80 | ForEach-Object { Mark "refused $($_.Count) $($_.Name)" }
 
         if (-not $wsl) {
             $null = Stop-Tunnel
@@ -383,7 +414,7 @@ try {
     }
 
     if ($Part -eq 'reopened') {
-        function Get-Left { @(Get-Process -Name 'tun2socks', 'dnstt-client', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object Name) + @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2' -and $_.Status -eq 'Up' } | ForEach-Object Name) }
+        function Get-Left { @(Get-Process -Name 'tun2socks', 'dnstt-client', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object Name) + @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2' } | ForEach-Object Name) + @(Get-NetRoute -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -in '2000::/4', '1.0.0.0/8', '128.0.0.0/1' } | ForEach-Object DestinationPrefix) }
         $asker = Start-Asker 'reopened'
         Start-Sleep -Seconds 2
         $app.Kill(); $app.WaitForExit(); Mark "app ended, left: $((Get-Left) -join ', ')"
@@ -391,17 +422,19 @@ try {
         $app = Start-App @(); $button = Find-Button $app $states 60
         Start-Sleep -Seconds 3
         foreach ($try in 1..3) {
-            Press $button
+            $pressed = Get-Now; Press $button
             $null = Watch-Button $button 'Connect' 5 -Not
             $deadline = (Get-Date).AddSeconds(75)
             while ($button.Current.Name -notin 'Connect', 'Connected' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
             $state = $button.Current.Name
-            Start-Sleep -Seconds 3
+            $ended = Get-Now; Start-Sleep -Seconds 5
+            if ($try -eq 1) { Check ($state -eq 'Connected') 'app opened again: the first press connects' }
             Note "  press ${try}: the button says '$state'; left: $((Get-Left) -join ', ')"
             if ($state -eq 'Connected') { break }
             Note "  internet without a connection: $(Test-Internet $internetIp)"
         }
         Check ($state -eq 'Connected') 'app opened again: it connects'
+        if ($state -eq 'Connected') { Check ((Get-Answers $asker $ended (Get-Now)).Tunnel -gt 0) 'app opened again: the other program gets its page through the tunnel' }
         if ($state -eq 'Connected') { Press $button; Check ((Watch-Button $button 'Connect' 30) -gt 0) 'app opened again: it disconnects' }
         for ($i = 0; $i -lt 20 -and @(Get-Left).Count; $i++) { Start-Sleep -Milliseconds 500 }
         Check (@(Get-Left).Count -eq 0) "app opened again: nothing is left after that$(if (@(Get-Left).Count) { ": $((Get-Left) -join ', ')" })"
@@ -440,7 +473,7 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Test-StillBlocked 'Escape'
 
         $window = (Get-Process -Id $app.Id).MainWindowHandle
-        foreach ($case in 'window not active', 'window minimised', 'window hidden') {
+        foreach ($case in 'window not active', 'window hidden', 'window minimised') {
             switch ($case) {
                 'window not active' { $other = Start-Process notepad.exe -PassThru; Start-Sleep -Seconds 3; [Mouse]::Front($other.MainWindowHandle) }
                 'window minimised' { [Mouse]::Minimise($window) }
@@ -459,9 +492,15 @@ try {
             if ($item) {
                 $area = $item.Current.BoundingRectangle
                 [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+                if ($case -eq 'window minimised') {
+                    Start-Sleep -Seconds 3; $isSmall = [Mouse]::IsIconic($window)
+                    Mark "minimised after the tray menu: $isSmall, in front: $([System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name)"
+                    Check (-not $isSmall) 'window minimised, tray menu: the window comes up'
+                    if ($isSmall) { [Mouse]::Restore($window); Start-Sleep -Seconds 1 }
+                }
                 Test-Question "${case}, tray menu"
-                Save-Screenshot "question-$($case -replace ' ', '-').png"
-                (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke(); Test-StillBlocked "${case}, tray menu"
+                try { (Find-Button $app @('Keep blocked') 5).GetCurrentPattern($invokePattern).Invoke() } catch { Note "  $($_.Exception.Message)" }
+                Test-StillBlocked "${case}, tray menu"
             } else { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
             if ($other -and -not $other.HasExited) { $other.Kill() }
         }
@@ -518,7 +557,7 @@ try {
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
         Get-Content -LiteralPath $_.FullName | Where-Object { $_ -notmatch 'Filter added' } | Set-Content "$OutputDirectory\service.txt" }
-    Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
+    Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|tun2|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
     Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
