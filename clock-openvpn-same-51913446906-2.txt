@@ -1,0 +1,2 @@
+started 07:10:55, planned: less than 90 s offline at a time
+offline from 07:11:48 to 07:13:05: 77 s
