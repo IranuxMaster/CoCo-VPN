@@ -29,10 +29,10 @@ jobs:
       max-parallel: 3
       matrix:
         include:
+          - { method: xray, kill_switch: 'on', part: ends }
           - { method: xray, kill_switch: 'on', part: question }
-          - { method: xray, kill_switch: 'on', part: starts, machine: 1 }
-          - { method: xray, kill_switch: 'on', part: starts, machine: 2 }
-          - { method: xray, kill_switch: 'on', part: starts, machine: 3 }
+          - { method: xray, kill_switch: 'on', part: reconnect }
+          - { method: xray, kill_switch: 'on', part: starts }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer

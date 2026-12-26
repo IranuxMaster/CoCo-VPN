@@ -356,6 +356,7 @@ try {
 
     if ($Part -eq 'ends') {
         $isStrict = $KillSwitch -eq 'strict'
+        & auditpol.exe /set /subcategory:"{0CCE9226-69AE-11D9-BED3-505054503030}" /failure:enable | Out-Null
         $asker = Start-Asker 'ends'; $from = Get-Now
         Start-Sleep -Seconds 2
         $null = Stop-Tunnel
@@ -370,6 +371,12 @@ try {
         Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -eq 0) 'connect again: only the tunnel answers the other program'
         Check ((Get-Answers $asker $connected (Get-Now)).Tunnel -gt 0) 'connect again: the other program gets its page through the tunnel'
         if (-not $isStrict) { Check (Wait-AppText $app $unblock 5 -Not) 'connect again: the notice is gone' }
+        # Which program was refused, and in which direction (events 5157: blocked connection).
+        & auditpol.exe /set /subcategory:"{0CCE9226-69AE-11D9-BED3-505054503030}" /failure:disable | Out-Null
+        Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 5157, 5152; StartTime = (Get-Date).AddSeconds(-70) } -ErrorAction SilentlyContinue |
+            ForEach-Object { $x = [xml]$_.ToXml(); $d = @{}; $x.Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }
+                "$($_.Id) $([System.IO.Path]::GetFileName($d.Application)) $($d.Direction) $($d.SourceAddress):$(if ([int]$d.SourcePort -lt 49152) { $d.SourcePort } else { 'x' }) $($d.DestAddress):$(if ([int]$d.DestPort -lt 49152) { $d.DestPort } else { 'x' }) $($d.Protocol)" } |
+            Group-Object | Sort-Object Count -Descending | Select-Object -First 80 | ForEach-Object { Mark "refused $($_.Count) $($_.Name)" }
 
         if (-not $wsl) {
             $null = Stop-Tunnel
