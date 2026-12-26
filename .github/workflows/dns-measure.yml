@@ -28,7 +28,7 @@ jobs:
       max-parallel: 4
       matrix:
         method: [wireguard, xray]
-        card: [25, 5]
+        card: [25]
         installer: ['17889703650']
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
