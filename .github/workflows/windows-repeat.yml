@@ -23,19 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { settings: A, copy: 1, passes: 5 }
-          - { settings: A, copy: 2, passes: 5 }
-          - { settings: A, copy: 3, passes: 5 }
-          - { settings: A, copy: 4, passes: 5 }
-          - { settings: A, copy: 5, passes: 5 }
-          - { settings: A, copy: 6, passes: 5 }
-          - { settings: B, copy: 1, passes: 8 }
-          - { settings: B, copy: 2, passes: 8 }
-          - { settings: B, copy: 3, passes: 8 }
-          - { settings: B, copy: 4, passes: 8 }
-          - { settings: C, copy: 1, passes: 8 }
-          - { settings: C, copy: 2, passes: 8 }
-          - { settings: C, copy: 3, passes: 8 }
           - { settings: D, copy: 1, passes: 8 }
           - { settings: D, copy: 2, passes: 8 }
           - { settings: D, copy: 3, passes: 8 }

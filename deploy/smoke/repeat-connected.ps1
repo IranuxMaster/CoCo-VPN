@@ -22,11 +22,15 @@ function Test-InstallWhileConnected {
             Start-Sleep -Seconds 3
             Note "  state: '$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)', $("$((Get-ItemProperty -LiteralPath 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf').appsSplitTunnelingEnabled)" -eq 'true')"
             $app.Kill(); Wait-Exit $app
-            if ($step -eq 'installing again') { Check (Install-ByHand 300) "${name}, ${step}: finished" }
-            else { Check ((Run 'uninstall-connected' (Join-Path $cocoDir 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 300) -eq 0) "${name}, ${step}: finished" }
+            # Through the pages, as in Test-InstallWhileBlocked: the installer starts the uninstaller of the version before.
+            $file = if ($step -eq 'uninstalling') { Join-Path $cocoDir 'maintenancetool.exe' } else { $InstallerPath }
+            $state = Invoke-SetupPages (Start-Process -FilePath $file -PassThru) 180 { }
+            Check $state.Finished "${name}, ${step}: finished"
             Check (Wait-Internet $internetIp 30) "${name}, ${step}: the internet is open at the end"
             Stop-Peer $peer; $peer = $null
         }
+        for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $appExe); $i++) { Start-Sleep -Seconds 1 }
+        Check (-not (Test-Path -LiteralPath $appExe)) "${name}: the app is removed at the end"
     } catch {
         Check $false "${name}: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
     } finally {
