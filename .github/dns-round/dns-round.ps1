@@ -379,7 +379,7 @@ try {
     # GitHub gives up a machine that is offline for about two and a half minutes.
     Set-Content "$env:TEMP\watchdog.ps1" @"
 `$watch = [Diagnostics.Stopwatch]::StartNew(); `$online = 0
-while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 85) {
+while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 300) {
     try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { `$online = `$watch.Elapsed.TotalSeconds } } catch { }
     Start-Sleep -Seconds 2
 }

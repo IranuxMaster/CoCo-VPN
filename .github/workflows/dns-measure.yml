@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: dns-lost-2
+  group: dns-lost-3
   cancel-in-progress: true
 
 env:
@@ -31,6 +31,7 @@ jobs:
           - { method: dnstt, card: 25, case: other, copy: 1 }
           - { method: dnstt, card: 25, case: other, copy: 2 }
           - { method: dnstt, card: 25, case: other, copy: 3 }
+          - { method: dnstt, card: 25, case: other, copy: 4 }
     env:
       INSTALLER_ARTIFACT: '17897627465'
     steps:

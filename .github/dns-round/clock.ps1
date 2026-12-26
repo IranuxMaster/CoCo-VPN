@@ -1,38 +1,74 @@
-# How long this machine is offline, by a clock of its own: it asks nobody but the internet, and saves each time on a branch as
-# soon as the internet is back. It runs beside the round and outlives it.
-param([string]$Name, [string]$Directory)
+# How long this machine is offline, by a clock of its own, and what it looks like when it does not come back. It runs beside
+# the round and outlives it. Its records are encrypted, because the branch is public.
+param([string]$Name, [string]$Directory, [switch]$AfterRestart)
 $watch = [Diagnostics.Stopwatch]::StartNew()
-function Save([string]$text) {
-    $script:count++
-    $body = @{ message = 'Temporary: times'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)) } | ConvertTo-Json
+$record = "$env:ProgramData\clock-record.txt"
+$count = if ($AfterRestart) { 90 } else { 0 }
+function Note([string]$text) { Add-Content -LiteralPath $record -Value "$([DateTime]::UtcNow.ToString('HH:mm:ss')) $text" }
+function Test-Url([string]$url, [string[]]$more = @()) { & curl.exe -s -o NUL -m 3 --connect-timeout 3 @more $url 2>$null; $LASTEXITCODE -eq 0 }
+function Save {
+    $from = "$env:TEMP\progress.txt"; $zip = "$env:TEMP\progress.zip"; $to = "$env:TEMP\progress.pem"; $script:count++
+    Set-Content $from (@(Get-Content $record) + @(foreach ($file in 'times.txt', 'watchdog.txt') { "## $file"; Get-Content "$Directory\$file" -ErrorAction SilentlyContinue }) +
+        @(Get-ChildItem $env:ProgramData -Recurse -Filter 'CoCoVPN-service*.log' -ErrorAction SilentlyContinue | ForEach-Object { '## service'; Get-Content -LiteralPath $_.FullName -Tail 400 }))
+    Compress-Archive $from $zip -Force
+    & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in $zip -out $to "$PSScriptRoot\report.pem"
+    $body = @{ message = 'Temporary: times'; branch = 'claude/measure-records'; content = [Convert]::ToBase64String([IO.File]::ReadAllBytes($to)) } | ConvertTo-Json
     for ($i = 0; $i -lt 8; $i++) {
-        try { $null = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/$Name-$count.txt" -Method Put -Headers @{ Authorization = "Bearer $env:REPORT_TOKEN" } -Body $body -ContentType 'application/json' -TimeoutSec 8; return } catch { Start-Sleep -Milliseconds (200 + (Get-Random -Maximum 800)) }
+        try { $null = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/$Name-$count.pem" -Method Put -Headers @{ Authorization = "Bearer $env:REPORT_TOKEN" } -Body $body -ContentType 'application/json' -TimeoutSec 8; return } catch { Start-Sleep -Milliseconds (200 + (Get-Random -Maximum 800)) }
     }
 }
-$count = 0; $lines = @("started $([DateTime]::UtcNow.ToString('HH:mm:ss')), planned: less than 90 s offline at a time"); Save ($lines -join "`n")
-# While online, where the round stands; its own notes, encrypted, because the branch is public.
-function Save-Progress {
-    $from = "$env:TEMP\progress.txt"; $to = "$env:TEMP\progress.pem"
-    Set-Content $from (@("now $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())") + @(foreach ($file in 'times.txt', 'watchdog.txt') { Get-Content "$Directory\$file" -ErrorAction SilentlyContinue | Select-Object -Last 60 }) + @(Get-Process | Where-Object { $_.Name -match 'CoCo|tun2|openvpn|dnstt|asker|wsl' } | ForEach-Object { "$($_.Name) $($_.Id) $($_.Responding)" }))
-    & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in $from -out $to "$PSScriptRoot\report.pem"
-    Save ([IO.File]::ReadAllText($to))
+function Save-Look([string]$title) {
+    Note "== $title"
+    Get-NetAdapter -IncludeHidden | Where-Object { $_.Status -ne 'Not Present' -and $_.Name -notlike '*-*-0000' } | ForEach-Object { Note "adapter $($_.ifIndex) $($_.Name) $($_.Status)" }
+    Get-NetRoute -AddressFamily IPv4 | Where-Object DestinationPrefix -notmatch '^(127|224|255)' | ForEach-Object { Note "route $($_.DestinationPrefix) $($_.InterfaceAlias) $($_.NextHop) $($_.RouteMetric)" }
+    Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { Note "address $($_.InterfaceAlias) $($_.IPAddress) $($_.AddressState)" }
+    Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | ForEach-Object { Note "dns $($_.InterfaceAlias) $($_.ServerAddresses -join ',')" }
+    & netsh.exe interface ipv4 show interfaces | ForEach-Object { Note "netsh $_" }
+    Get-Process | Where-Object { $_.Name -match 'CoCo|tun2|openvpn|dnstt|asker|xray|Runner' } | ForEach-Object { Note "process $($_.Name) $($_.Id) $($_.Responding)" }
+    $file = "$env:TEMP\filters.xml"; $null = & netsh.exe wfp show filters file=$file 2>&1
+    $found = @(Select-String -LiteralPath $file -Pattern '<name>([^<]*(CoCo|Amnezia|VPN|Block|Allow DNS|Kill)[^<]*)</name>' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    Note "filters by these names: $($found.Count)"; $found | Group-Object | Select-Object -First 40 | ForEach-Object { Note "filter $($_.Count) x $($_.Name)" }
+    foreach ($url in 'http://1.1.1.1/', 'http://www.msftconnecttest.com/connecttest.txt', 'https://api.github.com/') { Note "$url answered: $(Test-Url $url)" }
 }
-$rescued = $false; $saved = 0.0
+if ($AfterRestart) {
+    Start-Sleep -Seconds 5; Save-Look 'after a restart'
+    while ($watch.Elapsed.TotalSeconds -lt 300) { if (Test-Url 'http://www.msftconnecttest.com/connecttest.txt') { Save; break }; Start-Sleep -Seconds 2 }
+    return
+}
+Set-Content $record "started $([DateTime]::UtcNow.ToString('HH:mm:ss')), planned: less than 90 s offline at a time"
+# One step after another, until one of them brings the internet back.
+$steps = @(
+    @{ After = 88; What = 'the app and its programs are ended'; Do = { foreach ($name in 'CoCoVPN', 'tun2socks', 'dnstt-client', 'openvpn') { & taskkill.exe /F /IM "$name.exe" 2>&1 | Out-Null } } }
+    @{ After = 105; What = 'the service is stopped'; Do = { & sc.exe config CoCoVPN-service start= disabled | Out-Null; & taskkill.exe /F /IM CoCoVPN-service.exe 2>&1 | Out-Null } }
+    @{ After = 122; What = 'every card has its own DNS servers again'; Do = { Get-NetAdapter | Set-DnsClientServerAddress -ResetServerAddresses; Clear-DnsClientCache } }
+    @{ After = 139; What = 'the machine of the test server is stopped'; Do = { & wsl.exe --shutdown 2>&1 | Out-Null } }
+    @{ After = 156; What = 'the physical cards are started again'; Do = { Get-NetAdapter -Physical | Restart-NetAdapter -Confirm:$false } }
+    @{ After = 190; What = 'Windows is started again'; Do = {
+        $script = "$env:ProgramData\after.ps1"
+        Set-Content $script "`$env:GITHUB_REPOSITORY = '$env:GITHUB_REPOSITORY'; `$env:REPORT_TOKEN = '$env:REPORT_TOKEN'; & '$PSCommandPath' -Name '$Name' -Directory '$Directory' -AfterRestart"
+        Register-ScheduledTask -TaskName 'clock after restart' -User 'SYSTEM' -RunLevel Highest -Trigger (New-ScheduledTaskTrigger -AtStartup) -Action (New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument "-NoProfile -File $script") | Out-Null
+        Restart-Computer -Force } }
+)
+$next = 0; $saved = 0.0; $looked = 0.0
 $last = 0.0; $lastTime = [DateTime]::UtcNow; $isOffline = $false
+Save
 while ($watch.Elapsed.TotalSeconds -lt 1000) {
-    $online = try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 2 -NoProxy).Content -match 'Microsoft Connect Test' } catch { $false }
+    $online = Test-Url 'http://www.msftconnecttest.com/connecttest.txt'
     $now = $watch.Elapsed.TotalSeconds
-    if (-not $online -and -not $rescued -and $now - $last -gt 88) {
-        $rescued = $true; $lines += "after $([int]($now - $last)) s offline the clock ends everything"
-        foreach ($name in 'CoCoVPN', 'CoCoVPN-service', 'tun2socks', 'dnstt-client', 'openvpn') { & taskkill.exe /F /IM "$name.exe" 2>&1 | Out-Null }
-    }
-    if ($online -and -not $isOffline -and $now - $saved -gt 12) { Save-Progress; $saved = $watch.Elapsed.TotalSeconds }
     if ($online) {
         if ($isOffline) {
-            $lines += "offline from $($lastTime.ToString('HH:mm:ss')) to $([DateTime]::UtcNow.ToString('HH:mm:ss')): $([int]($now - $last)) s"
-            Save ($lines -join "`n"); $isOffline = $false
-        }
+            Note "offline from $($lastTime.ToString('HH:mm:ss')) to $([DateTime]::UtcNow.ToString('HH:mm:ss')): $([int]($now - $last)) s"
+            Save; $saved = $watch.Elapsed.TotalSeconds; $isOffline = $false; $next = 0
+        } elseif ($now - $saved -gt 15) { Save; $saved = $watch.Elapsed.TotalSeconds }
         $last = $now; $lastTime = [DateTime]::UtcNow
-    } elseif ($now - $last -gt 6) { $isOffline = $true }
+    } else {
+        if ($now - $last -gt 6) { $isOffline = $true }
+        if ($now - $last -gt 40 -and $now - $looked -gt 25 -and $next -eq 0) { Save-Look "offline for $([int]($now - $last)) s"; $looked = $watch.Elapsed.TotalSeconds }
+        if ($next -lt $steps.Count -and $now - $last -gt $steps[$next].After) {
+            Save-Look "offline for $([int]($now - $last)) s, before this step: $($steps[$next].What)"
+            try { & $steps[$next].Do } catch { Note "the step failed: $($_.Exception.Message)" }
+            Note "done: $($steps[$next].What)"; $next++
+        }
+    }
     Start-Sleep -Milliseconds 700
 }
