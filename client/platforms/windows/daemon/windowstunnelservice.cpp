@@ -132,8 +132,7 @@ bool WindowsTunnelService::start(const QString& configData) {
       CloseServiceHandle(service);
     }
     m_logthread.quit();
-    m_logthread.wait();
-    delete m_logworker;
+    m_logthread.wait();  // The end of the thread deletes the worker.
     m_logworker = nullptr;
   });
 
