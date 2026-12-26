@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         method: [xray, dnstt]
         kill_switch: ['on', 'off', 'strict']
