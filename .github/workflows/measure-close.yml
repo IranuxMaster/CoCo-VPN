@@ -1,0 +1,45 @@
+name: Measuring run
+
+# Measuring only, never merged: deploy/smoke/windows-close-trial.ps1 with an installer that is already built.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: measure-close-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  Close:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 17902197199 # run 51920873882, commit 411e02a
+          path: installer
+          merge-multiple: true
+          run-id: 51920873882
+          github-token: ${{ github.token }}
+
+      - name: Measure
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-close-trial.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\close"
+
+      - name: Where it stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\close" -Finish'
