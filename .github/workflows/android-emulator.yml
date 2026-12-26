@@ -148,7 +148,7 @@ jobs:
   Emulator:
     needs: Build-x86_64
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout sources
@@ -161,6 +161,12 @@ jobs:
         with:
           name: emulator-test-apk
           path: ${{ runner.temp }}/apk
+
+      - name: Check how the output of dnstt-client is read
+        run: |
+          kotlinc client/android/xray/src/main/kotlin/DnsttClientReport.kt deploy/ci/android-dnstt-report-test.kt \
+            -include-runtime -d "$RUNNER_TEMP/report-test.jar"
+          java -jar "$RUNNER_TEMP/report-test.jar"
 
       - name: Install Persian text recognition
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-fas > /dev/null

@@ -312,8 +312,8 @@ check_routes_for_one_app() {
 
 client_starts() { adb logcat -d -s Dnstt:I | grep -c 'Start dnstt-client' || true; }
 
-# Then the emulator goes from Wi-Fi to mobile data: the tunnel's client must start again and carry data. The last check,
-# because Wi-Fi stays off. The resolver is the same on both networks here.
+# Then the emulator goes from Wi-Fi to mobile data: the tunnel's client must start again and carry data. The resolver is
+# the same on both networks here.
 check_one_app_and_network_change() {
     local starts back=
     check_routes_for_one_app "$1"
@@ -332,6 +332,69 @@ check_one_app_and_network_change() {
     [ -n "$back" ] || fail "No traffic through the tunnel on the new network"
     echo "Traffic goes through the tunnel on mobile data too"
     wait_for_ring "$1-new-network-page" on
+}
+
+# wait_for_data NAME: waits until data goes through the DNS tunnel again. Nothing is tapped.
+wait_for_data() {
+    local back=""
+    for _ in $(seq 60); do
+        if through_tunnel 192.31.196.1 "$FIXTURE/dnstt-answer"; then back=yes; break; fi
+        sleep 2
+    done
+    [ -n "$back" ] || fail "No traffic through the tunnel: $1"
+    echo "Traffic goes through the tunnel again: $1"
+}
+
+# wait_for_silence COUNT: waits until the app has noticed the COUNTth time that the server's session is over, which takes
+# two to four minutes, and says that it reconnects.
+wait_for_silence() {
+    local noticed=""
+    for _ in $(seq 66); do
+        sleep 5
+        if [ "$(adb logcat -d -s Dnstt:W | grep -c 'The DNS tunnel server is silent' || true)" -ge "$1" ]; then noticed=yes; break; fi
+    done
+    [ -n "$noticed" ] || fail "The app did not notice that the DNS tunnel's session is over"
+}
+
+# From the VPN notification, which shows the same state as the page
+says_reconnecting() {
+    adb shell dumpsys notification --noredact > "$EVIDENCE/notifications.txt" || true
+    grep -q 'در حال اتصال دوباره' "$EVIDENCE/notifications.txt" || fail "The app does not say that it reconnects"
+}
+
+# Everything that can happen to the DNS tunnel while it is on. The app must carry data again each time by itself.
+check_lost_server() {
+    local paused
+    check_one_app_and_network_change "$1"
+
+    # start.sh in the container starts it again after two seconds, with no memory of the session.
+    sudo docker exec coco-ci-dnstt killall -KILL dnstt-server
+    wait_for_silence 1
+    wait_for_data "after the server started again"
+
+    sudo docker pause coco-ci-dnstt > /dev/null
+    paused=$SECONDS
+    wait_for_silence 2
+    if [ $((SECONDS - paused)) -lt 250 ]; then sleep $((250 - SECONDS + paused)); fi
+    says_reconnecting
+    in_vpn 2000 "$RESOLVER" || fail "The shell has another route than expected while the server is silent"
+    sudo docker unpause coco-ci-dnstt > /dev/null
+    wait_for_data "after $((SECONDS - paused)) seconds of silence"
+    wait_for_ring "$1-server-back-page" on
+
+    # On a new network the app asks at once, and a minute and a half later it tells the person.
+    sudo docker pause coco-ci-dnstt > /dev/null
+    adb shell svc wifi enable
+    sleep 100
+    # "server" and "answer", from the message of error 707
+    wait_for_text "$1-no-answer" 'سرور' 'پاسخ'
+    says_reconnecting
+    in_vpn 2000 "$RESOLVER" || fail "The shell has another route than expected after the message"
+    sudo docker unpause coco-ci-dnstt > /dev/null
+    wait_for_data "after the message"
+    # Closes the message
+    adb shell input keyevent KEYCODE_BACK
+    wait_for_ring "$1-after-message-page" on
 }
 
 # Everything the app and Android logged since the start of the test.
@@ -448,7 +511,7 @@ change_settings appsSplitTunnelingEnabled=true appsRouteMode=1 \
 adb shell am start -W -n "$ACTIVITY" > /dev/null
 PID=$(app_pid)
 [ -n "$PID" ] || fail "The app stopped right after its start"
-use_connection dnstt-one-app 192.31.196.1 "$FIXTURE/dnstt-answer" check_one_app_and_network_change
+use_connection dnstt-one-app 192.31.196.1 "$FIXTURE/dnstt-answer" check_lost_server
 
 echo "Reads what the app and Android logged"
 read_logs
