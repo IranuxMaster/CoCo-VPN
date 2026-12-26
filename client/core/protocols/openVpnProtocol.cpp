@@ -14,6 +14,7 @@
 #include "openVpnProtocol.h"
 #include "core/utils/utilities.h"
 #include "core/protocols/protocolUtils.h"
+#include "core/protocols/xrayProtocol.h"
 #include "version.h"
 
 OpenVpnProtocol::OpenVpnProtocol(const QJsonObject &configuration, QObject *parent) : VpnProtocol(configuration, parent)
@@ -71,7 +72,14 @@ void OpenVpnProtocol::cleanupResources(bool keepBlocked)
 
 void OpenVpnProtocol::stop()
 {
-    stopConnection(false);
+    stopConnection(m_isBlockKept);
+}
+
+// The next connection can take over only the block that XRay and the DNS tunnel use, so that one replaces this one.
+bool OpenVpnProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficBlocked && XrayProtocol::holdTraffic(m_configData, false);
+    return m_isBlockKept;
 }
 
 void OpenVpnProtocol::stopForReconnect()

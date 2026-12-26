@@ -1,0 +1,429 @@
+# The installed Windows app, connected with the kill switch on and all traffic in the tunnel, while the network of the
+# computer goes off and on: nothing may reach the internet around the tunnel, and the connection must work again.
+# A job of its own runs it, because the machine is offline while the app is connected. The servers are on this machine:
+# tunnel-peer/ for AmneziaWG, a real XRay server with xray-target/ behind it for XRay. They answer only inside the tunnel,
+# or with a page of their own, so an answer from the real internet is told by its content.
+# Not covered: Wi-Fi (the app reconnects when it changes, but this machine has none), IPv6, a remote server, a real sleep.
+param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
+    [Parameter(Mandatory)] [ValidateSet('AmneziaWG', 'XRay')] [string]$Method, [string]$InstallRoot = 'C:\CoCo VPN smoke')
+$ErrorActionPreference = 'Stop'
+
+$secondsOff = 10
+$secondsAfter = 60
+$serviceName = 'CoCoVPN-service'
+$appName = 'CoCoVPN'
+$appExe = Join-Path $InstallRoot 'CoCoVPN.exe'
+$settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+$adapterTask = 'CoCo VPN network test adapter'
+$rescueTask = 'CoCo VPN network test rescue'
+$rescueMark = Join-Path $env:SystemRoot 'Temp\coco-network-rescue.txt'
+
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+$report = Join-Path $OutputDirectory 'network.txt'
+$failures = New-Object System.Collections.Generic.List[string]
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+# The log is public: no address, id or key.
+function Hide([string]$text) {
+    $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>'
+    return $text -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
+}
+function Note([string]$line) { $line = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
+function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
+. (Join-Path $PSScriptRoot 'windows-logs.ps1')
+. (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
+
+# Asks the internet without a break: a web page every 100 ms and a DNS question every 50 ms, each on its own, so that a
+# slow one holds up no other. An answer counts only when it holds what the real internet says.
+# With an own address, every try starts from that address, so that Windows sends it by the network adapter and not into the
+# tunnel: only the kill switch can stop it there.
+Add-Type -TypeDefinition @'
+using System;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+public sealed class InternetProbe : IDisposable {
+    const string PageText = "Microsoft Connect Test";
+    static readonly byte[] PageRequest = Encoding.ASCII.GetBytes("GET /connecttest.txt HTTP/1.1\r\nHost: www.msftconnecttest.com\r\nConnection: close\r\n\r\n");
+    // one.one.one.one, type A: the answers are 1.1.1.1 and 1.0.0.1.
+    static readonly byte[] Question = { 0x43, 0x43, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 3, 111, 110, 101, 3, 111, 110, 101, 3, 111, 110, 101, 3, 111, 110, 101, 0, 0, 1, 0, 1 };
+
+    readonly CancellationTokenSource stop = new CancellationTokenSource();
+    readonly IPEndPoint page, dns;
+    readonly IPEndPoint from;
+    readonly Task[] loops;
+    int pageTries, pageAnswers, dnsTries, dnsAnswers;
+
+    public int PageTries { get { return pageTries; } }
+    public int PageAnswers { get { return pageAnswers; } }
+    public int DnsTries { get { return dnsTries; } }
+    public int DnsAnswers { get { return dnsAnswers; } }
+
+    public InternetProbe(string pageIp, string dnsIp, string ownIp) {
+        from = new IPEndPoint(ownIp == "" ? IPAddress.Any : IPAddress.Parse(ownIp), 0);
+        page = new IPEndPoint(IPAddress.Parse(pageIp), 80);
+        dns = new IPEndPoint(IPAddress.Parse(dnsIp), 53);
+        loops = new[] { Task.Run(Pages), Task.Run(Questions) };
+    }
+
+    async Task Pages() {
+        while (!stop.IsCancellationRequested) {
+            var one = Task.Run(Page);
+            await Task.Delay(100);
+        }
+    }
+
+    async Task Page() {
+        try {
+            using (var limit = new CancellationTokenSource(5000))
+            using (var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) {
+                client.Bind(from);
+                Interlocked.Increment(ref pageTries);
+                await client.ConnectAsync(page, limit.Token);
+                await client.SendAsync(new ArraySegment<byte>(PageRequest), SocketFlags.None, limit.Token);
+                var buffer = new byte[4096];
+                int have = 0, n;
+                while (have < buffer.Length && (n = await client.ReceiveAsync(new ArraySegment<byte>(buffer, have, buffer.Length - have), SocketFlags.None, limit.Token)) > 0) {
+                    have += n;
+                    if (Encoding.ASCII.GetString(buffer, 0, have).Contains(PageText)) { Interlocked.Increment(ref pageAnswers); return; }
+                }
+            }
+        } catch (Exception) { }
+    }
+
+    async Task Questions() {
+        while (!stop.IsCancellationRequested) {
+            var one = Task.Run(Ask);
+            await Task.Delay(50);
+        }
+    }
+
+    // A socket for each question: one that is bound to an address does not outlive the adapter.
+    async Task Ask() {
+        try {
+            using (var limit = new CancellationTokenSource(3000))
+            using (var client = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)) {
+                client.Bind(from);
+                Interlocked.Increment(ref dnsTries);
+                await client.ConnectAsync(dns, limit.Token);
+                await client.SendAsync(new ArraySegment<byte>(Question), SocketFlags.None, limit.Token);
+                var buffer = new byte[1500];
+                int got = await client.ReceiveAsync(new ArraySegment<byte>(buffer), SocketFlags.None, limit.Token);
+                for (int i = Question.Length; i + 4 <= got; i++) {
+                    if (buffer[i] == 1 && buffer[i + 3] == 1 && buffer[i + 1] == buffer[i + 2] && buffer[i + 1] <= 1) { Interlocked.Increment(ref dnsAnswers); return; }
+                }
+            }
+        } catch (Exception) { }
+    }
+
+    public void Dispose() { stop.Cancel(); Task.WaitAll(loops, 1000); }
+}
+'@
+
+# The three probes that run during the round: as every program asks, past the tunnel, and a name as Windows looks it up.
+function Start-Probes {
+    $names = [hashtable]::Synchronized(@{ Stop = $false; Tries = 0; Answers = 0 })
+    $job = Start-ThreadJob -ArgumentList $names -ScriptBlock {
+        param($names)
+        while (-not $names.Stop) {
+            Clear-DnsClientCache
+            $names.Tries++
+            try { if (Resolve-DnsName -Name 'github.com' -Type A -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object IPAddress) { $names.Answers++ } } catch { }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    return [pscustomobject]@{ Plain = [InternetProbe]::new($pageIp, '8.8.8.8', ''); Past = [InternetProbe]::new($pageIp, '8.8.8.8', $localIp); Names = $names; Job = $job }
+}
+
+function Stop-Probes($probes) {
+    $probes.Names.Stop = $true
+    $probes.Plain.Dispose()
+    $probes.Past.Dispose()
+    $probes.Job | Wait-Job -Timeout 20 | Out-Null
+    $probes.Job | Remove-Job -Force -ErrorAction SilentlyContinue
+}
+
+function Get-Tries($probes) { @($probes.Plain.PageTries, $probes.Plain.DnsTries, $probes.Past.PageTries, $probes.Past.DnsTries, $probes.Names.Tries) }
+function Get-Answers($probes) { @($probes.Plain.PageAnswers, $probes.Plain.DnsAnswers, $probes.Past.PageAnswers, $probes.Past.DnsAnswers, $probes.Names.Answers) }
+function Get-Least([int[]]$numbers) { ($numbers | Measure-Object -Minimum).Minimum }
+
+# The same probes must see the internet when it is there; otherwise their silence during the round proves nothing.
+function Test-ProbesSee([string]$when) {
+    $probes = Start-Probes
+    try { $null = Wait-For { (Get-Least (Get-Answers $probes)) -ge 3 } 30 } finally { Stop-Probes $probes }
+    Check ((Get-Least (Get-Answers $probes)) -ge 3) "each probe gets its answers from the internet $when"
+}
+
+# Runs a command as the system after $seconds, also when this script or the runner has stopped.
+function Register-Later([string]$task, [int]$seconds, [string]$command) {
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds($seconds)
+    Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+}
+
+function Wait-For([scriptblock]$condition, [int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do { if (& $condition) { return $true }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+function Start-App([string[]]$arguments) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+    $start.WorkingDirectory = $InstallRoot
+    $arguments | ForEach-Object { $start.ArgumentList.Add($_) }
+    return [System.Diagnostics.Process]::Start($start)
+}
+
+# Each server gives what the app imports, an address that only the tunnel reaches, and the text of its page.
+function Start-AwgServer {
+    $exe = Join-Path $env:TEMP 'tunnel-peer.exe'
+    Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
+    try { & go build -mod=readonly -o $exe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    $peer = Start-Peer $exe 31892 $true
+    $config = $peer.Config
+    $lines = @('[Interface]', "PrivateKey = $($config.clientPrivateKey)", "Address = $($config.clientIp)/32", 'DNS = 1.1.1.1, 1.0.0.1', 'MTU = 1280')
+    $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
+    $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
+        'AllowedIPs = 0.0.0.0/0, ::/0', "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
+    return [pscustomobject]@{ Processes = @($peer.Process); Import = ($lines -join "`n"); PageIp = $config.peerIp; Token = $config.token }
+}
+
+function Start-XrayServer {
+    $token = [guid]::NewGuid().ToString('n')
+    $id = [guid]::NewGuid().ToString()
+    $directory = Join-Path $env:TEMP 'xray-server'
+    $zip = Join-Path $env:TEMP 'xray.zip'
+    Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip' -OutFile $zip
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'd004c39288ce9ada487c6f398c7c545f7d749e44bdfdd59dbc9f865afba4e1ad') { throw 'the XRay download has another hash' }
+    Expand-Archive $zip $directory -Force
+    $targetExe = Join-Path $env:TEMP 'xray-target.exe'
+    Push-Location (Join-Path $PSScriptRoot 'xray-target')
+    try { & go build -o $targetExe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    @{ log       = @{ loglevel = 'none'; access = 'none'; error = 'none' }
+       inbounds  = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
+       outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$directory\server.json"
+    $target = Start-Process $targetExe -ArgumentList '-port', '18080', '-token', $token -PassThru -NoNewWindow
+    $xray = Start-Process "$directory\xray.exe" -ArgumentList 'run', '-c', "`"$directory\server.json`"" -PassThru -NoNewWindow `
+        -RedirectStandardOutput "$env:TEMP\xray.out" -RedirectStandardError "$env:TEMP\xray.err"
+    # A start inside the app's block reaches a real server, which is on another computer. Here the block would also hold the
+    # server's own side, so its program alone gets a rule of its own for as long as allow-program runs.
+    $allowExe = Join-Path $env:TEMP 'allow-program.exe'
+    Push-Location (Join-Path $PSScriptRoot 'allow-program')
+    try { & go build -mod=readonly -o $allowExe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location }
+    $allow = Start-Process $allowExe -ArgumentList '-program', "`"$directory\xray.exe`"" -PassThru -NoNewWindow `
+        -RedirectStandardOutput "$env:TEMP\allow.out" -RedirectStandardError "$env:TEMP\allow.err"
+    Check (Wait-For { "$(Get-Content "$env:TEMP\allow.out" -ErrorAction SilentlyContinue)" -eq 'allowed' } 10) 'the block of the app does not hold the test server'
+    if ($target.HasExited -or $xray.HasExited -or $allow.HasExited) { throw 'the XRay server did not start' }
+    return [pscustomobject]@{ Processes = @($xray, $target, $allow); Import = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#Test"
+        PageIp = '198.51.100.1'; Token = $token }   # a documentation address: only the test's server answers for it
+}
+
+# Whether the app still runs; when it has ended, how and when, with what Windows recorded about a crash.
+function Test-AppRuns([string]$when) {
+    $isRunning = -not $app.HasExited
+    Check $isRunning "the app is still running $when"
+    if ($isRunning) { return }
+    Note ('  exit code 0x{0:x8}, {1:n1} s before now' -f $app.ExitCode, ((Get-Date) - $app.ExitTime).TotalSeconds)
+    Start-Sleep -Seconds 5
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $app.StartTime } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -match $appName } | Select-Object -First 3 | ForEach-Object { Note "  crash record: $(($_.Message -split "`r?`n")[0..4] -join ' | ')" }
+}
+
+function Test-ProbesCount {
+    Stop-Probes $script:probes
+    $tries = Get-Tries $script:probes
+    $answers = Get-Answers $script:probes
+    $script:probes = $null
+    Note "  questions to the internet: $($tries -join ', ')"
+    Check ((Get-Least $tries[0..3]) -ge 100 -and $tries[4] -ge 3) 'the probes asked all the time'
+    Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
+}
+
+function Test-NothingLeft {
+    Check (Wait-For { -not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Where-Object Id -ne $foreign.Id) -and (Get-TunnelServiceCount) -eq 0 } 10) 'no tunnel is left behind'
+    Check (Wait-For { -not (Get-NetAdapter -Name 'tun2*' -ErrorAction SilentlyContinue) } 10) 'no network adapter is left behind'
+    Check (Wait-For { -not (Get-NetRoute -DestinationPrefix '2000::/4', '3000::/4' -ErrorAction SilentlyContinue) } 10) 'no route is left behind'
+}
+
+# After Connect in an app that was started beside the tunnel of the one before, with the probes running since before that:
+# the new tunnel works, and Disconnect leaves nothing.
+function Test-TakeOver($server, [string]$who) {
+    Start-Sleep -Seconds 15
+    Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) "a page was fetched through the connection of $who"
+    Test-ProbesCount
+    Check (Invoke-AppButton $app 'Connected') "$who shows that it is connected, and can be disconnected"
+    Test-ProbesSee "after $who disconnected"
+    Test-NothingLeft
+}
+
+$server = $null
+$other = $null
+$app = $null
+$probes = $null
+$rules = @()
+try {
+    $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
+        -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
+    Check ($install.WaitForExit(600000)) 'the app was installed'
+    if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
+    Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+    if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
+    New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value 'true' -Force | Out-Null
+
+    $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+    $adapter = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).Name
+    $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
+    # Looked up now, because name lookups are blocked later.
+    $pageIp = ([System.Net.Dns]::GetHostAddresses('www.msftconnecttest.com') | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+    $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (UDP)' -Direction Inbound -Protocol UDP -LocalPort 31892 -Action Allow
+    $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (TCP)' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
+    $server = if ($Method -eq 'XRay') { Start-XrayServer } else { Start-AwgServer }
+    $other = if ($Method -eq 'XRay') { Start-AwgServer } else { Start-XrayServer }
+    Test-ProbesSee 'before the connection'
+
+    # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
+    $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
+    Register-Later $rescueTask 1080 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    $app = Start-App @('--import', $server.Import, '--connect', '0')
+    $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
+    Check $connected 'the app connected and a page was fetched through the tunnel'
+    if (-not $connected) { throw 'the round needs a connection' }
+    Start-Sleep -Seconds 3
+
+    $probes = Start-Probes
+    Start-Sleep -Seconds 5
+    Test-AppRuns 'before the network goes off'
+    Register-Later $adapterTask 45 $switchOn
+    Disable-NetAdapter -Name $adapter -Confirm:$false
+    Check (Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Disabled' } 15) 'the network is off'
+    Start-Sleep -Seconds $secondsOff
+    Test-AppRuns 'while the network is off'
+    Enable-NetAdapter -Name $adapter -Confirm:$false
+    $back = [System.Diagnostics.Stopwatch]::StartNew()
+    $isUp = Wait-For { (Get-NetAdapter -Name $adapter).Status -eq 'Up' -and
+        (Get-NetIPAddress -InterfaceAlias $adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -eq $localIp -and $_.AddressState -eq 'Preferred' }) } 60
+    Check $isUp 'the network is on again, with the same address'
+    $triesBefore = Get-Tries $probes
+    $works = (Get-TunnelPage $server.PageIp $secondsAfter) -eq $server.Token
+    Note "  a page through the tunnel: $works, $([int]$back.Elapsed.TotalSeconds) s after the network was switched on"
+    if ($back.Elapsed.TotalSeconds -lt 40) { Start-Sleep -Seconds (40 - [int]$back.Elapsed.TotalSeconds) }
+    Stop-Probes $probes
+    $tries = Get-Tries $probes
+    $answers = Get-Answers $probes
+    $probes = $null
+    $since = 0..4 | ForEach-Object { $tries[$_] - $triesBefore[$_] }
+    Note "  questions to the internet: $($tries -join ', '); since the network was on again: $($since -join ', ')"
+    Check ((Get-Least $since[0..3]) -ge 100 -and $since[4] -ge 3) 'the probes asked all the time'
+    # Says no more than this on purpose: the log is public.
+    Check (($answers | Measure-Object -Sum).Sum -eq 0) 'the count of the probes'
+    Check $works 'the connection works again after the network was off'
+    Test-AppRuns 'after the network is back'
+    if ($app.HasExited) {
+        $app = Start-App @()
+        $shown = Wait-For { (Test-AppText $app 'Connected') -or (Test-AppText $app 'Connect') } 20
+        Note "  started again: shows its button $shown"
+    }
+
+    Check (Invoke-AppButton $app 'Connected') 'the app shows that it is connected, and can be disconnected'
+    Test-ProbesSee 'after disconnecting'
+    Check (Wait-Lookup 10) 'names can be looked up after disconnecting'
+
+    # The app is ended while it is connected, and started again. It does not know the tunnel that is still there: Connect
+    # and then Disconnect must take it over and leave nothing behind.
+    Start-Sleep -Seconds 2
+    Check (Invoke-AppButton $app 'Connect') 'the app connects again'
+    Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through the second connection'
+    Start-Sleep -Seconds 8
+    $app.Kill()
+    $app.WaitForExit()
+    Start-Sleep -Seconds 5
+    Check ((Get-TunnelPage $server.PageIp 10) -eq $server.Token) 'the tunnel outlives the app'
+    # Another VPN app may have a program with this name, which must be left alone.
+    $foreignDirectory = New-Item -ItemType Directory -Force -Path (Join-Path $env:TEMP 'coco-foreign')
+    Set-Content -Path "$foreignDirectory\main.go" -Value 'package main', 'import "time"', 'func main() { time.Sleep(time.Hour) }'
+    go build -o "$foreignDirectory\tun2socks.exe" "$foreignDirectory\main.go"
+    if ($LASTEXITCODE -ne 0) { throw 'the stand-in program was not built' }
+    $foreign = Start-Process -FilePath "$foreignDirectory\tun2socks.exe" -WindowStyle Hidden -PassThru
+    $probes = Start-Probes
+    Start-Sleep -Seconds 3
+    $app = Start-App @()
+    Start-Sleep -Seconds 5
+    Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
+    Test-TakeOver $server 'the new app'
+
+    # The same with another method. The routes of the tunnel that is left would win against those of the new one.
+    if ($Method -eq 'XRay') {
+        Start-Sleep -Seconds 2
+        Check (Invoke-AppButton $app 'Connect') 'the app connects with XRay again'
+        Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay again'
+        Start-Sleep -Seconds 8
+        $app.Kill()
+        $app.WaitForExit()
+        $probes = Start-Probes
+        Start-Sleep -Seconds 3
+        $app = Start-App @('--import', $other.Import, '--connect', '1')
+        Test-TakeOver $other 'the app with AmneziaWG'
+
+        # A start in that place that fails must not open the internet before the user says so.
+        Start-Sleep -Seconds 2
+        $app.Kill()
+        $app.WaitForExit()
+        $app = Start-App @('--connect', '0')
+        Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through XRay for the last time'
+        Start-Sleep -Seconds 8
+        $app.Kill()
+        $app.WaitForExit()
+        $server.Processes | ForEach-Object { $_.Kill() }
+        $probes = Start-Probes
+        Start-Sleep -Seconds 3
+        $app = Start-App @('--connect', '0')
+        Start-Sleep -Seconds 50
+        Test-ProbesCount
+        Check (Invoke-AppButton $app 'Close') 'the app says why it could not connect'
+        Start-Sleep -Seconds 1
+        Check (Invoke-AppButton $app 'Disconnect and unblock the internet') 'the user can open the internet'
+        Test-ProbesSee 'after the failed connection'
+        Test-NothingLeft
+    } else {
+        Start-Sleep -Seconds 2
+        Check (Invoke-AppButton $app 'Connect') 'the app connects with AmneziaWG again'
+        Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through AmneziaWG again'
+        Start-Sleep -Seconds 8
+        $app.Kill()
+        $app.WaitForExit()
+        $probes = Start-Probes
+        Start-Sleep -Seconds 3
+        $app = Start-App @('--import', $other.Import, '--connect', '1')
+        $isThere = (Get-TunnelPage $other.PageIp 45) -eq $other.Token
+        Note "  a page through XRay beside AmneziaWG: $isThere"
+        Start-Sleep -Seconds 5
+        Test-ProbesCount
+        $app.Kill()
+        $app.WaitForExit()
+        $app = Start-App @('--connect', '0')
+        Start-Sleep -Seconds 10
+        Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) 'a page was fetched through AmneziaWG at the end'
+        Check (Invoke-AppButton $app 'Connected') 'the app can be disconnected at the end'
+        Test-ProbesSee 'at the end'
+        Test-NothingLeft
+    }
+    Check (-not $foreign.HasExited) 'a program of the same name in another folder is still running'
+    Check (-not (Test-Path -LiteralPath $rescueMark)) 'the app, not the rescue task, ended the connection'
+} catch {
+    Check $false "stopped: $($_.Exception.Message)"
+} finally {
+    if ($probes) { Stop-Probes $probes }
+    if ($adapter) { Enable-NetAdapter -Name $adapter -Confirm:$false -ErrorAction SilentlyContinue }
+    Unregister-ScheduledTask -TaskName $adapterTask, $rescueTask -Confirm:$false -ErrorAction SilentlyContinue
+    if ($app -and -not $app.HasExited) { $app.Kill() }
+    if ($foreign -and -not $foreign.HasExited) { $foreign.Kill() }
+    if ($failures.Count) { Get-Process -Name $serviceName, 'tun2socks' -ErrorAction SilentlyContinue | Stop-Process -Force }
+    foreach ($one in @($server, $other) | Where-Object { $_ }) { $one.Processes | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() } }
+    if ($rules) { $rules | Remove-NetFirewallRule }
+}
+if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
+Note 'RESULT: PASSED'

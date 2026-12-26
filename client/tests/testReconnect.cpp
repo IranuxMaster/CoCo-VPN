@@ -122,6 +122,13 @@ public:
         connect(protocol.data(), &VpnProtocol::trafficRouted, this, &FakeConnection::onTrafficRouted);
     }
 
+    // With the connections of the real start
+    void useAsTheAppDoes(const QSharedPointer<VpnProtocol> &protocol)
+    {
+        m_vpnProtocol = protocol;
+        createProtocolConnections();
+    }
+
     // What happens while the real connection waits for the service after a new state.
     std::function<void()> duringStateChange;
     QList<Vpn::ConnectionState> handledStates;
@@ -276,6 +283,49 @@ private slots:
         m_protocol->isWaiting = false;
         m_protocol->setConnectionState(Vpn::ConnectionState::Connected);
         QCOMPARE(m_connection->handledStates.count(Vpn::ConnectionState::Connected), 1);
+    }
+
+    // The DNS tunnel's server was silent for too long.
+    void theProtocolAsksForAReconnect()
+    {
+        const auto protocol = QSharedPointer<FakeProtocol>::create();
+        FakeConnection connection;
+        connection.useAsTheAppDoes(protocol);
+        protocol->start();
+        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Connected);
+
+        protocol->waits = true;
+        emit protocol->reconnectNeeded();
+        QCOMPARE(protocol->stops, 0); // not inside the protocol's handler
+        QTRY_COMPARE(protocol->starts, 2);
+        QCOMPARE(protocol->stops, 1);
+        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Reconnecting);
+
+        // Late requests start nothing: in the reconnect that waits, in one that is being set up, and after the end.
+        emit protocol->reconnectNeeded();
+        QTest::qWait(50);
+        QCOMPARE(protocol->starts, 2);
+
+        protocol->isWaiting = false;
+        protocol->setConnectionState(Vpn::ConnectionState::Connected);
+        protocol->duringStart = [&] {
+            emit protocol->reconnectNeeded();
+            QTest::qWait(50);
+        };
+        emit protocol->reconnectNeeded();
+        emit protocol->reconnectNeeded();
+        QTRY_COMPARE(protocol->starts, 3);
+        QTest::qWait(600); // longer than the pause before another try
+        QCOMPARE(protocol->starts, 3);
+        QCOMPARE(protocol->stops, 2);
+
+        protocol->isWaiting = false;
+        protocol->setConnectionState(Vpn::ConnectionState::Connected);
+        emit protocol->reconnectNeeded();
+        connection.disconnectFromVpn();
+        QTest::qWait(600);
+        QCOMPARE(protocol->starts, 3);
+        QCOMPARE(connection.connectionState(), Vpn::ConnectionState::Disconnected);
     }
 
     void disconnectWhileAReconnectWaits()

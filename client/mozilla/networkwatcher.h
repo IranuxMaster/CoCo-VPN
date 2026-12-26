@@ -22,6 +22,7 @@ public:
     ~NetworkWatcher();
 
     void initialize();
+    void logState() const; // CoCo
 
     // Public for the Inspector.
     void unsecuredNetwork(const QString& networkName, const QString& networkId);

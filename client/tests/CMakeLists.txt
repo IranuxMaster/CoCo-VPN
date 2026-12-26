@@ -436,6 +436,11 @@ if(NOT ANDROID)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
     add_test(NAME ReconnectTest COMMAND test_reconnect)
 
+    # CoCo: connecting while the kill switch blocks the internet
+    add_executable(test_blocked_connect testBlockedConnect.cpp)
+    target_link_libraries(test_blocked_connect PRIVATE Qt6::Test test_common)
+    add_test(NAME BlockedConnectTest COMMAND test_blocked_connect)
+
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
     target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)
@@ -470,6 +475,12 @@ if(NOT ANDROID)
     add_executable(test_log_mask testLogMask.cpp)
     target_link_libraries(test_log_mask PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME LogMaskTest COMMAND test_log_mask)
+
+    # CoCo: how the settings of a tunnel are given to the tunnel service on Windows; needs only Qt Core
+    add_executable(test_tunnel_settings testTunnelSettings.cpp ../core/utils/tunnelSettings.cpp)
+    target_include_directories(test_tunnel_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..)
+    target_link_libraries(test_tunnel_settings PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME TunnelSettingsTest COMMAND test_tunnel_settings)
 
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)

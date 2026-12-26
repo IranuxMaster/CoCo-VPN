@@ -1,6 +1,7 @@
 #ifndef DNSTTPROTOCOL_H
 #define DNSTTPROTOCOL_H
 
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QProcess>
 #include <QScopedPointer>
@@ -28,6 +29,8 @@ public:
     ErrorCode start() override;
     void stop() override;
     void stopForReconnect() override;
+    bool keepTrafficBlocked() override;
+    bool takeTrafficBlock() override;
     bool isWaitingForServer() const override;
 
 protected:
@@ -40,8 +43,15 @@ protected:
     void onDnsttClientExited(int exitCode);
 
 private:
+    ErrorCode startTunnel();
+    void end();
+    bool isProtecting() const;
+    ErrorCode endAfterFailure(ErrorCode error);
+    void fail(ErrorCode error);
+    void onInnerTrafficBlocked(bool isBlocked);
     void handleClientFailure();
     void handleServerAnswer();
+    void lookForLostSession(const QByteArray &output);
     void handleServerTimeout();
     static bool isHandlerWaiting();
     ErrorCode startDnsttClient(const amnezia::dnstt::Resolver &resolver, int localPort);
@@ -64,7 +74,10 @@ private:
     QScopedPointer<QProcess> m_dnsttProcess;
     QScopedPointer<VpnProtocol> m_xray;
     QString m_routedResolverIp;
-    bool m_isResolverAllowed = false;
+    bool m_isFirewallChanged = false; // the resolver is allowed, or the traffic is held
+    bool m_isTrafficHeld = false; // the service blocks all traffic, see XrayProtocol::holdTraffic()
+    bool m_isLost = false; // the connection was lost, and the app shows the block
+    bool m_isBlockKept = false; // for a retry with another protocol object
     bool m_stopping = false;
     bool m_isStartingInner = false;
     bool m_hasClientFailed = false;
@@ -79,6 +92,7 @@ private:
     QByteArray m_clientOutputEnd;
     QScopedPointer<QTcpSocket> m_probe; // the connection dnstt-client opens a stream for
     QTimer m_serverAnswerTimer;
+    QElapsedTimer m_reconnectAsked;
     QTimer m_serverTimeoutTimer;
 };
 

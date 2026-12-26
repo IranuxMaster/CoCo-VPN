@@ -46,6 +46,11 @@ static bool isValidIpOrCidr(const QString &value) {
 
 KillSwitch* s_instance = nullptr;
 
+KillSwitch::KillSwitch(QObject* parent)
+{
+    Q_UNUSED(parent)
+}
+
 KillSwitch* KillSwitch::instance()
 {
     if (s_instance == nullptr) {
@@ -120,6 +125,7 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
+    m_isBlockedForTunnel = false;
     m_isBlockedAfterFailure = false;
     m_allowedRanges.clear();
 #ifdef Q_OS_LINUX
@@ -263,6 +269,37 @@ bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #endif
 }
 
+bool KillSwitch::blockTraffic() {
+#ifdef Q_OS_WIN
+    if (isStrictKillSwitchEnabled() || !WindowsFirewall::create(this)->blockAll({})) {
+        return false;
+    }
+    m_isBlockedAfterFailure = false; // replaced
+    m_isBlockedForTunnel = true;
+    return true;
+#else
+    return false;
+#endif
+}
+
+void KillSwitch::handOverBlock() {
+    m_isBlockedForTunnel = false;
+}
+
+void KillSwitch::clientsGone() {
+    if (m_isBlockedForTunnel || m_isBlockedAfterFailure) {
+        qInfo() << "No app is connected. Ending the traffic block";
+        disableKillSwitch();
+    }
+}
+
+void KillSwitch::endTunnelBlock() {
+    handOverBlock();
+#ifdef Q_OS_WIN
+    WindowsFirewall::create(this)->endBlock();
+#endif
+}
+
 bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 #ifdef Q_OS_WIN
     InterfaceConfig config;
@@ -337,6 +374,13 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
             m_isBlockedAfterFailure = false;
         }
     }
+    if (m_isBlockedForTunnel) {
+        endTunnelBlock(); // the rules of the new tunnel are in
+    }
+    if (inetAdapterIndex < 0) {
+        qInfo() << "No network yet. Apps are kept out of the VPN when it is back"; // the app then reconnects
+        return true;
+    }
 
     WindowsDaemon::instance()->prepareActivation(config, inetAdapterIndex);
     WindowsDaemon::instance()->activateSplitTunnel(config, vpnAdapterIndex);
@@ -346,7 +390,8 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
 bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex) {
 #ifdef Q_OS_WIN
-    if (configStr.value("splitTunnelType").toInt() != 0) {
+    // A block for the next tunnel has replaced the rules of the connection before.
+    if (configStr.value("splitTunnelType").toInt() != 0 && !m_isBlockedForTunnel) {
         WindowsFirewall::create(this)->allowAllTraffic();
         if (configStr.value("isDnsTunnel").toBool()) {
             WindowsFirewall::create(this)->allowDnsTunnelClient();

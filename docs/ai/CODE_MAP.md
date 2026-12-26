@@ -124,9 +124,9 @@ their roles through `roleNames()`; read the header for those.
 
 ### `ConnectionUiController` (QML: `ConnectionController`)
 
-- Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isTrafficBlocked
-- Callable: closeConnection, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
-- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, noInstalledContainers, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
+- Properties: connectionStateText, isBesideAmneziaVpn, isConnected, isConnectionInProgress, isLongReconnectBlocked, isTrafficBlocked
+- Callable: closeConnection, connectAnyway, getLastConnectionError, isRevokeBlockedDuringActiveConnection, onConnectionStateChanged, onTranslationsUpdated, openConnection, toggleConnection
+- Signals: besideAmneziaVpnChanged, connectButtonClicked, connectionErrorOccurred, connectionStateChanged, keptBesideAmneziaVpn, longReconnectBlockedChanged, noInstalledContainers, openInternetQuestionRequested, prepareConfig, preparingConfig, trafficBlockedChanged, unsupportedConnectDrawerRequested
 
 ### `ContainersModel` (QML: `ContainersModel`, `DefaultServerContainersModel`)
 
@@ -536,7 +536,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/models/selfhosted` | 6 | 0 |
 | `client/core/protocols` | 27 | 11 |
 | `client/core/repositories` | 4 | 2 |
-| `client/core/utils` | 31 | 7 |
+| `client/core/utils` | 33 | 7 |
 | `client/core/utils/api` | 4 | 0 |
 | `client/core/utils/constants` | 4 | 0 |
 | `client/core/utils/containers` | 2 | 0 |
@@ -560,7 +560,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/platforms/macos` | 8 | 3 |
 | `client/platforms/macos/daemon` | 12 | 5 |
 | `client/platforms/windows` | 10 | 3 |
-| `client/platforms/windows/daemon` | 20 | 7 |
+| `client/platforms/windows/daemon` | 22 | 7 |
 | `client/server_scripts` | 12 | 0 |
 | `client/server_scripts/awg` | 3 | 0 |
 | `client/server_scripts/awg_legacy` | 3 | 0 |
@@ -576,7 +576,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 35 | 0 |
+| `client/tests` | 37 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |
