@@ -336,6 +336,10 @@ PageType {
                         text: ServersUiController.defaultServerName
                         horizontalAlignment: Qt.AlignHCenter
 
+                        // CoCo: read by screen readers, and by the Windows test in CI
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+
                         Behavior on opacity {
                             PropertyAnimation { duration: 200 }
                         }

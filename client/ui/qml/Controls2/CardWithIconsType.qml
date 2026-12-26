@@ -11,6 +11,7 @@ Button {
 
     property string headerText
     property string bodyText
+    property int bodyTextFormat: Text.PlainText
     property string footerText
 
     property color headerTextColor: AmneziaStyle.color.paleGray
@@ -141,7 +142,7 @@ Button {
                         visible: text !== ""
 
                         color: root.bodyTextColor
-                        textFormat: Text.RichText
+                        textFormat: root.bodyTextFormat
                         onLinkActivated: function(link) {
                             Qt.openUrlExternally(link)
                         }

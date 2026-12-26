@@ -381,6 +381,93 @@ function Test-AppText([System.Diagnostics.Process]$app, [string]$text) {
     return $false
 }
 
+# Clicks in the app's window, whose content is always 600 x 800 on Windows. For what has no name that Invoke-AppButton
+# could use. The window is taller than the runner's screen, so it is moved until its lower end is above the taskbar.
+function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    if (-not ('Smoke.Mouse' -as [type])) {
+        Add-Type -Namespace Smoke -Name Mouse -MemberDefinition @'
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Point { public int X; public int Y; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr window, ref Point point);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr after, int x, int y, int width, int height, uint flags);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, System.UIntPtr extra);
+'@
+    }
+    $app.Refresh()
+    $window = $app.MainWindowHandle
+    $title = New-Object Smoke.Mouse+Point
+    $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 1) # in front of everything, same size
+    $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$title)
+    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 800 - $title.Y
+    $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, [Math]::Min(0, $top), 0, 0, 1)
+    Start-Sleep -Milliseconds 500
+    $target = New-Object Smoke.Mouse+Point
+    $target.X = $x; $target.Y = $y
+    $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$target)
+    $null = [Smoke.Mouse]::SetCursorPos($target.X, $target.Y)
+    Start-Sleep -Milliseconds 200
+    [Smoke.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Smoke.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 1300
+}
+
+# A server's name is shown as text, whatever it holds: the app must not contact the address of an image in it. Then the
+# server with the link is removed, and the message about it must show the name the same way.
+function Test-NameIsText {
+    $name = 'name as text'
+    Note "App round: $name"
+    $listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
+    $app = $null
+    try {
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        (New-Object System.Net.Sockets.TcpClient '127.0.0.1', $port).Dispose()
+        Start-Sleep -Milliseconds 500
+        Check $listener.Pending() "${name}: the listener notices a connection"
+        $listener.AcceptTcpClient().Dispose()
+        # In English and without the servers of the rounds before, so that the pages look the same in every run
+        $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN'
+        Set-ItemProperty -Path "$settings\Conf" -Name 'appLanguage' -Value 'en_US'
+        Remove-Item -LiteralPath "$settings\Servers" -Recurse
+        foreach ($text in "<img src=`"http://127.0.0.1:$port/name`" width=`"40`" height=`"40`">", '<a href="x">link</a>') {
+            $server = @{ description = $text; hostName = $text; defaultContainer = 'amnezia-xray'
+                containers = @(@{ container = 'amnezia-xray'; xray = @{ last_config = '{}' } }) } | ConvertTo-Json -Depth 5 -Compress
+            $key = 'vpn://' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($server)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+            $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+            $start.WorkingDirectory = $InstallRoot
+            @('--import', $key) | ForEach-Object { $start.ArgumentList.Add($_) }
+            $app = [System.Diagnostics.Process]::Start($start)
+            $isShown = $false
+            for ($i = 0; $i -lt 10 -and -not $isShown; $i++) {
+                Start-Sleep -Seconds 2
+                $isShown = Test-AppText $app $text
+            }
+            $null = Save-Screenshot "app-name-$(if ($text -like '<img*') { 'image' } else { 'link' }).png" -InLog
+            Check $isShown "${name}: the home page has the name '$text'"
+            Start-Sleep -Seconds 3
+            Check (-not $app.HasExited -and -not $listener.Pending()) "${name}: the app did not contact the address in it"
+            if ($text -like '<a *') {
+                # Settings, Servers, the second server, Management, Remove server from application
+                foreach ($place in @(351, 768), @(108, 115), @(41, 250), @(451, 188), @(137, 243)) { Invoke-AppClick $app $place[0] $place[1] }
+                $null = Save-Screenshot 'app-name-remove.png' -InLog
+                Invoke-AppClick $app 300 676 # Continue
+                Check (Test-AppText $app "Server '$text' was removed") "${name}: the message after removing has the name '$text'"
+                $null = Save-Screenshot 'app-name-removed.png' -InLog
+                Check (-not $app.HasExited -and -not $listener.Pending()) "${name}: the app did not contact the address while a server was removed"
+            }
+            $app.Kill()
+            $app.WaitForExit()
+        }
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($app -and -not $app.HasExited) { $app.Kill() }
+        $listener.Stop()
+    }
+}
+
 # The app itself: it imports a profile and connects (its own command-line options), with the kill switch on as by default.
 # Then the tunnel is ended, and the screenshots show what a user sees.
 function Test-App([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
@@ -969,6 +1056,8 @@ function Test-AllTunnels {
         Test-OpenVpn 'OpenVPN' 31886
         # After both: it removes their servers and sets the language to English.
         Test-WakeUp 'wake-up' $peerExe $localIp 31881
+        # It removes the servers of the rounds before and sets the language itself.
+        Test-NameIsText
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Test-Logs
     } finally {
