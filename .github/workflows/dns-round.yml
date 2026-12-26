@@ -34,7 +34,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INSTALLER_ARTIFACT: '17888317657'
+          INSTALLER_ARTIFACT: '17891242808'
         run: |
           mkdir installer
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$INSTALLER_ARTIFACT/zip" > installer/setup.exe
