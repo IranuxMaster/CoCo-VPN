@@ -92,7 +92,7 @@ jobs:
           RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}...${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           tested='openvpn|killswitch|vpnConnection|vpnProtocol|configuratorBase|^service/|^ipc/|^client/platforms/windows/'
-          tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/windows-tunnel\.ps1|^\.github/workflows/windows-build\.yml'
+          tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/(windows-tunnel|windows-beside-amnezia)\.ps1|^deploy/smoke/stand-in/|^\.github/workflows/windows-build\.yml'
           needed=true
           if [[ $EVENT == pull_request || $EVENT == push ]] &&
               files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') &&

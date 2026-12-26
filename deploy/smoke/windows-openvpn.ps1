@@ -24,6 +24,7 @@ $clock = [System.Diagnostics.Stopwatch]::StartNew()
 function Note([string]$line) { $line = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, $line; Write-Host $line; Add-Content -LiteralPath $report -Value $line -Encoding utf8 }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot 'windows-tunnel.ps1')
+. (Join-Path $PSScriptRoot 'windows-beside-amnezia.ps1')
 . (Join-Path $PSScriptRoot 'openvpn-guest/guest.ps1')
 
 $sent = Join-Path $env:TEMP 'sent.bin'
@@ -239,6 +240,21 @@ try {
             # An old way to the server, as after a change of the network: nothing answers there.
             $toServer = "$($guest.Address)/32", $route.InterfaceIndex, $route.NextHop
             $null = New-NetRoute -DestinationPrefix $toServer[0] -InterfaceIndex $toServer[1] -NextHop $toServer[2] -RouteMetric 0 -PolicyStore ActiveStore
+            if ($i -eq 5) {
+                # While AmneziaVPN is connected (a stand-in, windows-beside-amnezia.ps1), nothing may happen to the routes
+                $isOfPrograms = { $_.NextHop -ne '0.0.0.0' -and $_.Protocol -eq 'NetMgmt' }
+                $before = @(Get-NetRoute -AddressFamily IPv4 | Where-Object $isOfPrograms | ForEach-Object { "$($_.DestinationPrefix) $($_.NextHop) $($_.InterfaceIndex)" } | Sort-Object)
+                Install-AmneziaStandIn
+                Check (Invoke-AppButton $app 'Connect') 'beside AmneziaVPN: the button to connect'
+                Check (Wait-AppText $app 'AmneziaVPN is connected' 20) 'beside AmneziaVPN: the app says why it does not connect'
+                Start-Sleep -Seconds 3
+                Check ((Get-OpenVpnCount) -eq 0) 'beside AmneziaVPN: no OpenVPN was started'
+                $after = @(Get-NetRoute -AddressFamily IPv4 | Where-Object $isOfPrograms | ForEach-Object { "$($_.DestinationPrefix) $($_.NextHop) $($_.InterfaceIndex)" } | Sort-Object)
+                Check ($before -match '^0\.0\.0\.0/1 ' -and "$before" -eq "$after") "beside AmneziaVPN: no route was removed ($($before.Count) before, $($after.Count) after)"
+                Check (Invoke-AppButton $app 'Close') 'beside AmneziaVPN: the message can be closed'
+                Remove-AmneziaStandIn
+                Start-Sleep -Seconds 2
+            }
             # The sixth server is one with another tunnel network.
             if ($i -eq 6) {
                 $null = Invoke-Guest 'other-network'
