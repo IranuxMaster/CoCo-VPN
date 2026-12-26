@@ -3,14 +3,14 @@ name: DNS measure batch
 
 on:
   push:
-    branches: [claude/measure-lost]
+    branches: [claude/measure-batch]
 
 permissions:
   contents: write # its encrypted report, on a branch of its own
   actions: read
 
 concurrency:
-  group: dns-lost-6
+  group: dns-linux
   cancel-in-progress: true
 
 env:
@@ -29,36 +29,26 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { method: dnstt, card: 25, case: other, part: long, from: 95, copy: 1, records: claude/measure-smoke-once }
-          - { method: dnstt, card: 25, case: other, part: long, from: 95, copy: 2, records: claude/measure-installer }
-          - { method: dnstt, card: 25, case: other, part: long, from: 95, copy: 3, records: claude/measure-breaks }
-          - { method: dnstt, card: 25, case: other, part: long, from: 95, copy: 4, records: claude/measure-control }
-          - { method: dnstt, card: 25, case: other, part: long, from: 95, copy: 5, records: claude/measure-closed }
-          - { method: dnstt, card: 25, case: other, part: questions, copy: 1, records: claude/measure-smoke-once }
-          - { method: dnstt, card: 25, case: other, part: questions, copy: 2, records: claude/measure-installer }
-          - { method: dnstt, card: 25, case: other, part: questions, copy: 3, records: claude/measure-breaks }
-          - { method: dnstt, card: 25, case: other, part: questions, copy: 4, records: claude/measure-control }
-          - { method: dnstt, card: 25, case: other, part: questions, copy: 5, records: claude/measure-closed }
-          - { method: dnstt, card: 25, case: other, part: adapter, copy: 1, records: claude/measure-smoke-once }
-          - { method: dnstt, card: 25, case: other, part: adapter, copy: 2, records: claude/measure-installer }
-          - { method: dnstt, card: 25, case: other, part: adapter, copy: 3, records: claude/measure-breaks }
-          - { method: dnstt, card: 25, case: other, part: adapter, copy: 4, records: claude/measure-control }
-          - { method: dnstt, card: 25, case: other, part: adapter, copy: 5, records: claude/measure-closed }
-          - { method: dnstt, card: 25, case: other, part: reading, copy: 1, records: claude/measure-smoke-once }
-          - { method: dnstt, card: 25, case: other, part: reading, copy: 2, records: claude/measure-installer }
-          - { method: dnstt, card: 25, case: other, part: reading, copy: 3, records: claude/measure-breaks }
-          - { method: dnstt, card: 25, case: other, part: reading, copy: 4, records: claude/measure-control }
-          - { method: dnstt, card: 25, case: other, part: reading, copy: 5, records: claude/measure-closed }
-          - { method: dnstt, card: 25, case: other, part: network, copy: 1, records: claude/measure-smoke-once }
-          - { method: dnstt, card: 25, case: other, part: network, copy: 2, records: claude/measure-installer }
-          - { method: dnstt, card: 25, case: other, part: network, copy: 3, records: claude/measure-breaks }
-          - { method: dnstt, card: 25, case: other, part: network, copy: 4, records: claude/measure-control }
-          - { method: dnstt, card: 25, case: other, part: network, copy: 5, records: claude/measure-closed }
-          - { method: dnstt, card: 25, case: other, part: control, from: 95, copy: 1 }
-          - { method: dnstt, card: 25, case: other, part: control, from: 95, copy: 2 }
-          - { method: dnstt, card: 25, case: other, part: control, from: 95, copy: 3 }
-          - { method: dnstt, card: 25, case: other, part: control, from: 95, copy: 4 }
-          - { method: dnstt, card: 25, case: other, part: control, from: 95, copy: 5 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 1 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 2 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 3 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 4 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 5 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 6 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 7 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 8 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 9 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 10 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 11 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 12 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 13 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 14 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 15 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 16 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 17 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 18 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 19 }
+          - { method: dnstt, card: 25, case: other, part: linux, copy: 20 }
     env:
       INSTALLER_ARTIFACT: '17897627465'
     steps:

@@ -69,7 +69,7 @@ while ($watch.Elapsed.TotalSeconds -lt 1000) {
         if ($isOffline) {
             Note "offline from $($lastTime.ToString('HH:mm:ss')) to $([DateTime]::UtcNow.ToString('HH:mm:ss')): $([int]($now - $last)) s"
             Save; $saved = $watch.Elapsed.TotalSeconds; $isOffline = $false; $next = 0
-        } elseif ($now - $saved -gt 45) { Save; $saved = $watch.Elapsed.TotalSeconds }
+        } elseif ($now - $saved -gt 25) { Save; $saved = $watch.Elapsed.TotalSeconds }
         $last = $now; $lastTime = [DateTime]::UtcNow
     } else {
         if ($now - $last -gt 6) { $isOffline = $true }

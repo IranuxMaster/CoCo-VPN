@@ -9,7 +9,7 @@ param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [str
     # 'short': all of it, the connection for less than a minute. 'long': as the first rounds, where the recordings are read
     # while connected. Then this in parts: 'questions', 'adapter' and 'reading', each with a connection of its own, and
     # 'network', the second connection. 'control': without the app, Windows' firewall holds everything back.
-    [ValidateSet('short', 'long', 'questions', 'adapter', 'reading', 'network', 'control')] [string]$Part = 'short')
+    [ValidateSet('short', 'long', 'questions', 'adapter', 'reading', 'network', 'control', 'linux')] [string]$Part = 'short')
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
@@ -255,10 +255,13 @@ function Register-SwitchOn([int]$seconds) {
 }
 # A machine inside this one for the servers. It has a network of its own, which stays when the network card is switched off.
 function Start-Machine {
+    Mark "Linux is set up"
     & wsl.exe --import tunnelpeer "$env:RUNNER_TEMP\tunnelpeer" "$env:RUNNER_TEMP\rootfs.tar.gz" --version 2 | Out-Null
     Check ($LASTEXITCODE -eq 0) 'the machine for the test server exists'
+    Mark 'Linux starts'
     $script:keeper = Start-Process wsl.exe -ArgumentList '-d', 'tunnelpeer', '-u', 'root', 'sleep', '3600' -PassThru -WindowStyle Hidden
     $bin = (& wsl.exe -d tunnelpeer -u root wslpath -a ("$env:RUNNER_TEMP\peer" -replace '\\', '/')).Trim()
+    Mark 'Linux runs'
     & wsl.exe -d tunnelpeer -u root sh -c "cp $bin/* /tmp/ && chmod 755 /tmp/*" | Out-Null
     return ((& wsl.exe -d tunnelpeer -u root ip -4 -o addr show eth0) -join ' ' | Select-String 'inet (\d+(\.\d+){3})').Matches[0].Groups[1].Value
 }
@@ -293,10 +296,12 @@ function Stop-Recording([string]$name) {
 }
 
 # --- install, with the internet still there
+if ($Part -ne 'linux') {   # 'linux': the app is never on this machine, and nothing is held back
 $p = Start-Process -FilePath $InstallerPath -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command') -PassThru -RedirectStandardOutput "$env:TEMP\install.log" -RedirectStandardError "$env:TEMP\install.err"
 Check ($p.WaitForExit(600000) -and $p.ExitCode -eq 0) 'installed'
 if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+} else { Mark 'nothing is installed' }
 $internetIp = Get-InternetIp
 $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
 $adapterName = (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex).Name
@@ -445,6 +450,17 @@ while ((Get-Date) -lt `$end) {
 "@
     $watcher = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', "`"$env:TEMP\address.ps1`""
     Start-Sleep -Seconds 3
+    if ($Part -eq 'linux') {
+        $asker = Start-Asker 'round' -Names
+        Start-Sleep -Seconds 60
+        $second = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.Name -like 'vEthernet*nat*' } | Select-Object -First 1
+        if ($second) { Set-DnsClientServerAddress -InterfaceIndex $second.ifIndex -ServerAddresses $cardDns; Mark 'the second adapter goes off'; Disable-NetAdapter -Name $second.Name -Confirm:$false; Start-Sleep -Seconds 3; Enable-NetAdapter -Name $second.Name -Confirm:$false; Mark 'the second adapter is back' } else { Mark 'no second adapter' }
+        Start-Sleep -Seconds 30
+        $asker.Process.Kill()
+        Check (Wait-Internet $internetIp 15) 'the internet is there after that'
+        Stop-Recording 'first'
+        return
+    }
     if ($Part -eq 'control') {
         $port = if ($Method -eq 'openvpn') { 31886 } else { 53 }
         Get-NetFirewallRule -Direction Outbound -Action Allow -Enabled True | Disable-NetFirewallRule
