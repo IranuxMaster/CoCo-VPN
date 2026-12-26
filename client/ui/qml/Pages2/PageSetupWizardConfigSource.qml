@@ -162,6 +162,15 @@ PageType {
                 text: qsTr("Insert the key, add a configuration file or scan the QR-code")
             }
 
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.rightMargin: 16
+                Layout.leftMargin: 16
+                Layout.bottomMargin: 24
+
+                text: qsTr("To use CoCo VPN you need your own server (VPS), or a key from someone you trust.")
+            }
+
             TextFieldWithHeaderType {
                 id: textKey
 
