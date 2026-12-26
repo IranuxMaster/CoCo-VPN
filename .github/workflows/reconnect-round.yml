@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: closed-round
+  group: closed-round-2
   cancel-in-progress: false
 
 env:
