@@ -31,6 +31,7 @@ public:
     void setUseAmneziaDns(bool enabled);
     QStringList getAllowedDnsServers() const;
     void setAllowedDnsServers(const QStringList &servers);
+    static QPair<QString, QString> defaultDns();
     QString primaryDns() const;
     void setPrimaryDns(const QString &dns);
     QString secondaryDns() const;

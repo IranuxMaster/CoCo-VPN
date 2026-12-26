@@ -40,7 +40,7 @@ class WindowsFirewall final : public QObject {
 
   bool enableInterface(int vpnAdapterIndex);
   bool enableLanBypass(const QList<IPAddress>& ranges);
-  bool enablePeerTraffic(const InterfaceConfig& config);
+  bool enablePeerTraffic(const InterfaceConfig& config, int vpnAdapterIndex);
   bool disablePeerTraffic(const QString& pubkey);
   bool disableKillSwitch();
 
@@ -55,8 +55,9 @@ class WindowsFirewall final : public QObject {
   bool allowAllTraffic();
   bool allowTrafficRange(const QStringList& ranges);
 
-  // CoCo: dnstt-client runs beside the service, not inside it as XRay does.
-  bool allowDnsTunnelClient();
+  // CoCo: dnstt-client runs beside the service, not inside it as XRay does. Its
+  // own questions go around the tunnel, and only to its resolver.
+  bool allowDnsTunnelClient(const QHostAddress& resolver);
   // CoCo: the state between connections with the strict kill switch. The new
   // rules come first and the old ones go after that, so nothing gets out.
   bool blockAfterConnection();
@@ -71,7 +72,8 @@ class WindowsFirewall final : public QObject {
   QMultiMap<QString, uint64_t> m_peerRules;
 
   bool allowTrafficForAppOnAll(const QString& exePath, int weight,
-                               const QString& title);
+                               const QString& title,
+                               const QHostAddress& target = QHostAddress());
   bool blockTrafficTo(const QList<IPAddress>& range, uint8_t weight,
                       const QString& title, const QString& peer = QString());
   bool blockTrafficTo(const IPAddress& addr, uint8_t weight,
@@ -80,7 +82,8 @@ class WindowsFirewall final : public QObject {
   bool allowTrafficTo(const IPAddress& addr, int weight, const QString& title,
                       const QString& peer = QString());
   bool allowTrafficTo(const QHostAddress& targetIP, uint port, int weight,
-                      const QString& title, const QString& peer = QString());
+                      const QString& title, const QString& peer = QString(),
+                      int adapterIndex = 0);
   bool allowTrafficOfAdapter(int networkAdapter, uint8_t weight,
                              const QString& title);
   bool allowDHCPTraffic(uint8_t weight, const QString& title);

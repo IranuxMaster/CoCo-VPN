@@ -13,6 +13,8 @@ class NetworkUtilities : public QObject
     Q_OBJECT
 public:
     static QString getIPAddress(const QString &host);
+    // CoCo: another address only if the host has no IPv4 address.
+    static QString getIPv4Address(const QString &host);
     static QString getStringBetween(const QString &s, const QString &a, const QString &b);
     static bool checkIPv4Format(const QString &ip);
     static bool checkIpSubnetFormat(const QString &ip);

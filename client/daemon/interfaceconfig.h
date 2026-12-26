@@ -72,6 +72,9 @@ class InterfaceConfig {
   QString m_randomTrailers;
   QString m_disableCookies;
 
+  // CoCo: whether the tunnel leads to this address.
+  bool isInTunnel(const QHostAddress& address) const;
+
   QJsonObject toJson() const;
   QString toWgConf(
       const QMap<QString, QString>& extra = QMap<QString, QString>()) const;

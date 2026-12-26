@@ -483,7 +483,7 @@ bool DnsttProtocol::addResolverRoute(const QString &ip)
 }
 
 // With the strict kill switch, or in a reconnect, everything is blocked until the tunnel is set up, but dnstt-client asks
-// the resolver before. Windows allows the program, whatever the address.
+// the resolver before. On Windows only that program is allowed, and only to this address.
 void DnsttProtocol::allowResolver(const QString &ip)
 {
 #ifdef Q_OS_WIN

@@ -47,6 +47,8 @@ public:
     // CoCo: whether this method can connect while the kill switch blocks the internet.
     static bool canStartBlocked(DockerContainer container);
     void addSitesRoutes(const QString &gw, amnezia::RouteMode mode);
+    // The servers without those that the user's kill switch list keeps on the computer's own network.
+    QStringList dnsServersInTunnel(const QStringList &servers) const;
 
 #ifdef Q_OS_ANDROID
     void restoreConnection();

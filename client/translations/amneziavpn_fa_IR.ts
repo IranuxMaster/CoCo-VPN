@@ -4347,6 +4347,11 @@ Create one from the current settings.</source>
         <translation>اگر ⁦VPN DNS⁩ نصب نباشد یا استفاده نشود</translation>
     </message>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsDns.qml" line="76"/>
+        <source>With KillSwitch on, a DNS server inside your home or office network (for example your router) cannot be used through the VPN. CoCo VPN then uses the other server, or the default ones.</source>
+        <translation>وقتی «قطع اضطراری اینترنت» روشن است، سرور ⁦DNS⁩ داخل شبکهٔ خانه یا محل کار شما (مثلاً مودم یا روتر) از داخل ⁦VPN⁩ در دسترس نیست. در این حالت ⁦CoCo VPN⁩ از سرور دیگر یا سرورهای پیش‌فرض استفاده می‌کند.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsDns.qml" line="84"/>
         <source>Primary DNS</source>
         <translation>⁦DNS⁩ اصلی</translation>

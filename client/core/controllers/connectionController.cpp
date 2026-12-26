@@ -7,6 +7,7 @@
 #include "core/protocols/protocolUtils.h"
 #include "core/utils/constants/configKeys.h"
 #include "core/utils/amneziaApiPolicy.h"
+#include "core/utils/localDns.h"
 #include "core/utils/payloadSender.h"
 #include "core/utils/utilities.h"
 #include "core/utils/serverConfigUtils.h"
@@ -207,6 +208,17 @@ ErrorCode ConnectionController::prepareConnection(const QString &serverId,
     default:
         return ErrorCode::InternalError;
     }
+
+#ifdef Q_OS_WIN
+    if (m_appSettingsRepository->isKillSwitchEnabled()) {
+        const auto usedDns = localDns::withoutLocalServers(dns, localDns::networks(), SecureAppSettingsRepository::defaultDns(),
+                                                               m_appSettingsRepository->getAllowedDnsServers());
+        if (usedDns != dns) {
+            qInfo() << "A DNS server on the local network is not used while the kill switch is on";
+            dns = usedDns;
+        }
+    }
+#endif
 
     vpnConfiguration = createConnectionConfiguration(dns, isApiConfig, hostName, description, configVersion,
                                                      containerConfigModel, container);

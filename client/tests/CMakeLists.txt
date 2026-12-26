@@ -466,6 +466,13 @@ if(NOT ANDROID)
     target_link_libraries(test_backup_fixture PRIVATE Qt6::Test test_common)
     add_test(NAME BackupFixtureTest COMMAND test_backup_fixture)
 
+    # CoCo: the DNS servers of a connection with the kill switch on; needs only Qt Network
+    add_executable(test_tunnel_dns testTunnelDns.cpp
+        ../core/utils/localDns.cpp ../daemon/interfaceconfig.cpp ../mozilla/shared/ipaddress.cpp)
+    target_include_directories(test_tunnel_dns PRIVATE .. ../daemon ../mozilla/shared)
+    target_link_libraries(test_tunnel_dns PRIVATE Qt6::Network Qt6::Test)
+    add_test(NAME TunnelDnsTest COMMAND test_tunnel_dns)
+
     # CoCo: text from other programs before it goes to a log; needs only Qt Core
     add_executable(test_log_mask testLogMask.cpp)
     target_link_libraries(test_log_mask PRIVATE Qt6::Core Qt6::Test)

@@ -275,8 +275,7 @@ bool KillSwitch::addAllowedRange(const QStringList &ranges) {
 
 bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #ifdef Q_OS_WIN
-    Q_UNUSED(resolverIp)
-    return WindowsFirewall::create(this)->allowDnsTunnelClient();
+    return WindowsFirewall::create(this)->allowDnsTunnelClient(QHostAddress(resolverIp));
 #else
     return resetAllowedRange({ resolverIp });
 #endif
@@ -385,7 +384,7 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
     // killSwitch toggle
     if (QVariant(configStr.value(amnezia::configKey::killSwitchOption).toString()).toBool()) {
-        const bool isEnabled = WindowsFirewall::create(this)->enablePeerTraffic(config);
+        const bool isEnabled = WindowsFirewall::create(this)->enablePeerTraffic(config, vpnAdapterIndex);
         // CoCo: the block of a lost connection has the weight of the tunnel's own rules. It goes when those are in place.
         if (!isEnabled) {
             return false; // the firewall is open now, so the app must not say that the tunnel is up
@@ -410,7 +409,7 @@ bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIn
     if (configStr.value("splitTunnelType").toInt() != 0 && !m_isBlockedForTunnel) {
         WindowsFirewall::create(this)->allowAllTraffic();
         if (configStr.value("isDnsTunnel").toBool()) {
-            WindowsFirewall::create(this)->allowDnsTunnelClient();
+            WindowsFirewall::create(this)->allowDnsTunnelClient(QHostAddress(configStr.value("vpnServer").toString()));
         }
     }
     return WindowsFirewall::create(this)->enableInterface(vpnAdapterIndex);
