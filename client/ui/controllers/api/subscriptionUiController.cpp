@@ -2,6 +2,7 @@
 
 #include "amneziaApplication.h"
 #include "core/configurators/wireguardConfigurator.h"
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/serverConfigUtils.h"
 #include "core/utils/constants/apiKeys.h"
 #include "core/utils/constants/apiConstants.h"
@@ -75,7 +76,9 @@ SubscriptionUiController::SubscriptionUiController(ServersController* serversCon
             &SubscriptionUiController::onStoreTransactionUpdated, Qt::QueuedConnection);
     IosController::Instance()->startStoreTransactionObserver();
 #elif defined(Q_OS_ANDROID)
-    QTimer::singleShot(0, this, [this]() { checkUnacknowledgedPlayPurchases(); });
+    if (amneziaApiPolicy::isApiEnabled) { // CoCo
+        QTimer::singleShot(0, this, [this]() { checkUnacknowledgedPlayPurchases(); });
+    }
 #endif
 }
 

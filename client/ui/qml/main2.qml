@@ -438,8 +438,8 @@ Window  {
     }
 
     function showUnsupportedConnectDrawer() {
-        let headerText = qsTr("This subscription format is no longer supported")
-        let descriptionText = qsTr("This legacy subscription type is not supported by this app version.\nRemove the server from the app to continue.")
+        let headerText = qsTr("This server is from an Amnezia subscription")
+        let descriptionText = qsTr("CoCo VPN does not work with Amnezia subscriptions, so it cannot connect to this server.\nRemove it from the app?")
         let yesButtonText = qsTr("Continue")
         let noButtonText = qsTr("Cancel")
 

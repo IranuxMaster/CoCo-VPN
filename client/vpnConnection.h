@@ -126,6 +126,7 @@ private:
    void doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration);
    void doDisconnect();
    void doReconnect();
+   void startProtocol();
 
    void applyConnectionState(Vpn::ConnectionState state);
    void showState(Vpn::ConnectionState state);

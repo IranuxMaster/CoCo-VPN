@@ -98,7 +98,7 @@ PageType {
                 } else if (ServersUiController.isProcessedServerHasWriteAccess()) {
                     return root.processedServer.credentialsLogin + " · " + root.processedServer.hostName
                 } else {
-                    return root.processedServer.hostName
+                    return root.processedServer.hostName !== "" ? root.processedServer.hostName : root.processedServer.serverDescription
                 }
             }
 
@@ -123,7 +123,7 @@ PageType {
 
             Layout.fillWidth: true
 
-            currentIndex: (ServersUiController.isServerFromApi(ServersUiController.processedServerId)
+            currentIndex: (!ServersUiController.isProcessedServerHasWriteAccess()
                            && !ServersUiController.serverHasInstalledContainers(ServersUiController.processedServerId)) ?
                               root.pageSettingsServerData : root.pageSettingsServerProtocols
 
