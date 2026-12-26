@@ -3,18 +3,18 @@ name: Reconnect round
 
 on:
   push:
-    branches: [claude/measure-reconnect]
+    branches: [claude/measure-question]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: reconnect-round
+  group: question-round
   cancel-in-progress: true
 
 env:
-  INSTALLER_ARTIFACT: '17883609220'
+  INSTALLER_ARTIFACT: '17884633543'
   XRAY_URL: https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-windows-64.zip
   XRAY_SHA256: d004c39288ce9ada487c6f398c7c545f7d749e44bdfdd59dbc9f865afba4e1ad
   ROOTFS_URL: https://raw.githubusercontent.com/alpinelinux/docker-alpine/v3.22/x86_64/alpine-minirootfs-3.22.8-x86_64.tar.gz
@@ -26,18 +26,10 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 3
       matrix:
-        method: [xray, dnstt]
-        kill_switch: ['on', 'off', 'strict']
-        part: [reconnect]
         include:
-          - { method: xray, kill_switch: 'on', part: ends }
-          - { method: xray, kill_switch: 'strict', part: ends }
-          - { method: dnstt, kill_switch: 'on', part: ends }
-          - { method: dnstt, kill_switch: 'on', part: reopened }
-          - { method: xray, kill_switch: 'on', part: again }
-          - { method: xray, kill_switch: 'strict', part: again }
+          - { method: xray, kill_switch: 'on', part: question }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
