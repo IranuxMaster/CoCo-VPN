@@ -163,6 +163,16 @@ function Set-Behind([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$
     Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id -and -not [Smoke.Window]::IsActiveInThread($window)) "${case}: then another window is in front"
 }
 
+# Where the app shows this button, or nothing.
+function Find-AppButton([System.Diagnostics.Process]$app, [string]$text) {
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
+    foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
+        $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
+        if ($button -and -not $button.Current.IsOffscreen) { return $button.Current.BoundingRectangle }
+    }
+}
+
 # Another program asks the window to close while it is not in front, as "Close window" in the taskbar does. The app must ask,
 # too. Windows may keep the window behind the one in front, and the question comes when the user goes to the window.
 function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case, [string]$answer) {
@@ -179,18 +189,21 @@ function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window
     Note "  MEASURE after a close from outside: window visible $([Smoke.Window]::IsWindowVisible($window)), in front $isFront, question shown $isAsked, keyboard on '$($texts.Stay)' $([bool]$hasFocus)"
     Check (-not $app.HasExited -and [Smoke.Window]::IsWindowVisible($window)) "${case}: closed from outside, the app stays and shows its window"
     if ($app.HasExited) { return $false }
-    # When Windows keeps it behind, the user goes to it: to the question if it is there, because a click beside it closes it.
-    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) {
-        if ($isAsked) {
-            $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'Close CoCo VPN?'
-            $title = [System.Windows.Automation.AutomationElement]::FromHandle($window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
-            if ($title) { Invoke-RealClick $title.Current.BoundingRectangle; Start-Sleep -Seconds 1 }
-        } else { Invoke-WindowEdge $window }
+    # When Windows keeps it behind, the user goes to it with the mouse: to an answer if the question is there, because a click
+    # beside the question closes it. That click has to reach the answer.
+    $isClicked = $isAsked -and -not $isFront
+    if ($isClicked) {
+        $area = Find-AppButton $app $texts[$answer]
+        if ($area) { Invoke-RealClick $area }
+        Check ($null -ne $area) "${case}: closed from outside, the app asks, and '$($texts[$answer])' can be clicked"
+    } else {
+        if (-not $isFront) { Invoke-WindowEdge $window }
+        Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
+        Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
+        Check (Invoke-AppButton $app $texts[$answer]) "${case}: '$($texts[$answer])' can be pressed"
     }
-    Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
-    Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
-    Check (Invoke-AppButton $app $texts[$answer]) "${case}: '$($texts[$answer])' can be pressed"
     Start-Sleep -Seconds 1
+    if ($answer -eq 'Stay') { Check (-not $app.HasExited -and [Smoke.Window]::GetFrontProcess() -eq $app.Id -and -not (Find-AppButton $app $texts.Stay)) "${case}: after '$($texts.Stay)' the app is in front without the question" }
     return $answer -eq 'Stay' -and -not $app.HasExited
 }
 
