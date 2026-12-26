@@ -30,6 +30,7 @@ jobs:
         include:
           - { method: dnstt, kill_switch: 'on', part: closed, installer: '17893716154', copy: 1 }
           - { method: dnstt, kill_switch: 'on', part: closed, installer: '17893716154', copy: 2 }
+          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17893716154', copy: 3 }
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:
