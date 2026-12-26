@@ -742,7 +742,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $watchdog = Start-Watchdog 780
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
-        $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun',
+        $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
             # The server is on this machine, so it needs no route around the tunnel.
             'redirect-private local',
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
@@ -804,7 +804,11 @@ function Test-OpenVpn([string]$name, [int]$port) {
         Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
         Check (Wait-AppText $app 'متصل' 60) "${name}: the app connected to a server that answers"
-        Check (@(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue).Count -eq 1) "${name}: the tunnel has its address"
+        $tunnelAddress = @(Get-NetIPAddress -IPAddress '10.77.0.*' -ErrorAction SilentlyContinue)
+        Check ($tunnelAddress.Count -eq 1) "${name}: the tunnel has its address"
+        Check ($tunnelAddress.Count -eq 1 -and $tunnelAddress[0].PrefixOrigin -eq 'Manual') "${name}: OpenVPN set the address itself, without DHCP"
+        $tunnelDns = @($tunnelAddress | ForEach-Object { (Get-DnsClientServerAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).ServerAddresses })
+        Check ($tunnelDns -contains '10.77.0.1') "${name}: the tunnel has the profile's DNS server"
         $null = Save-Screenshot 'openvpn-connected.png' -InLog
         Start-Sleep -Seconds 70
         Check ((Get-OpenVpnCount) -eq 1 -and (Test-AppText $app 'متصل')) "${name}: still connected after the time limit"
