@@ -85,7 +85,8 @@ namespace
         if (!file.open(QIODevice::ReadOnly)) {
             return servers;
         }
-        static const QRegularExpression remote("^\\s*remote\\s+(\\d+\\.\\d+\\.\\d+\\.\\d+)(?=\\s|$)",
+        // The service writes the values in quotes (serviceInput::openVpnConfig).
+        static const QRegularExpression remote("^\\s*remote\\s+\"?(\\d+\\.\\d+\\.\\d+\\.\\d+)\"?(?=\\s|$)",
                                                QRegularExpression::MultilineOption);
         auto matches = remote.globalMatch(QString::fromUtf8(file.readAll()));
         while (matches.hasNext()) {
