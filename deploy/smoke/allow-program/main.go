@@ -13,6 +13,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// The rule compares names letter by letter, and Windows gives the program's long name. The temporary folder of a GitHub
+// machine is written with a short one (RUNNER~1), and a rule with that name never fits.
+func longPath(path string) string {
+	short, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	long := make([]uint16, windows.MAX_LONG_PATH)
+	if _, err := windows.GetLongPathName(short, &long[0], uint32(len(long))); err != nil {
+		log.Fatal(err)
+	}
+	return windows.UTF16ToString(long)
+}
+
 func main() {
 	program := flag.String("program", "", "path of the program")
 	flag.Parse()
@@ -33,7 +47,7 @@ func main() {
 		log.Fatal(err)
 	}
 	sublayer := wf.SublayerID(guid)
-	app, err := wf.AppID(*program)
+	app, err := wf.AppID(longPath(*program))
 	if err != nil {
 		log.Fatal(err)
 	}
