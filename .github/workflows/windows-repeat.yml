@@ -1,7 +1,7 @@
 name: Windows smoke test, its last parts repeated
 
-# For measuring only, not for main: the last four parts of the smoke test, three times on each of ten machines, with the
-# installer that main has built.
+# For measuring only, not for main: the last part of the smoke test, five times on each machine, with the installer that main has
+# built. A: with the settings that the parts before leave. B: with the usual ones.
 on:
   pull_request:
     paths: ['.github/workflows/windows-repeat.yml']
@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   actions: read
+  statuses: write
 
 env:
   # The Windows run of main at 42c71dcc
@@ -21,11 +22,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    name: Repeat (${{ matrix.copy }})
+        settings: [A, B]
+        copy: [1, 2, 3, 4, 5, 6, 7]
+    name: Repeat (${{ matrix.settings }}, ${{ matrix.copy }})
     env:
       # On every second machine the log is filled up about once a minute, so that GitHub stores it up to there.
-      FILL_LOG: ${{ contains(fromJSON('[2, 4, 6, 8, 10]'), matrix.copy) && '1' || '' }}
+      FILL_LOG: ${{ contains(fromJSON('[2, 4, 6]'), matrix.copy) && '1' || '' }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -43,25 +45,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1"'
-
-      - name: Pass 1, beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Part beside -SecondsOffline 85'
-
-      - name: Pass 1, beside AmneziaVPN, the app
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Part beside-app -SecondsOffline 85'
-
-      - name: Pass 1, upgrade beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 40
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Part upgrade -SecondsOffline 85'
+        env:
+          STATUS_TOKEN: ${{ github.token }}
+          STATUS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha }}
+          STATUS_NAME: repeat ${{ matrix.settings }} ${{ matrix.copy }}
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Settings ${{ matrix.settings }}'
 
       - name: Pass 1, install and uninstall while blocked
         if: ${{ !cancelled() }}
@@ -79,25 +67,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2"'
-
-      - name: Pass 2, beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Part beside -SecondsOffline 85'
-
-      - name: Pass 2, beside AmneziaVPN, the app
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Part beside-app -SecondsOffline 85'
-
-      - name: Pass 2, upgrade beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 40
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Part upgrade -SecondsOffline 85'
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Settings ${{ matrix.settings }}'
 
       - name: Pass 2, install and uninstall while blocked
         if: ${{ !cancelled() }}
@@ -115,25 +85,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 10
         shell: pwsh
-        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3"'
-
-      - name: Pass 3, beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Part beside -SecondsOffline 85'
-
-      - name: Pass 3, beside AmneziaVPN, the app
-        if: ${{ !cancelled() }}
-        timeout-minutes: 25
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Part beside-app -SecondsOffline 85'
-
-      - name: Pass 3, upgrade beside AmneziaVPN
-        if: ${{ !cancelled() }}
-        timeout-minutes: 40
-        shell: pwsh
-        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Part upgrade -SecondsOffline 85'
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Settings ${{ matrix.settings }}'
 
       - name: Pass 3, install and uninstall while blocked
         if: ${{ !cancelled() }}
@@ -146,3 +98,39 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Finish'
+
+      - name: Pass 4, a clean start
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 4, install and uninstall while blocked
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 4, where it stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Finish'
+
+      - name: Pass 5, a clean start
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 5, install and uninstall while blocked
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 5, where it stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Finish'
