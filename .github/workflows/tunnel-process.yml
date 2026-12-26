@@ -1,0 +1,29 @@
+# Temporary, never merged: runs this branch's Windows smoke test with an installer built from main.
+name: Smoke test with an earlier installer
+
+on:
+  push:
+    branches: [claude/measure-tunnel-process]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  Smoke:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17881760373/zip" > installer/setup.exe
+          head -c 2 installer/setup.exe
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          & .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\smoke"
