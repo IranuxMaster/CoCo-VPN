@@ -246,7 +246,7 @@ use_connection() {
             awg) sudo docker exec coco-ci-awg awg show awg0 | grep -E 'handshake|transfer' || echo "The server saw no handshake" ;;
             *) sudo docker top "coco-ci-$server" || true ;;
         esac
-        adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|[Dd]nstt|AmneziaActivity' | tail -60 | hide_keys || true
+        adb logcat -d | grep -E 'Vpn|VPN|Awg|Wireguard|[Xx][Rr]ay|[Dd]nstt|AmneziaActivity' | tail -150 | hide_keys || true
         fail "No traffic through the tunnel"
     fi
     echo "Traffic goes through the tunnel"

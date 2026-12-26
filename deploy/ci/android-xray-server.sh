@@ -65,7 +65,9 @@ print(json.dumps({
 PYTHON
 
 echo "Client"
-fill "$SCRIPTS/template.json" > "$FIXTURE/xray.json"
+# With more in its log than the app asks for, so that a failed run says why
+fill "$SCRIPTS/template.json" | sed 's/"loglevel": "error"/"loglevel": "info"/' > "$FIXTURE/xray.json"
+grep -q '"loglevel": "info"' "$FIXTURE/xray.json"
 python3 -I -m json.tool "$FIXTURE/xray.json" > /dev/null
 
 fill "$SCRIPTS/start.sh" | in_server sh -c 'cat > /opt/amnezia/start.sh'
@@ -82,4 +84,43 @@ openssl rand -hex 16 > "$FIXTURE/xray-answer"
 in_server sh -c 'cat > /tmp/answer' < "$FIXTURE/xray-answer"
 in_server ip address add "$TARGET_ADDRESS/32" dev lo
 sudo docker exec -d "$CONTAINER_NAME" sh -c "while nc -lN $TARGET_ADDRESS 8000 < /tmp/answer; do :; done"
+
+# First without the app: the same file, on this machine, through the port the emulator uses. A failure here is one of the
+# server or of the site it borrows its handshake from, not of the app.
+echo "Check with a client on this machine"
+CLIENT_NAME=coco-ci-xray-client
+python3 -I - "$FIXTURE/xray.json" <<'PYTHON' > "$FIXTURE/xray-check.json"
+import json, sys
+config = json.load(open(sys.argv[1]))
+config["log"]["loglevel"] = "debug"
+config["outbounds"][0]["settings"]["vnext"][0]["address"] = "127.0.0.1"
+print(json.dumps(config))
+PYTHON
+sudo docker run -d --network host --name "$CLIENT_NAME" --entrypoint sleep "$CONTAINER_NAME" 600 > /dev/null
+in_client() { sudo docker exec -i "$CLIENT_NAME" "$@"; }
+in_client sh -c 'cat > /tmp/client.json' < "$FIXTURE/xray-check.json"
+sudo docker exec -d "$CLIENT_NAME" sh -c 'xray -config /tmp/client.json > /tmp/client.log 2>&1'
+answered=
+for _ in $(seq 5); do
+    sleep 2
+    in_client timeout 15 nc -w 10 -X 5 -x 127.0.0.1:10808 "$TARGET_ADDRESS" 8000 < /dev/null > "$FIXTURE/xray-check-answer" || true
+    if cmp -s "$FIXTURE/xray-check-answer" "$FIXTURE/xray-answer"; then answered=yes; break; fi
+done
+if [ -z "$answered" ]; then
+    hide() { KEYS="$XRAY_CLIENT_ID|$XRAY_SHORT_ID|$XRAY_PUBLIC_KEY|$XRAY_PRIVATE_KEY" perl -pe 's/$ENV{KEYS}/[key]/g'; }
+    echo "The client's log:"
+    in_client tail -n 30 /tmp/client.log | hide
+    echo "The site, seen from the server's container:"
+    in_server curl -sS -o /dev/null -m 10 -w '%{http_code} from %{remote_ip}\n' "https://$XRAY_SITE_NAME" 2>&1 || true
+    echo "The server, started again with a full log:"
+    in_server sh -c 'sed "s/\"loglevel\": \"error\"/\"loglevel\": \"debug\"/; s/\"fingerprint\"/\"show\": true, &/" /opt/amnezia/xray/server.json > /tmp/debug.json; killall xray'
+    sudo docker exec -d "$CONTAINER_NAME" sh -c 'xray -config /tmp/debug.json > /tmp/debug.log 2>&1'
+    sleep 2
+    in_client timeout 15 nc -w 10 -X 5 -x 127.0.0.1:10808 "$TARGET_ADDRESS" 8000 < /dev/null || true
+    in_server tail -n 80 /tmp/debug.log | grep -vE 'AuthKey|ShortId' | hide
+    echo "The XRay server gives no data to a client on this machine" >&2
+    exit 1
+fi
+sudo docker rm -f "$CLIENT_NAME" > /dev/null
+rm -f "$FIXTURE/xray-check.json" "$FIXTURE/xray-check-answer"
 echo "Ready"
