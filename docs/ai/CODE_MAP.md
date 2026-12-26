@@ -576,10 +576,10 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 28 | 0 |
+| `client/tests` | 30 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
-| `client/tests/selfHostedAdmin` | 4 | 0 |
+| `client/tests/selfHostedAdmin` | 5 | 0 |
 | `client/tests/ssh` | 1 | 0 |
 | `client/tests/utils` | 3 | 1 |
 | `client/tests/webpack` | 4 | 2 |
@@ -598,4 +598,4 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/ui/qml/Controls2` | 41 | 0 |
 | `client/ui/qml/Filters` | 1 | 0 |
 | `client/ui/qml/Pages2` | 72 | 0 |
-| `client/ui/utils` | 15 | 4 |
+| `client/ui/utils` | 17 | 5 |

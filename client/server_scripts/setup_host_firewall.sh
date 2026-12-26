@@ -33,3 +33,22 @@ sudo sysctl net.ipv4.tcp_rmem="4096 87380 67108864"; \
 sudo sysctl net.ipv4.tcp_wmem="4096 65536 67108864"; \
 sudo sysctl net.ipv4.tcp_mtu_probing=1; \
 sudo sysctl net.ipv4.tcp_congestion_control=hybla
+
+# CoCo: on older kernels, drop incoming TCP packets that carry IPv4 options (normal traffic has none).
+# Kept as one command: SshSession::runScript sends the script line by line and joins only lines ending in "\".
+# The last words tell the app that the rule is missing (InstallController::setupServerFirewall); the install goes on.
+v=$(uname -r); v=${v%%-*}; \
+case $v in \
+  5.10.*) min=5.10.272 ;; \
+  6.1.*)  min=6.1.190  ;; \
+  6.6.*)  min=6.6.159  ;; \
+  6.12.*) min=6.12.113 ;; \
+  6.18.*) min=6.18.56  ;; \
+  7.2.*)  min=7.2.10   ;; \
+  *)      min=7.3      ;; \
+esac; \
+le() { printf '%s\n' "$1" "$2" | sort -V -C; }; \
+rule() { sudo iptables -w 5 -t raw "$1" PREROUTING -p tcp -m u32 --u32 "0>>24&0xF=6:15" -j DROP -m comment --comment cocovpn-ipv4-options; }; \
+if le 4.4 "$v" && ! le "$min" "$v"; then \
+  rule -C 2>/dev/null || rule -I 2>/dev/null || echo cocovpn-rule-not-added; \
+fi
