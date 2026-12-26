@@ -9,8 +9,9 @@ $roundNumber = 0
 
 # How long the machine may be offline is counted across the parts.
 function Start-Guard([int]$secondsOffline = 240) {
-    Remove-Item -LiteralPath $roundFile, "$roundFile.guard", "$roundFile.done", "$roundFile.online", "$roundFile.offline", $guardRecord -Force -ErrorAction SilentlyContinue
-    Remove-Item -Path (Join-Path $OutputDirectory 'guard-*.jpg') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $roundFile, "$roundFile.guard", "$roundFile.done", "$roundFile.online", "$roundFile.offline" -Force -ErrorAction SilentlyContinue
+    # What the guard of an earlier part of windows-smoke.ps1 wrote stays: no later part starts then.
+    if (-not $isLaterPart) { Remove-Item -Path $guardRecord, (Join-Path $OutputDirectory 'guard-*.jpg') -Force -ErrorAction SilentlyContinue }
     $script:guard = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-File',
         "`"$(Join-Path $PSScriptRoot 'windows-guard.ps1')`"", '-OutputDirectory', "`"$OutputDirectory`"", '-ParentId', $PID, '-SecondsOffline', $secondsOffline)
     for ($i = 0; $i -lt 120 -and -not (Test-Path -LiteralPath "$roundFile.guard"); $i++) { Start-Sleep -Milliseconds 500 }

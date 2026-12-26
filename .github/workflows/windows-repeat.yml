@@ -1,0 +1,123 @@
+name: Windows smoke test, its last parts repeated
+
+# For measuring only, not for main: the last part of the smoke test, once on each machine, with the installer of this pull request. The sets of settings A to D are in deploy/smoke/repeat-prepare.ps1.
+on:
+  pull_request:
+    paths: ['.github/workflows/windows-repeat.yml']
+
+permissions:
+  contents: read
+  actions: read
+  statuses: write
+
+env:
+  # The Windows run of this pull request at 05dc1a6
+  BUILD_RUN: '52023686480'
+
+jobs:
+  Repeat:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { settings: A, copy: 1, passes: 1 }
+          - { settings: A, copy: 2, passes: 1 }
+          - { settings: A, copy: 3, passes: 1 }
+          - { settings: A, copy: 4, passes: 1 }
+          - { settings: A, copy: 5, passes: 1 }
+          - { settings: A, copy: 6, passes: 1 }
+          - { settings: A, copy: 7, passes: 1 }
+          - { settings: A, copy: 8, passes: 1 }
+          - { settings: A, copy: 9, passes: 1 }
+          - { settings: A, copy: 10, passes: 1 }
+          - { settings: A, copy: 11, passes: 1 }
+          - { settings: A, copy: 12, passes: 1 }
+          - { settings: A, copy: 13, passes: 1 }
+          - { settings: A, copy: 14, passes: 1 }
+          - { settings: A, copy: 15, passes: 1 }
+          - { settings: A, copy: 16, passes: 1 }
+          - { settings: A, copy: 17, passes: 1 }
+          - { settings: A, copy: 18, passes: 1 }
+          - { settings: A, copy: 19, passes: 1 }
+          - { settings: A, copy: 20, passes: 1 }
+          - { settings: A, copy: 21, passes: 1 }
+          - { settings: A, copy: 22, passes: 1 }
+          - { settings: A, copy: 23, passes: 1 }
+          - { settings: A, copy: 24, passes: 1 }
+          - { settings: A, copy: 25, passes: 1 }
+          - { settings: A, copy: 26, passes: 1 }
+          - { settings: A, copy: 27, passes: 1 }
+          - { settings: A, copy: 28, passes: 1 }
+          - { settings: A, copy: 29, passes: 1 }
+          - { settings: A, copy: 30, passes: 1 }
+          - { settings: A, copy: 31, passes: 1 }
+          - { settings: A, copy: 32, passes: 1 }
+          - { settings: A, copy: 33, passes: 1 }
+          - { settings: A, copy: 34, passes: 1 }
+          - { settings: A, copy: 35, passes: 1 }
+          - { settings: A, copy: 36, passes: 1 }
+          - { settings: A, copy: 37, passes: 1 }
+          - { settings: A, copy: 38, passes: 1 }
+          - { settings: A, copy: 39, passes: 1 }
+          - { settings: A, copy: 40, passes: 1 }
+          - { settings: A, copy: 41, passes: 1 }
+          - { settings: A, copy: 42, passes: 1 }
+          - { settings: A, copy: 43, passes: 1 }
+          - { settings: A, copy: 44, passes: 1 }
+          - { settings: A, copy: 45, passes: 1 }
+          - { settings: A, copy: 46, passes: 1 }
+          - { settings: A, copy: 47, passes: 1 }
+          - { settings: A, copy: 48, passes: 1 }
+          - { settings: A, copy: 49, passes: 1 }
+          - { settings: A, copy: 50, passes: 1 }
+          - { settings: A, copy: 51, passes: 1 }
+          - { settings: A, copy: 52, passes: 1 }
+          - { settings: A, copy: 53, passes: 1 }
+          - { settings: A, copy: 54, passes: 1 }
+          - { settings: A, copy: 55, passes: 1 }
+          - { settings: A, copy: 56, passes: 1 }
+          - { settings: A, copy: 57, passes: 1 }
+          - { settings: A, copy: 58, passes: 1 }
+          - { settings: A, copy: 59, passes: 1 }
+          - { settings: A, copy: 60, passes: 1 }
+    name: Repeat (${{ matrix.settings }}, ${{ matrix.copy }})
+    env:
+      # The log is filled up every few seconds, so that GitHub stores it up to there.
+      FILL_LOG: '4'
+      REPEAT_SETTINGS: ${{ matrix.settings }}
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Pass 1, a clean start
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          STATUS_TOKEN: ${{ github.token }}
+          STATUS_URL: ${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha }}
+          STATUS_NAME: repeat ${{ matrix.settings }} ${{ matrix.copy }}
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 1, the last part
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 1, where it stood
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Finish'
