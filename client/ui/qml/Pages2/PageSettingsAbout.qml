@@ -205,7 +205,7 @@ PageType {
         }
     }
     
-    property list<QtObject> contacts: [ iranux, github, upstream ]
+    property list<QtObject> contacts: LanguageUiController.websiteLinksEnabled ? [ iranux, github, upstream ] : [ github, upstream ]
 
     QtObject {
         id: iranux
