@@ -222,7 +222,9 @@ try {
             Check (Wait-Internet $internetIp 15) 'the internet is back'
             Check ($press.Elapsed.TotalSeconds -le 15) "within 15 seconds: $([math]::Round($press.Elapsed.TotalSeconds, 1))"
             & wsl.exe -d tunnelpeer -u root rm /tmp/hold
+            Start-Sleep -Seconds 1   # the app ignores a second press within half a second (client/ui/utils/pressGuard.h)
             Check (Invoke-AppButton $app 'Connect') 'connect again'
+            Start-Sleep -Milliseconds 400; Note "after the press: '$(Get-Shown)'"
             Check (Wait-Text $app 'Connected' 60) 'connected again'
         }
     }
