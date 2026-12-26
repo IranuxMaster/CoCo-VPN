@@ -408,7 +408,15 @@ try {
     Check (Invoke-AppButton $app 'Connect') 'the app offers to connect after the service was back'
     Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through the connection after that'
 
+    Check (Invoke-AppButton $app 'Connected') 'that connection can be disconnected'
+    Test-ProbesSee 'after that connection'
+
     # Once more, and now the notice's button. The leftovers of the tunnel must not hold the internet back.
+    Start-Round 'the service starts again a second time' 510
+    Wait-OnlineBreak
+    Start-Sleep -Seconds 2
+    Check (Invoke-AppButton $app 'Connect') 'the app connects before the second end'
+    Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched before the second end'
     Start-Sleep -Seconds 5
     Restart-ServiceProcess
     Test-ServiceBlockTime 'the second end' (Get-ServiceBlock 10)

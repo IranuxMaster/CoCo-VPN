@@ -304,7 +304,11 @@ private slots:
         setBlocked(true);
 
         for (int i = 0; i < 2; ++i) {
-            quitFromTray();
+            if (i == 0) {
+                quitFromTray();
+            } else {
+                amnApp->forceQuit(); // "Close window" in the taskbar
+            }
             QTRY_VERIFY(isAsked());
             QTest::qWait(settleMs);
             QCOMPARE(m_window->activeFocusItem(), itemWith(question(), "clickedFunc"));

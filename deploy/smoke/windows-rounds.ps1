@@ -29,8 +29,8 @@ function Set-RoundLimit([int]$seconds) {
 function Set-Online { Set-Content -LiteralPath "$roundFile.online" -Value (Get-Date -Format o) }
 
 # After a part that takes the machine offline, with the internet open again. GitHub's program on this machine reports about
-# once a minute. In two runs it gave the job up when it could not for about two and a half minutes, although the internet had
-# been there for a second now and then. So a break lasts longer than a minute, and no two such parts go without one between.
+# once a minute. It gave jobs up when it could not for 100 s in a row, so no part stays offline for more than about 80 s, and in
+# two runs after two and a half minutes, although the internet had been there for a second now and then. So a break lasts longer than a minute, and no two such parts go without one between.
 function Wait-OnlineBreak {
     $tries = 0
     $online = 0

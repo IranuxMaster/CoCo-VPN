@@ -52,7 +52,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
     $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
     $next = 0
     $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
-    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 60; $try++) {
+    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 20; $try++) {
         $icons = @(Find-OnTaskbar $isIcon)
         if ($icons.Count -eq 0) {
             $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
@@ -102,6 +102,49 @@ function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [str
     $isAsked = (Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)
     Check $isAsked "${case}: the app asks, with both answers"
     return $isAsked
+}
+
+# Another program asks the window to close while it is not in front, as "Close window" in the taskbar does. The app must ask,
+# too. Windows may keep the window behind the one in front, and the question comes when the user goes to the window.
+function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case, [string]$answer) {
+    $texts = $quitTexts['en_US']
+    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front"
+    $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+    Start-Sleep -Seconds 2
+    # Before anything else here touches the window.
+    $isFront = -not $app.HasExited -and [Smoke.Window]::GetFrontProcess() -eq $app.Id
+    $null = Save-Screenshot "quit-from-outside-$($answer.ToLower()).png" -InLog
+    $isAsked = -not $app.HasExited -and (Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)
+    $focus = try { [System.Windows.Automation.AutomationElement]::FocusedElement.Current } catch { }
+    $hasFocus = $focus -and $focus.ProcessId -eq $app.Id -and $focus.Name -eq $texts.Stay
+    Note "  MEASURE after a close from outside: window visible $([Smoke.Window]::IsWindowVisible($window)), in front $isFront, question shown $isAsked, keyboard on '$($texts.Stay)' $([bool]$hasFocus)"
+    Check (-not $app.HasExited -and [Smoke.Window]::IsWindowVisible($window)) "${case}: closed from outside, the app stays and shows its window"
+    if ($app.HasExited) { return $false }
+    # A click on the empty edge of the window, as a user goes to it. Only when it is not in front: the click would close the question.
+    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) {
+        $corner = New-Object Smoke.Mouse+Point
+        $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$corner)
+        Invoke-RealClick ([pscustomobject]@{ X = $corner.X + 4; Y = 60; Width = 4; Height = 4 })
+        Start-Sleep -Seconds 1
+    }
+    Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
+    Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
+    Check (Invoke-AppButton $app $texts[$answer]) "${case}: '$($texts[$answer])' can be pressed"
+    Start-Sleep -Seconds 1
+    return $answer -eq 'Stay' -and -not $app.HasExited
+}
+
+# The same while the internet is open: the app ends, as before. The click on the empty end of the taskbar takes the front
+# from its window.
+function Test-CloseWhileOpen([System.Diagnostics.Process]$app, [string]$case) {
+    Add-WindowType
+    $window = Get-AppWindow $app
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    Invoke-RealClick ([pscustomobject]@{ X = 30; Y = $screen.WorkingArea.Bottom + 10; Width = 4; Height = 4 })
+    Start-Sleep -Seconds 1
+    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front of the open app"
+    $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+    Check ($app.WaitForExit(15000)) "${case}: closed from outside with the internet open, the app ends"
 }
 
 # The app is connected with the kill switch on, and then its tunnel ends: the internet is blocked and the message is closed.
@@ -251,7 +294,9 @@ function Test-CommandLineWhileBlocked([System.Diagnostics.Process]$app, [string]
         Check ($exit -notin 0, -1) "${name}, ${run} on the command line: it refuses and ends by itself (exit code $exit, $([int]$watch.Elapsed.TotalSeconds) s)"
         Check (-not $app.HasExited -and (Test-Path -LiteralPath $appExe)) "${name}, ${run} on the command line: the app is still there and runs"
         Check (-not (Test-Internet $internetIp)) "${name}, ${run} on the command line: the internet is still blocked"
+        $watch.Restart()
         Test-FolderRights $cocoDir "${name}, after ${run}"
+        Note "  the reading took $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
     }
 }
 
@@ -275,19 +320,32 @@ function Test-InstallWhileBlocked {
             for ($i = 0; $i -lt 30 -and -not (Get-Process -Name $appName -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
             Start-Sleep -Seconds 5
             Check ((Get-Service -Name $serviceName).Status -eq 'Running') "${case}: the installer started the service"
+            $running = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($running -and $step -eq 'uninstalling') { Test-CloseWhileOpen $running $case }
             Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
             Wait-OnlineBreak
 
-            $watchdog = Start-Watchdog 420
+            $watchdog = Start-Watchdog 600
             $peer = Start-Peer $peerExe 31892 $true
             $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
             $window = Get-AppWindow $app
-            if ($step -eq 'installing again') { Test-CommandLineWhileBlocked $app $internetIp $name }
+            if ($step -eq 'installing again') {
+                Test-CommandLineWhileBlocked $app $internetIp $name
+                # A break before the windows of the installer, so that the machine is not offline for too long in a row.
+                Clear-BlockedApp $app $peer $internetIp
+                $peer = $null
+                Wait-OnlineBreak
+                $peer = Start-Peer $peerExe 31892 $true
+                $app = Start-BlockedApp $peer.Config $localIp 'en_US' $internetIp $case
+                $window = Get-AppWindow $app
+            }
             $file = if ($step -eq 'uninstalling') { Join-Path $cocoDir 'maintenancetool.exe' } else { $InstallerPath }
             $setup = Start-Process -FilePath $file -PassThru
             $state = Invoke-SetupPages $setup 180 {
                 Check (-not (Test-Internet $internetIp)) "${case}: the internet is still blocked while it waits"
-                if (Invoke-TrayQuit $app $window 'en_US' $case "quit-$($step -replace ' ', '-').png") {
+                # The second time the answer comes on this way, the first time in the tray.
+                $answer = if ($step -eq 'uninstalling') { 'Open' } else { 'Stay' }
+                if ((Test-CloseFromOutside $app $window $case $answer) -and (Invoke-TrayQuit $app $window 'en_US' $case "quit-$($step -replace ' ', '-').png")) {
                     Check (Invoke-AppButton $app $quitTexts['en_US'].Open) "${case}: the answer can be pressed"
                 }
                 $isClosed = $app.WaitForExit(15000)
