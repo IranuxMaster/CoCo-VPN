@@ -22,7 +22,7 @@ function Save-State([string]$when) {
         Get-NetRoute -AddressFamily IPv4 | Format-Table ifIndex, DestinationPrefix, NextHop, RouteMetric | Out-String -Width 200
         Get-DnsClientGlobalSetting | Out-String
         $events = Join-Path $env:TEMP 'netevents.xml'
-        & netsh.exe wfp show netevents file="$events" timewindow=60 | Out-Null
+        & netsh.exe wfp show netevents file="$events" timewindow=90 | Out-Null
         $drops = ([xml](Get-Content -LiteralPath $events -Raw)).SelectNodes('//item[header/remotePort="53"]')
         "drops on port 53: $($drops.Count)"
         $drops | ForEach-Object { "$($_.type) $($_.header.ipProtocol) $($_.header.localAddrV4)->$($_.header.remoteAddrV4) $(Split-Path -Leaf "$($_.header.appId.asString)") filter $($_.classifyDrop.filterId) layer $($_.classifyDrop.layerId)" } |
@@ -163,10 +163,11 @@ function New-OpenVpnIdentity([string]$name) {
 }
 
 # --- the other program
-function Start-Asker([string]$name) {
+function Start-Asker([string]$name, [switch]$Spot) {
     $file = Join-Path $OutputDirectory "asker-$name.txt"
     $arguments = @('-dns', '1.1.1.1,1.0.0.1', '-card', $localIp, '-carddns', $cardDns, '-token', $token, '-out', "`"$file`"")
     if ($wsl -and $Method -eq 'dnstt') { $arguments += '-resolver', $address }
+    if ($Spot) { $arguments += '-spot' }
     $process = Start-Process "$env:RUNNER_TEMP\asker.exe" -ArgumentList $arguments -PassThru -WindowStyle Hidden
     return @{ Process = $process; File = $file }
 }
@@ -333,17 +334,14 @@ try {
     & netsh.exe wfp set options netevents=on | Out-Null
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
-    $from = Wait-Connected 'first connection'
-    $asker = Start-Asker 'round'
-    Start-Sleep -Seconds 8
-    Test-Works 'first connection' $from
-    Test-Rules 'first connection'
-
-    Start-Sleep -Seconds 45
+    $at = Watch-Button $button 'Connected' 90
+    if (-not $at) { throw 'not connected' }
+    # Nothing else asks meanwhile.
+    $asker = Start-Asker 'spot' -Spot
+    $null = $asker.Process.WaitForExit(80000)
     Save-State 'connected'
-    Clear-DnsClientCache; Mark 'cache cleared'
-    Start-Sleep -Seconds 25
-    Save-State 'later'
+    $asker = Start-Asker 'round'
+    Start-Sleep -Seconds 30
 
     Press $button
     Check ((Watch-Button $button 'Connect' 30) -gt 0) 'the app disconnects'

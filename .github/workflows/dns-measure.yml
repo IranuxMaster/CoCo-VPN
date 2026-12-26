@@ -25,10 +25,10 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
         method: [wireguard, xray]
-        installer: ['17888448886', '17889195022']
+        installer: ['17889703650', '17889195022', '17888448886']
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:

@@ -27,6 +27,7 @@ func main() {
 	card := flag.String("card", "", "address of the network card")
 	token := flag.String("token", "", "text of the test's page")
 	out := flag.String("out", "", "file for the results")
+	spot := flag.Bool("spot", false, "one question of each kind at 1, 5, 15 and 40 seconds, and nothing else")
 	flag.Parse()
 	file, err := os.Create(*out)
 	if err != nil {
@@ -97,6 +98,57 @@ func main() {
 			}
 		}
 		write(start, "page", result)
+	}
+	// The same name to Windows and straight to the DNS server of the connection. "s": the server says "no IPv6 address" with
+	// the zone's record, "t": without it.
+	direct := func(kind, name string, kindOfAddress byte) {
+		start := time.Now()
+		message := []byte{0x43, 0x44, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+		for _, label := range strings.Split(name, ".") {
+			message = append(append(message, byte(len(label))), label...)
+		}
+		message = append(message, 0, 0, kindOfAddress, 0, 1)
+		result := "none"
+		if conn, err := net.Dial("udp4", net.JoinHostPort(strings.Split(*servers, ",")[0], "53")); err == nil {
+			defer conn.Close()
+			conn.SetDeadline(time.Now().Add(5 * time.Second))
+			conn.Write(message)
+			reply := make([]byte, 1500)
+			if n, err := conn.Read(reply); err == nil && n > 0 {
+				result = "other"
+				if kindOfAddress != 1 || strings.Contains(string(reply[:n]), string([]byte{198, 51, 100, 7})) {
+					result = "tunnel"
+				}
+			}
+		}
+		write(start, kind, result)
+	}
+	if *spot {
+		began := time.Now()
+		for _, second := range []int{1, 5, 15, 40} {
+			time.Sleep(time.Until(began.Add(time.Duration(second) * time.Second)))
+			for _, letter := range []string{"s", "t"} {
+				name := fmt.Sprintf("%s%dat%d.github.io", letter, second, began.UnixMilli())
+				look := func(kind, family string) {
+					start := time.Now()
+					limit, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					result := "none"
+					if found, err := net.DefaultResolver.LookupNetIP(limit, family, name); err == nil && len(found) > 0 {
+						result = "other"
+						if found[0].Unmap().String() == ours {
+							result = "tunnel"
+						}
+					}
+					write(start, fmt.Sprintf("%s_%s_%d", kind, letter, second), result)
+				}
+				go look("windows", "ip")
+				go direct(fmt.Sprintf("direct4_%s_%d", letter, second), name, 1)
+				go direct(fmt.Sprintf("direct6_%s_%d", letter, second), name, 28)
+			}
+		}
+		time.Sleep(25 * time.Second)
+		return
 	}
 	for number := 0; ; number++ {
 		for i, server := range strings.Split(*servers, ",") {
