@@ -3,6 +3,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QNetworkInterface>
@@ -87,6 +88,7 @@ void OpenVpnProtocol::stopForReconnect()
 void OpenVpnProtocol::releaseProcess()
 {
     ++m_run;
+    m_isTunnelUp = false;
     m_tunnelRules.stop();
     if (m_openVpnProcess) {
         disconnect(m_openVpnProcess.data(), nullptr, this, nullptr);
@@ -419,9 +421,8 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                     endLater(ErrorCode::TunnelNetworkSetupFailed);
                     continue;
                 }
-                // On a slow computer the adapter can get its address a moment later.
-                m_tunnelRules.start([this] { return m_hasTunnelRules || applyTunnelRules(); },
-                                    [this](bool isDone) { onTunnelRules(isDone); });
+                m_isTunnelUp = true;
+                setTunnelRules();
                 continue;
             } else if (line.section(',', 1, 1) == "CONNECTED") {
                 // "ERROR" or "ROUTE_ERROR": the tunnel is up, but some traffic may go around it.
@@ -435,6 +436,7 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 setConnectionState(Vpn::ConnectionState::Disconnecting);
                 continue;
             } else if (line.contains("RECONNECTING")) {
+                m_isTunnelUp = false;
                 m_tunnelRules.stop();
                 setConnectionState(Vpn::ConnectionState::Reconnecting);
                 continue;
@@ -473,6 +475,21 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             setBytesChanged(r, s);
         }
     }
+}
+
+// On a slow computer the adapter can get its address a moment after OpenVPN has connected.
+void OpenVpnProtocol::setTunnelRules()
+{
+    if (!m_isTunnelUp) {
+        return;
+    }
+    if (m_isSettingRules) {
+        // The service is still busy with those that "PUSH" asked for.
+        QTimer::singleShot(100, this, &OpenVpnProtocol::setTunnelRules);
+        return;
+    }
+    m_tunnelRules.start([this] { return m_hasTunnelRules || applyTunnelRules(); },
+                        [this](bool isDone) { onTunnelRules(isDone); });
 }
 
 // OpenVPN has connected, and the firewall rules for its tunnel are set or could not be.
@@ -597,22 +614,43 @@ bool OpenVpnProtocol::writeServerAddress(const QString &hostName, const QString 
 bool OpenVpnProtocol::applyTunnelRules()
 {
 #ifdef Q_OS_WIN
+    if (m_isSettingRules) {
+        return false; // the waits below run the event loop
+    }
+    m_isSettingRules = true;
+    const auto isDone = qScopeGuard([this] { m_isSettingRules = false; });
+    const int run = m_run;
     return IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
+        int adapterIndex = -1;
         for (const QNetworkInterface &adapter : QNetworkInterface::allInterfaces()) {
             for (const QNetworkAddressEntry &entry : adapter.addressEntries()) {
-                if (m_vpnLocalAddress != entry.ip().toString()) {
-                    continue;
+                if (m_vpnLocalAddress == entry.ip().toString()) {
+                    adapterIndex = adapter.index();
                 }
-                if (isKillSwitchOn()) {
-                    iface->enableKillSwitch(m_configData, adapter.index());
-                }
-                m_configData.insert("vpnAdapterIndex", adapter.index());
-                m_configData.insert("vpnGateway", m_vpnGateway);
-                m_configData.insert("vpnServer", m_serverAddress);
-                iface->enablePeerTraffic(m_configData);
-                m_hasTunnelRules = true;
             }
         }
+        if (adapterIndex < 0) {
+            return false;
+        }
+        if (isKillSwitchOn()) {
+            QRemoteObjectPendingReply<bool> killSwitch = iface->enableKillSwitch(m_configData, adapterIndex);
+            if (!killSwitch.waitForFinished(10000) || !killSwitch.returnValue()) {
+                qWarning() << "OpenVpnProtocol::applyTunnelRules(): Failed to enable killswitch";
+                return false;
+            }
+            if (run != m_run) {
+                return false;
+            }
+        }
+        m_configData.insert("vpnAdapterIndex", adapterIndex);
+        m_configData.insert("vpnGateway", m_vpnGateway);
+        m_configData.insert("vpnServer", m_serverAddress);
+        QRemoteObjectPendingReply<bool> peerTraffic = iface->enablePeerTraffic(m_configData);
+        if (!peerTraffic.waitForFinished(10000) || !peerTraffic.returnValue()) {
+            qWarning() << "OpenVpnProtocol::applyTunnelRules(): Failed to enable peer traffic";
+            return false;
+        }
+        m_hasTunnelRules = run == m_run;
         return m_hasTunnelRules;
     }, [] {
         return false;

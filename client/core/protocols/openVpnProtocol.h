@@ -64,6 +64,7 @@ private:
 
     // CoCo: the first connection ends when no server answers, and every one when OpenVPN fails.
     void onNoAnswer();
+    void setTunnelRules();
     void onTunnelRules(bool isDone);
     ErrorCode startOpenVpn();
     void releaseProcess();
@@ -80,6 +81,8 @@ private:
     bool m_wasConnected = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after a loss
     bool m_hasTunnelRules = false; // for this run
+    bool m_isSettingRules = false;
+    bool m_isTunnelUp = false; // as OpenVPN reports it
     int m_run = 0; // changes with every start and stop
     QString m_serverAddress;
 

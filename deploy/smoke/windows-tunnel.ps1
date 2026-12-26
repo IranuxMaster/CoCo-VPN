@@ -2,8 +2,9 @@
 # It asks the installed background service for a tunnel, with the same message the app sends
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Six rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, the app itself, the
-# kill switch when a connection ends or fails, and the app with the real OpenVPN program. Not covered: the app's other buttons, a remote server, the kill switch with
-# all traffic in the tunnel, split tunnelling and a default route through the tunnel.
+# kill switch when a connection ends or fails, and the app with the real OpenVPN program. Not covered: the app's other
+# buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
+# test server has no network adapter), split tunnelling and a default route through the tunnel.
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
