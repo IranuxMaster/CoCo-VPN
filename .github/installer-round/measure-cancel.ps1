@@ -22,7 +22,14 @@ function Save-Picture([string]$name) {
 }
 function Show-State { Write-Host "  app runs: $([bool](Get-Process -Name CoCoVPN -ErrorAction SilentlyContinue)); app file there: $(Test-Path -LiteralPath $appExe); service: $((Get-Service CoCoVPN-service -ErrorAction SilentlyContinue).Status)" }
 
+# Files of the installation with their content, and CoCo's services and drivers as they are set (not the process number).
+function Get-Installation {
+    Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { "file $($_.FullName) $((Get-FileHash -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Hash)" }
+    @(Get-CimInstance Win32_Service) + @(Get-CimInstance Win32_SystemDriver) | Where-Object { $_.Name -match 'CoCo' } | ForEach-Object { "service $($_.Name) $($_.State) $($_.StartMode) $($_.PathName)" }
+}
+
 function Measure-No([string]$name, [string]$file, [string]$answer) {
+    $before = @(Get-Installation)
     $process = Start-Process -FilePath $file -PassThru
     $null = $process.Handle
     $pressed = $false
@@ -33,7 +40,14 @@ function Measure-No([string]$name, [string]$file, [string]$answer) {
             if ($button) { Save-Picture "$name-asked"; $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true }
         } catch { Write-Host "  $($_.Exception.Message)" }
     }
-    $isDone = $process.WaitForExit($Watch * 1000)
+    # The framework may ask once more whether to quit; nothing else is pressed.
+    for ($i = 0; $i -lt $Watch -and -not $process.WaitForExit(1000); $i++) {
+        try {
+            $yes = Get-Elements $process.Id | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and ($_.Current.Name -replace '&') -eq 'Yes' } | Select-Object -First 1
+            if ($yes) { Save-Picture "$name-sure"; Write-Host "  asked again ($((Get-Elements $process.Id | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join ' | ')): pressing Yes"; $yes.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+        } catch { Write-Host "  $($_.Exception.Message)" }
+    }
+    $isDone = $process.HasExited
     Write-Host "MEASURE ${name}: '$answer' pressed: $pressed; $(if ($isDone) { "ended with exit code $($process.ExitCode)" } else { "STILL OPEN after $Watch s" })"
     if (-not $isDone) {
         $names = Get-Elements $process.Id | ForEach-Object { $_.Current.Name } | Where-Object { $_ }
@@ -42,6 +56,9 @@ function Measure-No([string]$name, [string]$file, [string]$answer) {
         $process.Kill($true); Start-Sleep -Seconds 2
     }
     Show-State
+    $changes = @(Compare-Object $before @(Get-Installation))
+    Write-Host "  MEASURE changed files and services: $($changes.Count) (of $($before.Count) compared)"
+    $changes | Select-Object -First 20 | ForEach-Object { Write-Host "    $($_.SideIndicator) $($_.InputObject)" }
 }
 
 $setup = Start-Process -FilePath $InstallerPath -ArgumentList 'install', '--root', "`"$root`"", '--accept-licenses', '--default-answer', '--confirm-command' -PassThru -Wait
@@ -53,3 +70,8 @@ Start-Sleep -Seconds 8
 Show-State
 Measure-No 'installer, app runs' $InstallerPath 'Abort'
 Measure-No 'uninstaller, app runs' $tool 'Abort'
+
+# The app closed: the uninstaller shows its first page.
+Get-Process -Name CoCoVPN -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+Measure-No 'uninstaller, first page' $tool 'Cancel'
