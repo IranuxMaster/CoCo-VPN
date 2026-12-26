@@ -106,7 +106,8 @@ flowchart LR
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass
   `DnsttInstaller`). Desktop: `DnsttProtocol` routes the chosen resolver around the tunnel, starts the
   unprivileged `dnstt-client` (Conan recipe `recipes/dnstt`, installed beside `tun2socks` on Windows) and wraps an
-  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs.
+  `XrayProtocol` pointed at it; the service skips the uplink socket binding for loopback-only XRay configs. The
+  connection's DNS servers are kept different from the resolver (`withDnsServersApartFrom`).
   Android: `VpnProto.DNSTT` runs `Dnstt.kt` (xray module) in the XRay service process; it starts `dnstt-client`
   (shipped as `libdnstt.so` in that module's jniLibs) as a child process, keeps CoCo's own app out of the VPN
   so the child's queries bypass the tunnel, and hands `Xray.instance` the config pointed at the local port.

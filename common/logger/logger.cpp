@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QMetaEnum>
+#include <QMutexLocker>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -20,6 +21,7 @@
     #include "core/utils/swiftBridge.h"
 #endif
 
+QRecursiveMutex Logger::m_fileMutex;
 QFile Logger::m_file;
 QTextStream Logger::m_textStream;
 QString Logger::m_logFileName = QString("%1.log").arg(APPLICATION_NAME);
@@ -68,6 +70,7 @@ bool Logger::init(bool isServiceLogger)
         return false;
     }
 
+    const QMutexLocker locker(&m_fileMutex);
     m_file.setFileName(appDir.filePath(logFileName));
     if (!m_file.open(QIODevice::Append)) {
         qWarning() << "Cannot open log file:" << logFileName;
@@ -84,6 +87,7 @@ bool Logger::init(bool isServiceLogger)
 
 void Logger::deInit()
 {
+    const QMutexLocker locker(&m_fileMutex);
     m_textStream.setDevice(nullptr);
     m_file.close();
 }
@@ -137,6 +141,7 @@ QString Logger::serviceLogsFilePath()
 
 QString Logger::getLogFile()
 {
+    const QMutexLocker locker(&m_fileMutex);
     if (m_file.isOpen()) {
         m_file.flush();
     }
@@ -154,6 +159,7 @@ QString Logger::getLogFile()
 
 QString Logger::getServiceLogFile()
 {
+    const QMutexLocker locker(&m_fileMutex);
     if (m_file.isOpen()) {
         m_file.flush();
     }
@@ -184,6 +190,7 @@ bool Logger::openLogsFolder(bool isServiceLogger)
 
 void Logger::clearLogs(bool isServiceLogger)
 {
+    const QMutexLocker locker(&m_fileMutex);
     bool isLogActive = m_file.isOpen();
     m_file.close();
 
@@ -264,9 +271,12 @@ Logger::LogStreamer::~LogStreamer()
                                     .arg(QDateTime::currentDateTimeUtc().toString("[yyyy-MM-dd hh:mm:ss.zzzZ]"),
                                          logLevelString, APPLICATION_NAME, m_logger->className(), m_data->m_buffer.trimmed());
 
-    if (m_file.isOpen()) {
-        QTextStream logToFile(&m_file);
-        logToFile << message << Qt::endl << Qt::flush;
+    {
+        const QMutexLocker locker(&m_fileMutex);
+        if (m_file.isOpen()) {
+            QTextStream logToFile(&m_file);
+            logToFile << message << Qt::endl << Qt::flush;
+        }
     }
 
     QTextStream logToOutput((m_logLevel == LogLevel::Error) ? stderr : stdout);

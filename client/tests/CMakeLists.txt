@@ -466,6 +466,11 @@ if(NOT ANDROID)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
 
+    # CoCo: several threads write to one log file
+    add_executable(test_log_threads testLogThreads.cpp)
+    target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME LogThreadsTest COMMAND test_log_threads)
+
     # CoCo: a double click on the connect button is one press
     add_executable(test_press_guard testPressGuard.cpp)
     target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
