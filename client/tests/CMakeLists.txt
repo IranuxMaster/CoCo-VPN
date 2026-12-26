@@ -536,6 +536,12 @@ if(NOT ANDROID)
     target_link_libraries(test_dns_server_rule PRIVATE Qt6::Network Qt6::Test)
     add_test(NAME DnsServerRuleTest COMMAND test_dns_server_rule)
 
+    # CoCo: which old OpenVPN routes count as the user's own permanent ones on Windows; needs only Qt Core
+    add_executable(test_permanent_routes testPermanentRoutes.cpp)
+    target_include_directories(test_permanent_routes PRIVATE ../../service/server)
+    target_link_libraries(test_permanent_routes PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME PermanentRoutesTest COMMAND test_permanent_routes)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)

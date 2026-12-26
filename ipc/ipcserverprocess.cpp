@@ -7,6 +7,7 @@
 
 #ifdef Q_OS_WIN
     #include "../client/platforms/windows/daemon/protectedfolder.h"
+    #include "openvpnleftovers_win.h"
 #endif
 
 #ifndef Q_OS_IOS
@@ -81,6 +82,9 @@ void IpcServerProcess::start()
     }
     if (m_program == amnezia::PermittedProcess::OpenVPN) {
         Xray::getInstance().endLeftTunnel();
+#ifdef Q_OS_WIN
+        OpenVpnLeftovers::removeRoutes(m_configFile);
+#endif
     }
     m_process->start();
     qDebug() << "IpcServerProcess started, " << m_process->program();
