@@ -87,6 +87,7 @@ void OpenVpnProtocol::stopForReconnect()
 void OpenVpnProtocol::releaseProcess()
 {
     ++m_run;
+    m_tunnelRules.stop();
     if (m_openVpnProcess) {
         disconnect(m_openVpnProcess.data(), nullptr, this, nullptr);
     }
@@ -418,16 +419,9 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                     endLater(ErrorCode::TunnelNetworkSetupFailed);
                     continue;
                 }
-                if (!m_hasTunnelRules && !applyTunnelRules() && isKillSwitchOn()) {
-                    // Without them the kill switch is either open or still closed for the tunnel too.
-                    endLater(ErrorCode::TunnelNetworkSetupFailed);
-                    continue;
-                }
-                sendByteCount();
-                stopTimeoutTimer();
-                m_wasConnected = true;
-                m_isTrafficBlocked = false;
-                setConnectionState(Vpn::ConnectionState::Connected);
+                // On a slow computer the adapter can get its address a moment later.
+                m_tunnelRules.start([this] { return m_hasTunnelRules || applyTunnelRules(); },
+                                    [this](bool isDone) { onTunnelRules(isDone); });
                 continue;
             } else if (line.section(',', 1, 1) == "CONNECTED") {
                 // "ERROR" or "ROUTE_ERROR": the tunnel is up, but some traffic may go around it.
@@ -441,6 +435,7 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
                 setConnectionState(Vpn::ConnectionState::Disconnecting);
                 continue;
             } else if (line.contains("RECONNECTING")) {
+                m_tunnelRules.stop();
                 setConnectionState(Vpn::ConnectionState::Reconnecting);
                 continue;
             }
@@ -478,6 +473,24 @@ void OpenVpnProtocol::onReadyReadDataFromManagementServer()
             setBytesChanged(r, s);
         }
     }
+}
+
+// OpenVPN has connected, and the firewall rules for its tunnel are set or could not be.
+void OpenVpnProtocol::onTunnelRules(bool isDone)
+{
+    if (!isActive()) {
+        return; // the user has disconnected meanwhile
+    }
+    if (!isDone && isKillSwitchOn()) {
+        // Without them the kill switch is either open or still closed for the tunnel too.
+        endLater(ErrorCode::TunnelNetworkSetupFailed);
+        return;
+    }
+    sendByteCount();
+    stopTimeoutTimer();
+    m_wasConnected = true;
+    m_isTrafficBlocked = false;
+    setConnectionState(Vpn::ConnectionState::Connected);
 }
 
 void OpenVpnProtocol::onNoAnswer()

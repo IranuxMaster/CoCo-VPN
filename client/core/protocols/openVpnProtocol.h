@@ -7,6 +7,7 @@
 
 #include "core/utils/managementServer.h"
 #include "openVpnAnswerLimit.h"
+#include "retryFor.h"
 #include "vpnProtocol.h"
 
 #include "core/utils/ipcClient.h"
@@ -63,6 +64,7 @@ private:
 
     // CoCo: the first connection ends when no server answers, and every one when OpenVPN fails.
     void onNoAnswer();
+    void onTunnelRules(bool isDone);
     ErrorCode startOpenVpn();
     void releaseProcess();
     void endLater(ErrorCode error);
@@ -74,6 +76,7 @@ private:
     bool isActive() const;
     bool isBlockedAfterLoss() const;
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
+    RetryFor m_tunnelRules { 3000, 200 };
     bool m_wasConnected = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after a loss
     bool m_hasTunnelRules = false; // for this run
