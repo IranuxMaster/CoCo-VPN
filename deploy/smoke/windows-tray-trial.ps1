@@ -35,6 +35,21 @@ function Save-Screenshot([string]$name, [switch]$InLog) {
 . (Join-Path $PSScriptRoot 'windows-service-access.ps1')
 Add-WindowType
 
+# A notification of Windows in the same corner as the app's own, short (about 5 s) or long (about 25 s). The app's own did not come
+# in ten rounds of the first trial, so nothing ever covered the icon.
+function Show-Notification([bool]$isLong) {
+    $script = @'
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml('<toast duration="LENGTH"><visual><binding template="ToastGeneric"><text>A notification for the test</text><text>It covers the icons</text></binding></visual></toast>')
+$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+'@.Replace('LENGTH', $(if ($isLong) { 'long' } else { 'short' }))
+    & powershell.exe -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))) 2>&1 | ForEach-Object { Write-Host "  notification: $_" }
+    Start-Sleep -Milliseconds 1200
+}
+
 $app = $null; $peer = $null; $rule = $null
 Start-Guard
 try {
@@ -60,6 +75,7 @@ try {
             $app = Start-AppForService $peer.Config $localIp 'en_US' $false
             Check ((Get-TunnelPage $peer.Config.peerIp 60) -eq $peer.Config.token) "${case}: the app connected"
             Start-Sleep -Seconds ($i % 5) # the notification comes some seconds after the connection
+            Show-Notification ($i % 2 -eq 0)
             $null = Save-Screenshot "tray-$i.png" -InLog
             $watch = [System.Diagnostics.Stopwatch]::StartNew()
             $entry = Open-TrayMenu $app $quitTexts['en_US'].Quit
@@ -71,6 +87,7 @@ try {
             if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) { Invoke-WindowEdge $window }
             $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
             Start-Sleep -Seconds 1
+            Show-Notification ($i % 2 -eq 1)
             $watch.Restart()
             $entry = Open-TrayMenu $app $quitTexts['en_US'].Quit
             Check ($null -ne $entry) "${case}: the tray menu opened with the window hidden"
@@ -85,6 +102,9 @@ try {
     if ($app -or $peer) { Clear-BlockedApp $app $peer $internetIp }
     if ($rule) { $rule | Remove-NetFirewallRule }
 }
+$covered = @(Get-Content -LiteralPath $report | Where-Object { $_ -match 'over the icon is' }).Count
+Note "  MEASURE a notification covered the icon $covered times"
+Check ($covered -ge 5) 'a notification really covered the icon, five times or more'
 Stop-Guard
 Show-JobNotes
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
