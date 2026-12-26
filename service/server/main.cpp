@@ -30,8 +30,7 @@ int runApplication(int argc, char** argv)
         }
 
         if (!tokens.empty() && tokens[0] == "tunneldaemon") {
-            // This process belongs to one tunnel and ends with it. Going on would make it a second background service that
-            // takes the app's connections.
+            // This process belongs to one tunnel and ends with it.
             WindowsDaemonTunnel daemon;
             return daemon.run(tokens);
         }
