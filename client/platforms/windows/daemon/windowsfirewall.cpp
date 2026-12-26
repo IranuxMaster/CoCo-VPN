@@ -222,7 +222,8 @@ bool WindowsFirewall::enableInterface(int vpnAdapterIndex) {
   FW_OK(allowTrafficForAppOnAll(getCurrentPath(), MAX_WEIGHT,
                                 "Allow all for CoCoVPN.exe"));
   FW_OK(blockTrafficOnPort(53, MED_WEIGHT, "Block all DNS"));
-  FW_OK(allowLoopbackTraffic(MED_WEIGHT,
+  // CoCo: above "Block Internet", because a new OpenVPN talks to the app over loopback while everything is blocked.
+  FW_OK(allowLoopbackTraffic(vpnAdapterIndex < 0 ? HIGH_WEIGHT : MED_WEIGHT,
                              "Allow Loopback traffic on device %1"));
 
   logger.debug() << "Killswitch on! Rules:" << m_activeRules.length();

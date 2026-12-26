@@ -35,8 +35,8 @@ namespace
         // The app does not ask for this when the internet may be opened.
         bool keepTrafficBlocked() override
         {
-            isBlockKept = true;
-            return true;
+            isBlockKept = canKeepBlock;
+            return canKeepBlock;
         }
         void stop() override
         {
@@ -48,6 +48,7 @@ namespace
 
         int starts = 0;
         int openings = 0;
+        bool canKeepBlock = true;
         bool isBlockKept = false;
     };
 
@@ -325,10 +326,19 @@ private slots:
         QCOMPARE(app.ui.isTrafficBlocked(), isBlocked);
     }
 
-    // The new connection asks the background service for the block, and the service is not there.
+    void aBlockThatCannotBeTakenOverStays_data()
+    {
+        QTest::addColumn<bool>("canKeepBlock");
+        // The new connection asks the background service for the block, and the service is not there.
+        QTest::newRow("the new connection cannot take it") << true;
+        QTest::newRow("the lost connection cannot leave it") << false;
+    }
+
     void aBlockThatCannotBeTakenOverStays()
     {
+        QFETCH(bool, canKeepBlock);
         App app(m_settings, DockerContainer::Xray);
+        app.lost->canKeepBlock = canKeepBlock;
         app.block();
 
         QCOMPARE(app.controller.openConnection(app.servers.defaultServerId()), ErrorCode::NoError);
