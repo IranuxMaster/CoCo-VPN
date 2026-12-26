@@ -56,6 +56,9 @@ class Dnstt : Protocol() {
     @Volatile
     private var stopping = false
 
+    // Starts dnstt-client again on the same local port, with a resolver of the network that is active then.
+    private var restartClient: () -> Unit = {}
+
     override val statistics: Statistics
         get() = xray.statistics
 
@@ -74,8 +77,11 @@ class Dnstt : Protocol() {
         if (domain.isEmpty()) throw BadConfigException("DNS tunnel domain is missing")
         if (!PUBLIC_KEY.matches(publicKey)) throw BadConfigException("DNS tunnel public key is invalid")
 
-        val resolver = resolvers(block.optJSONArray("resolvers")).firstOrNull()
-            ?: throw VpnStartException("No usable DNS resolver for the DNS tunnel")
+        val findResolver = {
+            resolvers(block.optJSONArray("resolvers")).firstOrNull()
+                ?: throw VpnStartException("No usable DNS resolver for the DNS tunnel")
+        }
+        val resolver = findResolver()
 
         val executable = File(context.applicationInfo.nativeLibraryDir, CLIENT_LIBRARY)
         if (!executable.canExecute()) {
@@ -84,6 +90,7 @@ class Dnstt : Protocol() {
 
         val localPort = freeLocalPort()
         startClient(executable, resolver, publicKey, domain, localPort)
+        restartClient = { startClient(executable, findResolver(), publicKey, domain, localPort) }
         try {
             waitUntilListening(localPort)
             xray.startVpn(innerConfig(config, xrayJsonConfig, resolver, localPort), vpnBuilder, protect)
@@ -98,7 +105,19 @@ class Dnstt : Protocol() {
         stopClient()
     }
 
+    /**
+     * Called on a new network, where the old resolver may be out of reach. dnstt-client cannot change its resolver, so
+     * it starts again; XRay stays and connects to the same local port once more.
+     */
     override fun reconnectVpn(vpnBuilder: Builder, protect: (Int) -> Boolean) {
+        stopClient()
+        try {
+            restartClient()
+        } catch (e: VpnStartException) {
+            onError(e.message ?: e.toString())
+            stopVpn()
+            return
+        }
         xray.reconnectVpn(vpnBuilder, protect)
     }
 

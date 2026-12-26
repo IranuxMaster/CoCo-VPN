@@ -310,6 +310,30 @@ check_routes_for_one_app() {
     if in_vpn 19999 "$RESOLVER"; then fail "An app that is not on the list is in the VPN"; fi
 }
 
+client_starts() { adb logcat -d -s Dnstt:I | grep -c 'Start dnstt-client' || true; }
+
+# Then the emulator goes from Wi-Fi to mobile data: the tunnel's client must start again and carry data. The last check,
+# because Wi-Fi stays off. The resolver is the same on both networks here.
+check_one_app_and_network_change() {
+    local starts back=
+    check_routes_for_one_app "$1"
+    starts=$(client_starts)
+    adb shell svc wifi disable
+    for _ in $(seq 30); do
+        sleep 2
+        if [ "$(client_starts)" -gt "$starts" ]; then back=yes; break; fi
+    done
+    [ -n "$back" ] || fail "The DNS tunnel's client did not start again on the new network"
+    back=
+    for _ in $(seq 15); do
+        if through_tunnel 192.31.196.1 "$FIXTURE/dnstt-answer"; then back=yes; break; fi
+        sleep 2
+    done
+    [ -n "$back" ] || fail "No traffic through the tunnel on the new network"
+    echo "Traffic goes through the tunnel on mobile data too"
+    wait_for_ring "$1-new-network-page" on
+}
+
 # Everything the app and Android logged since the start of the test.
 read_logs() {
     adb logcat -d > "$FIXTURE/logs"
@@ -424,7 +448,7 @@ change_settings appsSplitTunnelingEnabled=true appsRouteMode=1 \
 adb shell am start -W -n "$ACTIVITY" > /dev/null
 PID=$(app_pid)
 [ -n "$PID" ] || fail "The app stopped right after its start"
-use_connection dnstt-one-app 192.31.196.1 "$FIXTURE/dnstt-answer" check_routes_for_one_app
+use_connection dnstt-one-app 192.31.196.1 "$FIXTURE/dnstt-answer" check_one_app_and_network_change
 
 echo "Reads what the app and Android logged"
 read_logs
