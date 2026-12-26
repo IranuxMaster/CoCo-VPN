@@ -153,15 +153,15 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
                 if (!ContainerUtils::isAwgContainer(container) && container != DockerContainer::WireGuard) {
-                    QString dns1 = m_vpnConfiguration.value(configKey::dns1).toString();
-                    QString dns2 = m_vpnConfiguration.value(configKey::dns2).toString();
+                    // The protocol may have replaced those in m_vpnConfiguration.
+                    const QStringList dnsServers = m_vpnProtocol->dnsServers();
 
 #ifdef Q_OS_MACOS
                     if (!m_appSettingsRepository->isSitesSplitTunnelingEnabled() || m_appSettingsRepository->routeMode() != amnezia::RouteMode::VpnAllExceptSites) {
-                        iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << dns1 << dns2);
+                        iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
                     }
 #else
-                    iface->routeAddList(m_vpnProtocol->vpnGateway(), QStringList() << dns1 << dns2);
+                    iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
 #endif
 
                     if (m_appSettingsRepository->isSitesSplitTunnelingEnabled()) {
@@ -180,7 +180,7 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
 
                             iface->routeAddList(m_vpnProtocol->routeGateway(), QStringList() << remoteAddress());
 #ifdef Q_OS_MACOS
-                            iface->routeAddList(m_vpnProtocol->routeGateway(), QStringList() << dns1 << dns2);
+                            iface->routeAddList(m_vpnProtocol->routeGateway(), dnsServers);
 #endif
                             addSitesRoutes(m_vpnProtocol->routeGateway(), routeMode);
                         }
@@ -461,10 +461,10 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
         // A retry from the blocked state must not open the firewall first. Only the WireGuard service knows the block.
-        if (m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
-            && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))) {
-            m_vpnProtocol->keepTrafficBlocked();
-        } else {
+        const bool isKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
+                && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))
+                && m_vpnProtocol->keepTrafficBlocked();
+        if (!isKept) {
             setTrafficBlocked(false);
         }
         disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);

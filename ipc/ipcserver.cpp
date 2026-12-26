@@ -276,7 +276,7 @@ bool IpcServer::disableAllTraffic()
     qDebug() << "IpcServer::disableAllTraffic";
 #endif
 
-    return KillSwitch::instance()->disableAllTraffic();
+    return KillSwitch::instance()->blockAfterFailure();
 }
 
 bool IpcServer::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex)
