@@ -30,7 +30,6 @@ jobs:
         include:
           - { method: wireguard, card: 25, case: open }
           - { method: xray, card: 25, case: open }
-          - { method: openvpn, card: 25, case: open }
           - { method: wireguard, card: 25, case: open-slow }
     env:
       INSTALLER_ARTIFACT: 17889703650

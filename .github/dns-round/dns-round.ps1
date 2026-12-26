@@ -298,7 +298,7 @@ try {
             @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)", 'AllowedIPs = 0.0.0.0/0, ::/0', "Endpoint = ${hostPart}:31892", 'PersistentKeepalive = 25')) -join "`n"
     } elseif ($Method -eq 'openvpn') {
         $address = Start-Machine
-        & wsl.exe -d tunnelpeer -u root sh -c 'apk add --no-progress -q openvpn && mkdir -p /dev/net && for a in 1.1.1.1 1.0.0.1 198.51.100.7; do ip addr add $a/32 dev lo; done'
+        & wsl.exe -d tunnelpeer -u root sh -c 'apk add --no-progress -q openvpn && mkdir -p /dev/net && ip addr add 1.1.1.1/32 dev lo && ip addr add 1.0.0.1/32 dev lo && ip addr add 198.51.100.7/32 dev lo'
         Check ($LASTEXITCODE -eq 0) 'the OpenVPN server is installed'
         $serverIdentity = New-OpenVpnIdentity 'server'; $clientIdentity = New-OpenVpnIdentity 'client'
         $serverConfig = @('dev tun', 'proto udp', 'lport 31886', 'mode server', 'tls-server', 'dh none', 'topology net30', 'push "topology net30"',
