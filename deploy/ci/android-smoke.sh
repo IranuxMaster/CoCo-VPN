@@ -404,12 +404,11 @@ check_lost_server() {
     wait_for_text "$1-no-answer" 'سرور' 'پاسخ'
     says_reconnecting
     in_vpn 2000 "$RESOLVER" || fail "The shell has another route than expected after the message"
-    # The longest message of this test must fit a small phone too: 360 x 640 points. "try", its last word but one, must be there.
-    adb shell wm size 720x1280
-    adb shell wm density 320
+    # The longest message of this test must fit a small phone too: 360 x 640 points at the emulator's 420 dpi. "try", its
+    # last word but one, must be there. Only the size changes: Qt keeps drawing for the old density when that changes.
+    adb shell wm size 945x1680
     wait_for_text "$1-no-answer-small" 'سرور' 'پاسخ' 'امتحان'
     adb shell wm size reset
-    adb shell wm density reset
     sudo docker unpause coco-ci-dnstt > /dev/null
     wait_for_data "after the message"
     # Closes the message
