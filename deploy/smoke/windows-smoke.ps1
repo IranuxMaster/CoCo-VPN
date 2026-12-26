@@ -245,6 +245,7 @@ Test-BesideAmnezia
 Test-ServiceEnds 'from the tunnel rounds to the end'
 
 Stop-Guard
+Show-JobNotes
 if ($failures.Count -gt 0) {
     Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"
     exit 1

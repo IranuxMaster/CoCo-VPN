@@ -74,3 +74,10 @@ function Wait-Exit([System.Diagnostics.Process]$process) {
     if ($process.WaitForExit(15000)) { return }
     Note "  after 15 s $($process.ProcessName) has still not ended (line $($MyInvocation.ScriptLineNumber))"
 }
+
+# The failures and the measured numbers, also as notes of the job on GitHub: those stay when the log of a job is lost.
+function Show-JobNotes {
+    $measured = @(Get-Content -LiteralPath $report -ErrorAction SilentlyContinue | Where-Object { $_ -match 'MEASURE|NOT PROVEN|the service runs again after|longest' })
+    if ($measured.Count) { Write-Host "::notice title=Measured::$($measured -join '%0A')" }
+    if ($failures.Count) { Write-Host "::error title=Failed ($($failures.Count))::$($failures -join '%0A')" }
+}

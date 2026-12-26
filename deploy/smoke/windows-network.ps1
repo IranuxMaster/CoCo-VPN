@@ -499,5 +499,6 @@ try {
 }
 Note ('  the round took {0:n1} min' -f $clock.Elapsed.TotalMinutes) # the step's limit is 50 min
 Stop-Guard
+Show-JobNotes
 if ($failures.Count) { Note "RESULT: FAILED ($($failures.Count)): $($failures -join '; ')"; exit 1 }
 Note 'RESULT: PASSED'
