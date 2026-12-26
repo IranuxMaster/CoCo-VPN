@@ -615,7 +615,9 @@ ErrorCode XrayProtocol::setupRouting()
                 }
 
 #ifdef Q_OS_WIN
-                if (inetAdapterIndex != -1 && vpnAdapterIndex != -1) {
+                // A reconnect can start before the network is back. Only the tunnel's own rules end the block, and they do not
+                // need the other adapter.
+                if (vpnAdapterIndex != -1 && (inetAdapterIndex != -1 || m_isTrafficHeld)) {
                     QJsonObject config = m_rawConfig;
                     config.insert("inetAdapterIndex", inetAdapterIndex);
                     config.insert("vpnAdapterIndex", vpnAdapterIndex);
@@ -630,8 +632,8 @@ ErrorCode XrayProtocol::setupRouting()
                     }
                 } else {
                     qWarning() << "Failed to get adapter indexes. Split-tunneling disabled";
-                    if (m_isTrafficHeld && m_isLost) {
-                        return ErrorCode::TunnelNetworkSetupFailed; // enablePeerTraffic would have ended the block
+                    if (m_isTrafficHeld) {
+                        return ErrorCode::TunnelNetworkSetupFailed; // the block would stay
                     }
                 }
 #endif
