@@ -7,9 +7,12 @@ $quitTexts = @{
     'fa_IR' = @{ Quit = 'خروج CoCo VPN'; Close = 'بستن'; Stay = 'می‌مانم'; Open = 'بستن و باز کردن اینترنت'; Notice = 'قطع اتصال و باز کردن اینترنت' }
 }
 
+# The taskbar and the part behind its arrow
+$trayWindows = 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow'
+
 function Add-WindowType {
     Add-MouseType
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -AssemblyName WindowsBase, UIAutomationClient, UIAutomationTypes
     if (-not ('Smoke.Window' -as [type])) {
         Add-Type -Namespace Smoke -Name Window -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
@@ -22,6 +25,22 @@ struct ThreadInfo { public int Size, Flags; public System.IntPtr Active, Focus, 
 public static bool IsActiveInThread(System.IntPtr window) {
     uint process; var info = new ThreadInfo(); info.Size = System.Runtime.InteropServices.Marshal.SizeOf(info);
     return GetGUIThreadInfo(GetWindowThreadProcessId(window, out process), ref info) && info.Active == window;
+}
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string type, string title);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(System.IntPtr window, out Area area);
+[System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(System.IntPtr window, int what, out int value, int size);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Area { public int Left, Top, Right, Bottom; }
+// A window of Windows' own surface (notifications are such windows) that is shown at this place. UI Automation does not
+// find a notification by its place: it names the window behind it.
+public static System.IntPtr FindSurfaceAt(int x, int y, out Area area) {
+    var window = System.IntPtr.Zero; int hidden;
+    while ((window = FindWindowExW(System.IntPtr.Zero, window, "Windows.UI.Core.CoreWindow", null)) != System.IntPtr.Zero) {
+        if (!IsWindowVisible(window) || !GetWindowRect(window, out area)) continue;
+        if (DwmGetWindowAttribute(window, 14, out hidden, 4) == 0 && hidden != 0) continue; // DWMWA_CLOAKED
+        if (x >= area.Left && x < area.Right && y >= area.Top && y < area.Bottom) return window;
+    }
+    area = new Area(); return System.IntPtr.Zero;
 }
 public static uint GetFrontProcess() { uint process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
 '@
@@ -45,36 +64,42 @@ function Find-OnTaskbar([scriptblock]$filter) {
     $everything = [System.Windows.Automation.Condition]::TrueCondition
     $middle = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2
     foreach ($bar in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $everything)) {
-        if ($bar.Current.ClassName -notin 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') { continue }
+        if ($bar.Current.ClassName -notin $trayWindows) { continue }
         $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything) | Where-Object $filter |
             ForEach-Object { $_.Current.BoundingRectangle } | Where-Object { $_.Width -gt 0 -and $_.X -gt $middle }
     }
 }
 
-# Windows shows a notification where the part behind the arrow opens, and the click would meet it. It stays while the mouse
-# is on it.
-function Close-Notification {
-    $null = [Smoke.Mouse]::SetCursorPos(500, 5)
-    $isIt = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ClassNameProperty), 'Windows.UI.Core.CoreWindow'
+# Windows shows a notification above the part behind the arrow, and a right click meant for an icon opens its menu, which
+# keeps it there. This waits until the notification has gone, and presses its cross when it stays. The part behind the arrow
+# may have closed meanwhile, so the answer is no when it had to wait, and the caller looks for the icons again.
+function Wait-Reachable($area) {
+    $x = [int]($area.X + $area.Width / 2); $y = [int]($area.Y + $area.Height / 2)
+    $place = New-Object Smoke.Window+Area
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $isPressed = $false
-    while ($watch.Elapsed.TotalSeconds -lt 8) {
+    for ($i = 0; $watch.Elapsed.TotalSeconds -lt 12; $i++) {
+        $window = [Smoke.Window]::FindSurfaceAt($x, $y, [ref]$place)
+        if ($window -eq [IntPtr]::Zero) {
+            if ($i -eq 0) { return $true }
+            Note "  it has gone after $([int]$watch.Elapsed.TotalSeconds) s"
+            return $false
+        }
         try {
-            $shown = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $isIt) |
-                Where-Object { $_.Current.Name -match 'notification' -and -not $_.Current.IsOffscreen } | Select-Object -First 1
-            if (-not $shown) { if ($isPressed) { Note "  the notification has gone after $([int]$watch.Elapsed.TotalSeconds) s" }; return }
-            if (-not $isPressed) {
-                $buttons = @($shown.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
-                    Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button })
-                Note "  a notification is in the way; its buttons: $(($buttons | ForEach-Object { "$($_.Current.AutomationId) '$($_.Current.Name)'" }) -join ', ')"
-                $isPressed = $true
-                $button = $buttons | Where-Object { "$($_.Current.AutomationId) $($_.Current.Name)" -match 'dismiss|close|action cent|notification cent' } | Select-Object -First 1
-                if ($button) { $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+            $element = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+            if ($i -eq 0) {
+                Note "  over the icon is '$($element.Current.Name)' at $($place.Left),$($place.Top) to $($place.Right),$($place.Bottom)"
+                [System.Windows.Forms.SendKeys]::SendWait('{ESC}') # its menu, from a click that came too early
             }
-        } catch { Write-Host "  notification: $($_.Exception.Message)" } # it can go while it is read
-        Start-Sleep -Milliseconds 500
+            if ($i -ge 7) {
+                $isCross = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty), 'DismissButton'
+                $cross = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isCross)
+                if ($cross) { Note '  pressing its cross'; Invoke-RealClick $cross.Current.BoundingRectangle } else { Note '  its cross was not found' }
+            }
+        } catch { Write-Host "  the notification: $($_.Exception.Message)" } # it can go while it is read
+        $null = [Smoke.Mouse]::SetCursorPos(500, 5) # a notification stays while the mouse is on it
+        Start-Sleep -Seconds 1
     }
-    Note '  the notification is still there'
+    return $false
 }
 
 # Opens the app's tray menu with a right click on its icon and returns where the entry $text is. The icon has no name for
@@ -84,18 +109,18 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
     $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
     $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
     $next = 0
-    Close-Notification
     $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
-    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 20; $try++) {
+    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 30; $try++) {
         $icons = @(Find-OnTaskbar $isIcon)
         if ($icons.Count -eq 0) {
             $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
             if ($arrow.Count) { Invoke-RealClick $arrow[0] }
             Start-Sleep -Seconds 2
             $icons = @(Find-OnTaskbar $isIcon)
-            if ($icons.Count -eq 0) { continue }
+            if ($icons.Count -eq 0) { Note "  try $($try + 1): no icon to click"; continue }
         }
         if ($next -ge $icons.Count) { $next = 0 }
+        if (-not (Wait-Reachable $icons[$next])) { Note "  try $($try + 1): no click, because the icon was covered"; continue }
         Invoke-RealClick $icons[$next] -Right
         for ($i = 0; $i -lt 4; $i++) {
             Start-Sleep -Milliseconds 300
@@ -107,6 +132,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
                 }
             }
         }
+        Note "  try $($try + 1): no menu after the right click on icon $($next + 1) of $($icons.Count)"
         # An icon that is gone now has left its place to the next one.
         if (@(Find-OnTaskbar $isIcon).Count -ge $icons.Count) { $next++ }
     }
