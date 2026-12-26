@@ -61,6 +61,7 @@ private:
 
     ErrorCode getOpenVpnClients(const DockerContainer container, const ServerCredentials &credentials,
                                 SshSession* sshSession, int &count, QJsonArray &clientsTable);
+    void renewOldRevocationList(const DockerContainer container, const ServerCredentials &credentials, SshSession *sshSession);
     ErrorCode getWireGuardClients(const DockerContainer container, const ServerCredentials &credentials,
                                   SshSession* sshSession, int &count, QJsonArray &clientsTable);
     ErrorCode getXrayClients(const DockerContainer container, const ServerCredentials& credentials,
