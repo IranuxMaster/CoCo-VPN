@@ -266,6 +266,7 @@ Item {
             closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
 
             contentItem: Text {
+                textFormat: Text.PlainText
                 text: root.hintText
                 color: AmneziaStyle.color.paleGray
                 wrapMode: Text.WordWrap

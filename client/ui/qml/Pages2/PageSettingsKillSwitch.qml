@@ -7,10 +7,26 @@ import Style 1.0
 
 import "./"
 import "../Controls2"
+import "../Controls2/TextTypes"
 import "../Config"
 
 PageType {
     id: root
+
+    readonly property string offText: qsTr("While KillSwitch is off, your internet provider can see the names of the sites you open, even when the VPN is connected.")
+
+    // CoCo: asked every time. Only "Turn off" turns it off: the other button, Enter, Escape and a click outside keep it on.
+    function askBeforeTurningOff() {
+        var turnOffFunction = function() {
+            if (ConnectionController.isConnected) {
+                PageController.showNotificationMessage(qsTr("KillSwitch settings cannot be changed during an active connection"))
+                return
+            }
+            SettingsController.isKillSwitchEnabled = false
+        }
+
+        showQuestionDrawer(qsTr("Turn KillSwitch off?"), root.offText, qsTr("Keep it on"), qsTr("Turn off"), null, turnOffFunction, true)
+    }
 
     BackButtonType {
         id: backButton
@@ -38,7 +54,7 @@ PageType {
                 Layout.rightMargin: 16
 
                 headerText: qsTr("KillSwitch")
-                descriptionText: qsTr("Enable to ensure network traffic goes through a secure VPN tunnel, preventing accidental exposure of your IP and DNS queries if the connection drops")
+                descriptionText: qsTr("Blocks the internet if the VPN connection drops, so that your real IP address is not seen.")
 
                 showSwitcher: true
                 switcher {
@@ -46,13 +62,57 @@ PageType {
                     enabled: !ConnectionController.isConnected
                 }
                 switcherFunction: function(checked) {
-                    if (!ConnectionController.isConnected) {
-                        SettingsController.isKillSwitchEnabled = checked
-                    } else {
+                    if (ConnectionController.isConnected) {
                         PageController.showNotificationMessage(qsTr("KillSwitch settings cannot be changed during an active connection"))
-                        switcher.checked = SettingsController.isKillSwitchEnabled
+                    } else if (checked) {
+                        SettingsController.isKillSwitchEnabled = true
+                    } else {
+                        root.askBeforeTurningOff()
                     }
+                    // The switch shows the setting, not the press: it moves only after the answer.
+                    switcher.checked = Qt.binding(function() { return SettingsController.isKillSwitchEnabled })
                 }
+            }
+
+            WarningType {
+                objectName: "killSwitchOffWarning"
+
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                visible: !SettingsController.isKillSwitchEnabled
+
+                iconPath: "qrc:/images/controls/alert-circle.svg"
+                imageColor: AmneziaStyle.color.goldenApricot
+                textColor: AmneziaStyle.color.goldenApricot
+                textString: root.offText
+            }
+
+            ParagraphTextType {
+                objectName: "killSwitchNeedsAppText"
+
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                text: qsTr("You can rely on it only while CoCo VPN is running. If your internet does not work after CoCo VPN was closed, open CoCo VPN again.")
+                color: AmneziaStyle.color.mutedGray
+
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+            }
+
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                text: qsTr("If CoCo's background service stops unexpectedly, the internet can be open for a few seconds.")
+                color: AmneziaStyle.color.mutedGray
             }
 
             VerticalRadioButton {
@@ -66,7 +126,7 @@ PageType {
                 checked: !SettingsController.strictKillSwitchEnabled
 
                 text: qsTr("Soft KillSwitch")
-                descriptionText: qsTr("Internet access is blocked if the VPN disconnects unexpectedly")
+                descriptionText: qsTr("Internet access is blocked if the VPN disconnects unexpectedly, but not when you disconnect it yourself")
 
                 onClicked: function() {
                     SettingsController.strictKillSwitchEnabled = false

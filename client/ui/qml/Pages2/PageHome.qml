@@ -336,6 +336,10 @@ PageType {
                         text: ServersUiController.defaultServerName
                         horizontalAlignment: Qt.AlignHCenter
 
+                        // CoCo: read by screen readers, and by the Windows test in CI
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+
                         Behavior on opacity {
                             PropertyAnimation { duration: 200 }
                         }
@@ -446,7 +450,7 @@ PageType {
                     iconPath: "qrc:/images/controls/alert-circle.svg"
                     imageColor: AmneziaStyle.color.goldenApricot
                     textColor: AmneziaStyle.color.goldenApricot
-                    textString: qsTr("AWG 2.0 is outdated and no longer supported. To keep using it, install the AWG 3.1 container on the server.")
+                    textString: qsTr("AWG 2.0 is outdated, but it continues to work. For stronger security, install the AWG 3.1 container on the server. Read the note on the protocol's settings page first.")
                 }
 
                 RowLayout {

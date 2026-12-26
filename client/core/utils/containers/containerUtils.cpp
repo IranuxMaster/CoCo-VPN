@@ -269,7 +269,7 @@ QString ContainerUtils::containerTypeToProtocolString(DockerContainer c)
 bool ContainerUtils::isSupportedByCurrentPlatform(DockerContainer c)
 {
 #ifdef Q_OS_WINDOWS
-    return true;
+    return c != DockerContainer::Ipsec; // CoCo: IKEv2 needs a certificate for the whole PC, which this version does not install
 
 #elif defined(Q_OS_IOS)
     // Standard iOS build (without Network Extension limitations)

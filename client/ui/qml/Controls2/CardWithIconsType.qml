@@ -11,6 +11,7 @@ Button {
 
     property string headerText
     property string bodyText
+    property int bodyTextFormat: Text.PlainText
     property string footerText
 
     property color headerTextColor: AmneziaStyle.color.paleGray
@@ -32,6 +33,9 @@ Button {
 
     hoverEnabled: true
     clip: false
+
+    // The text is in items of its own: screen readers find it here.
+    Accessible.name: headerText
 
     readonly property real cardTextOpacity: !enabled ? 1.0 : pressed ? 0.7 : hovered ? 0.8 : 1.0
 
@@ -138,7 +142,7 @@ Button {
                         visible: text !== ""
 
                         color: root.bodyTextColor
-                        textFormat: Text.RichText
+                        textFormat: root.bodyTextFormat
                         onLinkActivated: function(link) {
                             Qt.openUrlExternally(link)
                         }

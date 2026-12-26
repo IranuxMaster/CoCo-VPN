@@ -40,6 +40,7 @@ Item {
     }
 
     TextEdit{
+        textFormat: TextEdit.PlainText
         id: clipboard
         visible: false
     }

@@ -111,6 +111,7 @@ RadioButton {
         spacing: 16
 
         Text {
+            textFormat: Text.PlainText
 
             horizontalAlignment: Text.AlignLeft
             text: root.headerText
@@ -128,6 +129,7 @@ RadioButton {
         }
 
         Text {
+            textFormat: Text.PlainText
 
             horizontalAlignment: Text.AlignLeft
             text: root.bodyText
@@ -145,6 +147,7 @@ RadioButton {
         }
 
         Text {
+            textFormat: Text.PlainText
 
             horizontalAlignment: Text.AlignLeft
             text: root.footerText

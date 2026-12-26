@@ -10,7 +10,7 @@ open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client),
 Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
-   (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
+   (AmneziaWG, two variants), XRay (VLESS REALITY), Shadowsocks over XRay; IKEv2 can be managed on a server but not connected to in this version).
    OpenVPN is not offered on Android for now (`ContainerUtils::isSupportedByCurrentPlatform`,
    `ContainersModel::isInstallationAllowed`).
 2. **Manage a self-hosted server**: from SSH credentials, the app installs each protocol as a Docker
@@ -88,6 +88,9 @@ flowchart LR
   (routes, TUN, firewall, kill switch, DNS, starting XRay) is a slot on `IpcInterface`
   (`ipc/ipc_interface.rep`) implemented in `ipc/ipcserver.cpp` inside the service. WireGuard and AWG
   on desktop go through the Mozilla-derived daemon (`client/daemon/`, `platforms/*/daemon/`).
+  The service checks the settings it is given and starts nothing else (`ipc/serviceInput`). On Windows it writes the
+  OpenVPN configuration itself, into a folder of its own, and answers only the person at the PC, administrators and the
+  system; the app talks only to the installed service.
 - **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
   so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
   have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
@@ -107,6 +110,10 @@ flowchart LR
   the reconnect it also uses after a network change: one new client, which waits without a limit. After ten seconds of
   any reconnect with the kill switch on the home page says on Windows that the internet is blocked meanwhile
   (`ConnectionUiController::isLongReconnectBlocked`; not for IKEv2, which the kill switch does not cover).
+- **DNS with the kill switch on (CoCo, Windows).** The connection's DNS servers are allowed on port 53 through the tunnel's
+  adapter only (`WindowsFirewall::enablePeerTraffic`, `dnsserverrule.h`). A server on this computer, on a network it is
+  attached to (a home router), outside the connection's address ranges or kept out of the tunnel (the VPN server's own
+  address, excluded sites) is allowed on every adapter, and so is the user's list of allowed DNS servers.
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
   service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
   The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with
@@ -121,6 +128,19 @@ flowchart LR
   (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
   connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
   kill switch the internet stays closed without a tunnel, so nothing is asked.
+- Ending the app ends such a block too. "Quit" in the tray and "Close application" therefore go through
+  `ConnectionUiController::closeApplication`, which asks first while the internet is blocked (`closeQuestionRequested`).
+  So does `AmneziaApplication::forceQuit`, where a request from another program ends up, such as "Close window" in the
+  taskbar while another program is in front. `osSignalHandler.cpp` keeps such a request from Qt, whose close event would
+  hide the window again.
+  The installer, the uninstaller and the end of the Windows session do not come through there.
+- On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
+  the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
+  When the replica is valid again and the kill switch is on, the app asks for `blockTraffic`, shows the block, and only
+  then ends what is left of the old tunnel (`blockAfterServiceLoss`): the protocol leaves the firewall alone
+  (`leaveTrafficBlock`), and the service ends programs that the service before it had started (`endLeftTunnel`). The user
+  goes on from the block of a lost connection. The app does not connect by itself. If the block cannot be set, a second
+  message (715) says that the internet is not protected.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

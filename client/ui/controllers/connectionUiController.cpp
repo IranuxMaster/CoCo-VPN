@@ -112,6 +112,20 @@ void ConnectionUiController::connectAnyway()
     }
 }
 
+void ConnectionUiController::closeApplication()
+{
+    if (m_isTrafficBlocked || m_isLongReconnectBlocked) {
+        emit closeQuestionRequested();
+    } else {
+        emit closeApplicationRequested();
+    }
+}
+
+void ConnectionUiController::closeAnyway()
+{
+    emit closeApplicationRequested();
+}
+
 void ConnectionUiController::connectWhenOpen()
 {
     if (m_isConnectDue && !m_isTrafficBlocked && m_state == Vpn::ConnectionState::Disconnected) {

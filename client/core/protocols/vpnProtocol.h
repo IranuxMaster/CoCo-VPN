@@ -75,6 +75,10 @@ public:
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry. False if it cannot.
     virtual bool keepTrafficBlocked() { return false; }
 
+    // CoCo: the service blocks all traffic by a request of the app itself, so stop() and the destructor leave the firewall
+    // alone. A protocol whose stop() never touches it has nothing to do.
+    virtual void leaveTrafficBlock() { }
+
     // CoCo: such a retry begins with traffic blocked, and only the tunnel or the user ends that. False if it cannot.
     virtual bool takeTrafficBlock() { return false; }
 

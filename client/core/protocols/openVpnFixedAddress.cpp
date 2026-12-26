@@ -1,6 +1,11 @@
 #include "openVpnFixedAddress.h"
 
+#include <QJsonArray>
 #include <QRegularExpression>
+#include <QVariant>
+
+#include "core/utils/constants/configKeys.h"
+#include "core/utils/routeModes.h"
 
 namespace
 {
@@ -29,4 +34,20 @@ QString OpenVpnFixedAddress::addTo(const QString &config)
         result += "route-delay 1 30\n";
     }
     return result;
+}
+
+QString OpenVpnFixedAddress::askTunnelFirst(const QString &config, const QJsonObject &connection)
+{
+    using namespace amnezia;
+    if (connection.value(configKey::splitTunnelType).toInt() != RouteMode::VpnAllSites) {
+        return config; // a DNS server outside the tunnel may be in use
+    }
+    const bool isDnsInTunnelOnly = QVariant(connection.value(configKey::killSwitchOption).toString()).toBool()
+            && connection.value(configKey::allowedDnsServers).toArray().isEmpty();
+    const bool hasDns = hasOption(config, "(dhcp-option[ \\t]+DNS6?|dns[ \\t]+server)");
+    if ((!hasDns && !isDnsInTunnelOnly) || hasOption(config, "(setenv[ \\t]+opt[ \\t]+)?block-outside-dns")
+            || hasOption(config, "pull-filter[ \\t]+ignore[ \\t]+\"?block-outside-dns\"?")) {
+        return config;
+    }
+    return config + "\nblock-outside-dns\n";
 }

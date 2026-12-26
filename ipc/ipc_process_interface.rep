@@ -9,11 +9,10 @@ class IpcProcessInterface
     SLOT( close() );
 
     SLOT( setArguments(const QStringList &arguments) );
+    SLOT( bool setOpenVpnConfig(const QString &config, int managementPort) ); // CoCo: Windows
     SLOT( setInputChannelMode(QProcess::InputChannelMode mode) );
-    SLOT( setNativeArguments(const QString &arguments) );
     SLOT( setProcessChannelMode(QProcess::ProcessChannelMode mode) );
     SLOT( setProgram(int programId) );
-    SLOT( setWorkingDirectory(const QString &dir) );
 
     SLOT( QByteArray readAll() );
     SLOT( QByteArray readAllStandardError() );

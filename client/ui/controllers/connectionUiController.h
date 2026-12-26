@@ -47,6 +47,9 @@ public slots:
     void closeConnection();
     // CoCo: the user's answer to openInternetQuestionRequested: disconnects, which opens the internet, and connects.
     void connectAnyway();
+    // CoCo: the user wants to end the app, which also opens a blocked internet; then closeQuestionRequested comes first.
+    void closeApplication();
+    void closeAnyway(); // the user's answer
 
     bool isRevokeBlockedDuringActiveConnection(const QString &serverId, int containerIndex, const QString &clientId) const;
 
@@ -69,6 +72,8 @@ signals:
     void prepareConfig();
     void unsupportedConnectDrawerRequested();
     void openInternetQuestionRequested();
+    void closeQuestionRequested();
+    void closeApplicationRequested();
     void noInstalledContainers();
 
 private:

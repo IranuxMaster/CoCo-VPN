@@ -99,13 +99,22 @@ void NotificationHandler::notifyBesideAmneziaVpn(const QString& message)
 
 void NotificationHandler::onConnectionError(amnezia::ErrorCode error)
 {
-    if (error != amnezia::ErrorCode::TunnelLostNoAnswer) {
-        return;
+    QString message;
+    switch (error) {
+    case amnezia::ErrorCode::TunnelLostNoAnswer:
+        message = tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server.");
+        break;
+    case amnezia::ErrorCode::ServiceStopped:
+        message = tr("CoCo VPN's background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again.");
+        break;
+    case amnezia::ErrorCode::ServiceStoppedKillSwitchOn:
+        message = tr("CoCo VPN's background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back.");
+        break;
+    default: return;
     }
     // This says more than "VPN Disconnected", which would replace it.
     m_connected = false;
-    notifyInternal(ConnectionLost, tr("CoCo VPN"),
-                   tr("The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server."), 10000);
+    notifyInternal(ConnectionLost, tr("CoCo VPN"), message, 10000);
 }
 
 void NotificationHandler::onTranslationsUpdated()

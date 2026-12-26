@@ -35,6 +35,7 @@
 
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serverConfigUtils.h"
+#include "logger.h"
 #include "vpnConnection.h"
 
 using namespace ProtocolUtils;
@@ -43,6 +44,8 @@ namespace
 {
     // How soon to look again whether the wait that holds back a request has ended.
     constexpr int pendingRetryMsec = 20;
+    // The service may end while it is asked, and then no answer comes.
+    constexpr int serviceAnswerMsec = 5000;
 }
 
 VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureAppSettingsRepository* appSettingsRepository, QObject *parent)
@@ -191,13 +194,13 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
             case Vpn::ConnectionState::Disconnected:
             case Vpn::ConnectionState::Error: {
                 auto flushDns = iface->flushDns();
-                if (flushDns.waitForFinished() && flushDns.returnValue())
+                if (flushDns.waitForFinished(serviceAnswerMsec) && flushDns.returnValue())
                     qDebug() << "VpnConnection::onConnectionStateChanged: Successfully flushed DNS";
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to flush DNS";
 
                 auto clearSavedRoutes = iface->clearSavedRoutes();
-                if (clearSavedRoutes.waitForFinished() && clearSavedRoutes.returnValue())
+                if (clearSavedRoutes.waitForFinished(serviceAnswerMsec) && clearSavedRoutes.returnValue())
                     qDebug() << "VpnConnection::onConnectionStateChanged: Successfully cleared saved routes";
                 else
                     qWarning() << "VpnConnection::onConnectionStateChanged: Failed to clear saved routes";
@@ -434,6 +437,19 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 {
     m_refusal = ErrorCode::NoError;
     showState(Vpn::ConnectionState::Connecting);
+    if (m_serviceLoss != ServiceLoss::None) {
+        // The block comes first, so that a connection which fails now does not end without it.
+        if (m_isServiceRunning) {
+            blockAfterServiceLoss();
+        }
+        if (m_pendingAction) {
+            return;
+        }
+        if (m_serviceLoss != ServiceLoss::None) {
+            showServiceLoss();
+            return;
+        }
+    }
     const bool isRefused = isAmneziaVpnConnected();
     // The question runs the event loop, so the user may have cancelled meanwhile.
     if (m_pendingAction) {
@@ -516,15 +532,36 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 #ifdef AMNEZIA_DESKTOP
     // The kill switch of an app that ended while connected still protects the user. This start replaces that tunnel, so
     // it begins like a retry: if it fails, the traffic stays blocked until the user disconnects.
-    const bool isTakeOver = std::exchange(m_isFirstStart, false) && !m_trafficBlocked && isKillSwitchEnabled()
-            && canStartBlocked(container) && isTunnelLeft();
-    if (m_trafficBlocked || isTakeOver) {
+    const bool isFirstStart = std::exchange(m_isFirstStart, false);
+    const bool isTakeOver = isFirstStart && !m_trafficBlocked && isKillSwitchEnabled() && isTunnelLeft();
+    if (m_trafficBlocked || (isTakeOver && canStartBlocked(container))) {
         setServerAddress(hostName, m_remoteAddress);
     }
     appendKillSwitchConfig();
 #endif
 
     appendSplitTunnelingConfig();
+
+#ifdef AMNEZIA_DESKTOP
+    // The service itself replaces a tunnel when WireGuard starts. The other methods read the gateway and the DNS servers of
+    // this computer first, and those must not be the ones of the old tunnel.
+    if (isFirstStart && container != DockerContainer::WireGuard && !ContainerUtils::isAwgContainer(container)) {
+        const bool isBlockNeeded = isTakeOver && !m_appSettingsRepository->isStrictKillSwitchEnabled();
+        if (isBlockNeeded && !holdTraffic()) {
+            // Without the block, the end of the old tunnel would open the internet.
+            m_isFirstStart = true;
+            refuseConnection(ErrorCode::TunnelNetworkSetupFailed);
+            return;
+        }
+        endLeftTunnel();
+        if (isBlockNeeded && !canStartBlocked(container)) {
+            // From here on it is like a lost connection: the next Connect asks the user before it opens the internet.
+            setTrafficBlocked(true);
+            refuseConnection(ErrorCode::TunnelActivationFailedTrafficBlocked);
+            return;
+        }
+    }
+#endif
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS) && !defined(MACOS_NE)
     m_vpnProtocol.reset(VpnProtocol::factory(container, m_vpnConfiguration));
@@ -541,7 +578,7 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         }
         endTrafficBlock();
     }
-    if (isTakeOver && XrayProtocol::holdTraffic(m_vpnConfiguration, false)) {
+    if (isTakeOver && canStartBlocked(container) && holdTraffic()) {
         m_vpnProtocol->takeTrafficBlock();
     }
 #elif defined Q_OS_ANDROID
@@ -578,8 +615,111 @@ void VpnConnection::createProtocolConnections()
     IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> rep) {
         connect(rep.data(), &IpcInterfaceReplica::networkChanged, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
         connect(rep.data(), &IpcInterfaceReplica::wakeup, this, &VpnConnection::reconnectToVpn, Qt::QueuedConnection);
+#ifdef Q_OS_WIN
+        // Directly, because the state of the connection counts at that moment. The replica connects again by itself.
+        if (!m_isServiceWatched) {
+            m_isServiceWatched = true;
+            connect(rep.data(), &QRemoteObjectReplica::stateChanged, this,
+                    [this](QRemoteObjectReplica::State state) { onServiceState(state == QRemoteObjectReplica::Valid); });
+        }
+#endif
     });
 #endif
+}
+
+// The service has ended, or this app has found it again. Called in the middle of any wait for it, so the work comes later.
+void VpnConnection::onServiceState(bool isRunning)
+{
+    m_isServiceRunning = isRunning;
+    const bool isUp = m_connectionState == Vpn::ConnectionState::Connected
+            || m_connectionState == Vpn::ConnectionState::Reconnecting || m_trafficBlocked;
+    if (!isRunning && m_serviceLoss == ServiceLoss::Handled) {
+        m_serviceLoss = ServiceLoss::Shown;
+    } else if (!isRunning && m_serviceLoss == ServiceLoss::None && isUp && m_operation != Operation::Disconnect) {
+        m_serviceLoss = ServiceLoss::Seen;
+    }
+    QTimer::singleShot(0, this, &VpnConnection::handleServiceLoss);
+}
+
+void VpnConnection::handleServiceLoss()
+{
+    if (m_serviceLoss == ServiceLoss::None) {
+        return;
+    }
+    if (isBusy()) {
+        QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::handleServiceLoss);
+        return;
+    }
+    if (m_serviceLoss == ServiceLoss::Seen) {
+        showServiceLoss();
+    }
+    if (m_isServiceRunning) {
+        run(Operation::StateChange, [this] {
+            blockAfterServiceLoss();
+            if (m_serviceLoss == ServiceLoss::None && !m_pendingAction && isKillSwitchEnabled() && !m_trafficBlocked) {
+                refuseConnection(ErrorCode::ServiceStopped); // the message before this one has announced a block
+            }
+        });
+    }
+}
+
+void VpnConnection::showServiceLoss()
+{
+    qWarning() << "The service has ended during a connection";
+    m_serviceLoss = ServiceLoss::Shown;
+    if (m_vpnProtocol) {
+        m_vpnProtocol->disconnect(this); // the message is the last word on this connection
+    }
+    setTrafficBlocked(false);
+    refuseConnection(serviceLossError());
+}
+
+// The new service knows nothing of the connection or of a block. With the kill switch on it gets the block that also
+// follows a lost connection, and the user goes on from there. The programs and routes of the old tunnel can still be
+// there; they end under the block.
+void VpnConnection::blockAfterServiceLoss()
+{
+    m_serviceLoss = ServiceLoss::Handled;
+    if (m_appSettingsRepository && m_appSettingsRepository->isSaveLogs()) {
+        Logger::setServiceLogsEnabled(true); // the new service writes none until it is told so
+    }
+    const bool isBlocked = isKillSwitchEnabled() && blockTraffic();
+    if (m_serviceLoss != ServiceLoss::Handled) {
+        return; // the service has ended again, and its return starts this again
+    }
+    setTrafficBlocked(isBlocked); // the end of the old tunnel can take a while, and a block needs its notice
+    if (m_vpnProtocol) {
+        m_vpnProtocol->disconnect(this);
+        if (isBlocked) {
+            m_vpnProtocol->leaveTrafficBlock();
+        }
+        m_vpnProtocol->stop();
+        m_vpnProtocol.reset();
+    }
+    endLeftTunnel();
+    if (m_serviceLoss == ServiceLoss::Handled) {
+        m_serviceLoss = ServiceLoss::None;
+    } else {
+        setTrafficBlocked(false); // it has ended with the service
+    }
+}
+
+bool VpnConnection::blockTraffic()
+{
+#ifdef AMNEZIA_DESKTOP
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        auto reply = iface->blockTraffic(false);
+        // Without a shorter limit: a late block that the app does not show would leave the user without a way out.
+        return reply.waitForFinished() && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
+ErrorCode VpnConnection::serviceLossError() const
+{
+    return isKillSwitchEnabled() ? ErrorCode::ServiceStoppedKillSwitchOn : ErrorCode::ServiceStopped;
 }
 
 void VpnConnection::appendKillSwitchConfig()
@@ -804,7 +944,7 @@ void VpnConnection::checkUplink()
 }
 
 void VpnConnection::reconnectToVpn() {
-    if (m_vpnProtocol.isNull())
+    if (m_vpnProtocol.isNull() || m_serviceLoss != ServiceLoss::None)
         return;
 
     if (isBusy()) {
@@ -898,13 +1038,36 @@ bool VpnConnection::isAmneziaVpnConnected() const
 }
 
 // Whether the service still has a tunnel of XRay, the DNS tunnel or WireGuard. Asked before the first start only: later it could be the end of this app's own.
+// No answer counts as yes, so that the start begins with the block.
 bool VpnConnection::isTunnelLeft() const
 {
 #ifdef Q_OS_WIN
     return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
         QRemoteObjectPendingReply<bool> reply = iface->isTunnelLeft();
-        return reply.waitForFinished(2000) && reply.returnValue();
+        return !reply.waitForFinished(2000) || reply.returnValue();
     });
+#else
+    return false;
+#endif
+}
+
+// The service does what it is asked in order, so without an answer in time the old tunnel still ends before the new one starts.
+void VpnConnection::endLeftTunnel()
+{
+#ifdef Q_OS_WIN
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
+        QRemoteObjectPendingReply<bool> reply = iface->endLeftTunnel();
+        if (!reply.waitForFinished(10000) || !reply.returnValue()) {
+            qWarning() << "VpnConnection::endLeftTunnel: no answer yet, or a tunnel is still there";
+        }
+    });
+#endif
+}
+
+bool VpnConnection::holdTraffic()
+{
+#ifdef AMNEZIA_DESKTOP
+    return XrayProtocol::holdTraffic(m_vpnConfiguration, false);
 #else
     return false;
 #endif
@@ -1016,6 +1179,7 @@ void VpnConnection::disconnectFromVpn()
 
 void VpnConnection::doDisconnect()
 {
+    m_serviceLoss = ServiceLoss::None;
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     // iOS/macOS NE use IosController directly; m_vpnProtocol is not set there.
     IosController::Instance()->disconnectVpn();

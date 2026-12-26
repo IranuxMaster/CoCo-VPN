@@ -179,7 +179,11 @@ bool WireguardUtilsWindows::updatePeer(const InterfaceConfig& config) {
 
   if (config.m_killSwitchEnabled) {
     // Enable the windows firewall for this peer.
-    m_firewall->enablePeerTraffic(config);
+    NET_LUID luid;
+    luid.Value = m_luid;
+    NET_IFINDEX ifindex = 0;
+    ConvertInterfaceLuidToIndex(&luid, &ifindex);
+    m_firewall->enablePeerTraffic(config, ifindex);
   }
   logger.debug() << "Configuring peer" << publicKey.toHex()
                  << "via" << config.m_serverIpv4AddrIn;
