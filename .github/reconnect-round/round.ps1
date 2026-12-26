@@ -31,6 +31,11 @@ public static class Mouse {
         SetCursorPos(x, y); System.Threading.Thread.Sleep(100);
         mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+    static void MoveTo(int x, int y) { for (int i = 8; i >= 0; i--) { SetCursorPos(x - i * 3, y - i); System.Threading.Thread.Sleep(25); } System.Threading.Thread.Sleep(200); }
+    public static void Press(int x, int y, bool right) {
+        MoveTo(x, y); uint down = right ? 8u : 2u;
+        mouse_event(down, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(down * 2, 0, 0, 0, UIntPtr.Zero);
+    }
     public static void Front(IntPtr h) { SetForegroundWindow(h); }
     public static void Minimise(IntPtr h) { ShowWindow(h, 6); }
     public static void Restore(IntPtr h) { ShowWindow(h, 9); }
@@ -484,6 +489,31 @@ try {
         Press $button; Test-Question 'button again'
         [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Test-StillBlocked 'Escape'
 
+        # As a user does it: a right click on the icon, which may be behind the arrow of the taskbar.
+        function Find-OnBar([string]$pattern) {
+            foreach ($top in $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+                if ($top.Current.ClassName -notin 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') { continue }
+                $hit = $top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) |
+                    Where-Object { ($_.Current.Name -match $pattern -or ($pattern -eq '^CoCo' -and -not $_.Current.Name.Trim() -and $_.Current.AutomationId -eq 'NotifyItemIcon')) -and $_.Current.AutomationId -notmatch 'Appid' -and $_.Current.BoundingRectangle.Width -gt 0 -and $_.Current.BoundingRectangle.X -gt 700 } | Select-Object -First 1
+                if ($hit) { return $hit.Current.BoundingRectangle }
+            }
+        }
+        function Open-Tray([string]$case) {
+            $icon = Find-OnBar '^CoCo'
+            if (-not $icon) {
+                $arrow = Find-OnBar 'hidden icons'
+                if ($arrow) { [Mouse]::Press([int]($arrow.X + $arrow.Width / 2), [int]($arrow.Y + $arrow.Height / 2), $false); Start-Sleep -Seconds 2; $icon = Find-OnBar '^CoCo' }
+            }
+            if (-not $icon) {
+                foreach ($top in $AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+                    if ($top.Current.ClassName -match 'Tray|Overflow') { $top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { Mark "bar $($top.Current.ClassName): '$($_.Current.Name)' $($_.Current.AutomationId) $($_.Current.BoundingRectangle)" } }
+                }
+                Save-Picture "$case no icon"; throw "${case}: no icon on the taskbar"
+            }
+            Mark "icon at $icon"; Save-Picture "$case icon"
+            [Mouse]::Press([int]($icon.X + $icon.Width / 2), [int]($icon.Y + $icon.Height / 2), $true)
+            Start-Sleep -Milliseconds 700
+        }
         $window = (Get-Process -Id $app.Id).MainWindowHandle
         foreach ($case in 'window not active', 'window minimised', 'window hidden') {
             switch ($case) {
@@ -493,7 +523,7 @@ try {
             }
             Start-Sleep -Seconds 2
             Mark-Window "$case before"
-            Mark "tray: $([Mouse]::OpenTrayMenu($app.Id))"
+            Open-Tray $case
             $item = $null
             $byName = New-Object System.Windows.Automation.PropertyCondition ($AE::NameProperty), 'Connect'
             $isItem = New-Object System.Windows.Automation.PropertyCondition ($AE::ControlTypeProperty), ([System.Windows.Automation.ControlType]::MenuItem)
@@ -505,7 +535,7 @@ try {
             if ($item) {
                 $area = $item.Current.BoundingRectangle
                 Mark "item at $($area.X) $($area.Y) $($area.Width) $($area.Height)"; Save-Picture "$case menu"
-                [Mouse]::Click([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2))
+                [Mouse]::Press([int]($area.X + $area.Width / 2), [int]($area.Y + $area.Height / 2), $false)
                 Start-Sleep -Seconds 3; Mark-Window "$case after"
                 if ($case -eq 'window minimised') {
                     $isSmall = [Mouse]::IsIconic($window)
