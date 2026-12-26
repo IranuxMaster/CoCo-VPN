@@ -77,13 +77,8 @@ DnsttProtocol::~DnsttProtocol()
 
 ErrorCode DnsttProtocol::start()
 {
-    // From here on every failure ends the block, and so do the firewall rules of the new tunnel.
-    m_isTrafficHeld = false;
     const ErrorCode error = startTunnel();
-    if (error != ErrorCode::NoError) {
-        removeResolverRoute();
-    }
-    return error;
+    return error != ErrorCode::NoError && m_isTrafficHeld ? endAfterFailure(error) : error;
 }
 
 ErrorCode DnsttProtocol::startTunnel()
@@ -218,8 +213,7 @@ void DnsttProtocol::handleServerTimeout()
         return;
     }
     logger.warning() << "The DNS tunnel server has not answered";
-    stop();
-    setLastError(ErrorCode::TunnelNoAnswer);
+    fail(ErrorCode::TunnelNoAnswer);
 }
 
 bool DnsttProtocol::isHandlerWaiting()
@@ -229,7 +223,13 @@ bool DnsttProtocol::isHandlerWaiting()
 
 void DnsttProtocol::stopForReconnect()
 {
-    m_isTrafficHeld = (m_isInnerConnected || m_isReconnecting) && XrayProtocol::holdTraffic(m_rawConfig);
+    if (isConnected()) {
+        m_isLost = false;
+    }
+    if (m_xray) {
+        m_xray->disconnect(this); // it may fail while the service is asked
+    }
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, !m_isLost);
     m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
     end();
     m_isReconnecting = true;
@@ -253,6 +253,8 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
     connect(m_xray.data(), &VpnProtocol::connectionStateChanged, this, &DnsttProtocol::onInnerStateChanged);
     connect(m_xray.data(), &VpnProtocol::bytesChanged, this, &VpnProtocol::setBytesChanged);
     connect(m_xray.data(), &VpnProtocol::protocolError, this, &VpnProtocol::protocolError);
+    connect(m_xray.data(), &VpnProtocol::trafficBlockedChanged, this, &DnsttProtocol::onInnerTrafficBlocked);
+    m_xray->setTrafficHeld(m_isTrafficHeld, m_isLost);
 
     // The start waits for the service, which runs the event loop, so dnstt-client can exit in the middle of it.
     m_isStartingInner = true;
@@ -262,15 +264,15 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
         e = ErrorCode::DnsttClientFailed;
     }
     if (e != ErrorCode::NoError) {
-        stop();
-        setLastError(e); // the page reads its message from here
+        fail(e); // the page reads its message from here
+        return lastError();
     }
     return e;
 }
 
 void DnsttProtocol::stop()
 {
-    m_isTrafficHeld = false;
+    m_isTrafficHeld = m_isTrafficHeld && m_isBlockKept;
     end();
 }
 
@@ -291,7 +293,7 @@ void DnsttProtocol::end()
     if (m_xray) {
         m_xray->disconnect(this);
         if (m_isTrafficHeld) {
-            m_xray->setTrafficHeld(true); // its end below must not open the firewall
+            m_xray->setTrafficHeld(true, m_isLost); // its end below must not open the firewall
         } else {
             m_xray->stop();
         }
@@ -304,9 +306,57 @@ void DnsttProtocol::end()
     }
 }
 
+// Whether the user's traffic goes through the tunnel or is held for it. Not before the first connection.
+bool DnsttProtocol::isProtecting() const
+{
+    return m_isInnerConnected || m_isReconnecting || m_isTrafficHeld;
+}
+
+// As in XrayProtocol
+ErrorCode DnsttProtocol::endAfterFailure(ErrorCode error)
+{
+    m_isTrafficHeld = isProtecting() && XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
+    emit trafficBlockedChanged(m_isTrafficHeld);
+    return m_isTrafficHeld ? XrayProtocol::errorWhileBlocked(error) : error;
+}
+
+bool DnsttProtocol::keepTrafficBlocked()
+{
+    m_isBlockKept = m_isTrafficHeld;
+    return m_isBlockKept;
+}
+
+bool DnsttProtocol::takeTrafficBlock()
+{
+    m_isTrafficHeld = XrayProtocol::holdTraffic(m_rawConfig, false);
+    m_isLost = m_isTrafficHeld;
+    m_isFirewallChanged = m_isTrafficHeld;
+    return m_isTrafficHeld;
+}
+
+void DnsttProtocol::fail(ErrorCode error)
+{
+    setLastError(endAfterFailure(error));
+}
+
+// The inner protocol has failed by itself and asked the service already.
+void DnsttProtocol::onInnerTrafficBlocked(bool isBlocked)
+{
+    m_isTrafficHeld = isBlocked;
+    m_isLost = isBlocked;
+    m_isFirewallChanged = m_isFirewallChanged || isBlocked;
+    emit trafficBlockedChanged(isBlocked);
+}
+
 void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
 {
     if (state == Vpn::ConnectionState::Error && m_xray) {
+        // An answer of the server that comes now changes nothing.
+        m_isInnerConnected = false;
+        m_isReconnecting = false;
         setLastError(m_xray->lastError());
         return;
     }
@@ -315,6 +365,7 @@ void DnsttProtocol::onInnerStateChanged(Vpn::ConnectionState state)
     }
     if (state == Vpn::ConnectionState::Connected) {
         m_isInnerConnected = true;
+        m_isTrafficHeld = false; // the firewall rules of the tunnel have replaced the block
         if (!m_hasServerAnswered) {
             emit trafficRouted(); // handleServerAnswer() reports "Connected"
             return;
@@ -347,8 +398,7 @@ void DnsttProtocol::handleClientFailure()
         m_clientFailureTimer.start(clientFailureRetryMs);
         return;
     }
-    stop();
-    setLastError(ErrorCode::DnsttClientFailed);
+    fail(ErrorCode::DnsttClientFailed);
 }
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
@@ -427,10 +477,16 @@ bool DnsttProtocol::addResolverRoute(const QString &ip)
             []() { return false; });
 }
 
-// With the strict kill switch everything is blocked until the tunnel is set up, but dnstt-client asks the resolver before.
+// With the strict kill switch, or in a reconnect, everything is blocked until the tunnel is set up, but dnstt-client asks
+// the resolver before. Windows allows the program, whatever the address.
 void DnsttProtocol::allowResolver(const QString &ip)
 {
-    if (!NetworkUtilities::checkIPv4Format(ip) || QHostAddress(ip).isLoopback()) {
+#ifdef Q_OS_WIN
+    const bool isPossible = !ip.isEmpty();
+#else
+    const bool isPossible = NetworkUtilities::checkIPv4Format(ip);
+#endif
+    if (!isPossible || QHostAddress(ip).isLoopback()) {
         return;
     }
     IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {

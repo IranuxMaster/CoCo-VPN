@@ -16,7 +16,8 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
                                                 QObject *parent)
     : QObject(parent),
       m_connectionController(connectionController),
-      m_serversController(serversController)
+      m_serversController(serversController),
+      m_pressGuard(qApp)
 {
     connect(m_connectionController, &ConnectionController::connectionStateChanged, this, &ConnectionUiController::onConnectionStateChanged);
 
@@ -34,7 +35,12 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
         emit keptBesideAmneziaVpn(tr("AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two."));
     });
 
-    connect(this, &ConnectionUiController::connectButtonClicked, this, &ConnectionUiController::toggleConnection, Qt::QueuedConnection);
+    // CoCo: disconnecting is so quick that the second click of a double click would connect again.
+    connect(this, &ConnectionUiController::connectButtonClicked, this, [this]() {
+        if (m_pressGuard.accept()) {
+            QMetaObject::invokeMethod(this, &ConnectionUiController::toggleConnection, Qt::QueuedConnection);
+        }
+    });
 
     m_state = Vpn::ConnectionState::Disconnected;
 }

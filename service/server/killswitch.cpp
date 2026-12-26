@@ -59,7 +59,7 @@ KillSwitch::KillSwitch(QObject* parent)
     m_reconnectBlockTimer.setInterval(reconnectBlockLimitMs);
     connect(&m_reconnectBlockTimer, &QTimer::timeout, this, [this]() {
         qWarning() << "The tunnel was not set up in time. Ending the block for the reconnect";
-        endReconnectBlock();
+        endTunnelBlock();
     });
 }
 
@@ -122,6 +122,7 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 
 bool KillSwitch::disableKillSwitch() {
     m_reconnectBlockTimer.stop();
+    m_isBlockedForTunnel = false;
     m_allowedRanges.clear();
 #ifdef Q_OS_LINUX
     if (isStrictKillSwitchEnabled()) {
@@ -260,18 +261,38 @@ bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #endif
 }
 
-bool KillSwitch::blockForReconnect() {
+bool KillSwitch::blockTraffic(bool isForReconnect) {
 #ifdef Q_OS_WIN
-    if (!isStrictKillSwitchEnabled() && WindowsFirewall::create(this)->blockAll({})) {
-        m_reconnectBlockTimer.start();
-        return true;
+    if (isStrictKillSwitchEnabled() || !WindowsFirewall::create(this)->blockAll({})) {
+        return false;
     }
-#endif
+    m_isBlockedForTunnel = true;
+    if (isForReconnect) {
+        m_reconnectBlockTimer.start();
+    } else {
+        m_reconnectBlockTimer.stop();
+    }
+    return true;
+#else
+    Q_UNUSED(isForReconnect)
     return false;
+#endif
 }
 
-void KillSwitch::endReconnectBlock() {
+void KillSwitch::handOverBlock() {
     m_reconnectBlockTimer.stop();
+    m_isBlockedForTunnel = false;
+}
+
+void KillSwitch::clientsGone() {
+    if (m_isBlockedForTunnel) {
+        qInfo() << "No app is connected. Ending the traffic block";
+        disableKillSwitch();
+    }
+}
+
+void KillSwitch::endTunnelBlock() {
+    handOverBlock();
 #ifdef Q_OS_WIN
     WindowsFirewall::create(this)->endBlock();
 #endif
@@ -344,8 +365,8 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
     if (QVariant(configStr.value(amnezia::configKey::killSwitchOption).toString()).toBool()) {
         WindowsFirewall::create(this)->enablePeerTraffic(config);
     }
-    if (m_reconnectBlockTimer.isActive()) {
-        endReconnectBlock(); // the rules of the new tunnel are in
+    if (m_isBlockedForTunnel) {
+        endTunnelBlock(); // the rules of the new tunnel are in
     }
 
     WindowsDaemon::instance()->prepareActivation(config, inetAdapterIndex);
@@ -356,8 +377,8 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
 bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex) {
 #ifdef Q_OS_WIN
-    // The block for a reconnect has replaced the rules of the connection before.
-    if (configStr.value("splitTunnelType").toInt() != 0 && !m_reconnectBlockTimer.isActive()) {
+    // A block for the next tunnel has replaced the rules of the connection before.
+    if (configStr.value("splitTunnelType").toInt() != 0 && !m_isBlockedForTunnel) {
         WindowsFirewall::create(this)->allowAllTraffic();
         if (configStr.value("isDnsTunnel").toBool()) {
             WindowsFirewall::create(this)->allowDnsTunnelClient();

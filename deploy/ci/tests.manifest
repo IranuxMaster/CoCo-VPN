@@ -13,10 +13,12 @@ ServerAnswerCheckTest 37
 XraySerializationTest 10
 LogMaskTest 15
 OldLogTest 3
+PressGuardTest 11
 AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
-XrayProtocolTest 24
+XrayProtocolTest 32
 ReconnectTest 41
+NoAnswerTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12
@@ -30,6 +32,7 @@ UiNewsModelAndControllerTest 3
 SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
 MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
 DnsttTunnelTest 11 dns-tunnel-private-key,client-id
+TunnelTrafficTest 7 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id
 # group data:   imports the keys MultipleExportsTest exported
 AdminSelfHostedExportTest 3
 BackupFixtureTest 3

@@ -101,9 +101,14 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
-- On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockForReconnect`: the
-  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel. A
-  failed start, a stop by the user and a limit of 30 seconds in the service (`KillSwitch`) end the block as well.
+- On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
+  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel,
+  with a limit of 30 seconds in the service (`KillSwitch`). When such a connection is lost for good (`tun2socks` or
+  `dnstt-client` ends, or the reconnect fails) the same block stays without a limit, and the app shows it like the block of
+  a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
+  when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
+  DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`), so XRay then gets the address of a server
+  that its profile names (`addServerAddress`); OpenVPN and IKEv2 end the block first.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass

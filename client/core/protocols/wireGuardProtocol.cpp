@@ -59,7 +59,10 @@ WireguardProtocol::WireguardProtocol(const QJsonObject &configuration, QObject *
     connect(m_impl.get(), &ControllerImpl::activationFailed, this, [this](bool blocked, bool noAnswer) {
         stopWaiting();
         emit trafficBlockedChanged(blocked);
-        if (noAnswer) {
+        if (noAnswer && m_wasConnected && !blocked) {
+            // A reconnect with the kill switch off: the user may believe that the VPN still protects them.
+            setLastError(ErrorCode::TunnelLostNoAnswer);
+        } else if (noAnswer) {
             setLastError(blocked ? ErrorCode::TunnelNoAnswerTrafficBlocked : ErrorCode::TunnelNoAnswer);
         } else {
             setLastError(blocked ? ErrorCode::TunnelActivationFailedTrafficBlocked : ErrorCode::TunnelActivationFailed);
@@ -130,9 +133,10 @@ void WireguardProtocol::stopForReconnect()
     m_impl->deactivate(true);
 }
 
-void WireguardProtocol::keepTrafficBlocked()
+bool WireguardProtocol::keepTrafficBlocked()
 {
     m_keepTrafficBlocked = true;
+    return true;
 }
 
 ErrorCode WireguardProtocol::startMzImpl()

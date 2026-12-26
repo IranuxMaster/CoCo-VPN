@@ -159,6 +159,7 @@ private:
 
    QString m_lastHostName;
    QString m_lastHostAddress;
+   void endTrafficBlock();
    void setServerAddress(const QString &hostName, const QString &address);
 
    void createProtocolConnections();
