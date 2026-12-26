@@ -450,7 +450,7 @@ PageType {
                     iconPath: "qrc:/images/controls/alert-circle.svg"
                     imageColor: AmneziaStyle.color.goldenApricot
                     textColor: AmneziaStyle.color.goldenApricot
-                    textString: qsTr("AWG 2.0 is outdated and no longer supported. To keep using it, install the AWG 3.1 container on the server.")
+                    textString: qsTr("AWG 2.0 is outdated, but it continues to work. For stronger security, install the AWG 3.1 container on the server. Read the note on the protocol's settings page first.")
                 }
 
                 RowLayout {

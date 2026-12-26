@@ -579,8 +579,8 @@ Already installed containers were found on the server. All installed containers 
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="426"/>
-        <source>AWG 2.0 is outdated and no longer supported. To keep using it, install the AWG 3.1 container on the server.</source>
-        <translation>⁦AWG 2.0⁩ قدیمی است و دیگر پشتیبانی نمی‌شود. برای ادامهٔ استفاده، کانتینر ⁦AWG 3.1⁩ را روی سرور نصب کنید.</translation>
+        <source>AWG 2.0 is outdated, but it continues to work. For stronger security, install the AWG 3.1 container on the server. Read the note on the protocol&apos;s settings page first.</source>
+        <translation>⁦AWG 2.0⁩ قدیمی است، اما همچنان کار می‌کند. برای امنیت بیشتر، کانتینر ⁦AWG 3.1⁩ را روی سرور نصب کنید. اول یادداشت صفحهٔ تنظیمات این پروتکل را بخوانید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="472"/>
@@ -4824,7 +4824,12 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="71"/>
         <source>AWG 2.0 is outdated and does not include the latest security improvements, but it will continue to work. Moving to AWG 3.1 by deploying a new container on the server is recommended for stronger protocol security</source>
-        <translation>⁦AWG⁩ 2.0 قدیمی است و آخرین بهبودهای امنیتی را ندارد، اما به کار خود ادامه می‌دهد. برای امنیت بیشتر پروتکل، مهاجرت به ⁦AWG⁩ 3.1 با نصب کانتینر جدید روی سرور توصیه می‌شود</translation>
+        <translation>⁦AWG 2.0⁩ قدیمی است و آخرین بهبودهای امنیتی را ندارد، اما به کار خود ادامه می‌دهد. برای امنیت بیشتر پروتکل، مهاجرت به ⁦AWG 3.1⁩ با نصب کانتینر جدید روی سرور توصیه می‌شود</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="77"/>
+        <source>If the server already has this container, it must be removed first, and its current accounts stop working.</source>
+        <translation>اگر سرور این کانتینر را از قبل دارد، اول باید آن را حذف کنید و همهٔ حساب‌های فعلی آن از کار می‌افتند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="90"/>
