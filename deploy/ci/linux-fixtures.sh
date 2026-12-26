@@ -24,8 +24,26 @@ mkdir -p "$COCO_CI_DIR"
 echo "Packages"
 # Ubuntu starts unbound on install, and its port 53 listener would clash with the tunnel's.
 sudo systemctl mask unbound.service unbound-resolvconf.service
-sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sshpass unbound openvpn faketime > /dev/null
+# The package service of Ubuntu can stop answering, and apt-get would then wait until the whole job is ended.
+apt() {
+    local seconds=$1 try
+    shift
+    for try in 1 2 3; do
+        echo "$(date -u +%T) apt-get $1, try $try of 3, at most $seconds s"
+        if sudo DEBIAN_FRONTEND=noninteractive timeout --kill-after=15 "$seconds" \
+            apt-get -qq -o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 "$@" > /dev/null; then
+            return 0
+        fi
+        echo "$(date -u +%T) apt-get $1 did not end well"
+    done
+    return 1
+}
+packages=(openssh-server sshpass unbound openvpn faketime)
+apt 120 update
+# The download by itself, so that a new try never meets a half-finished installation.
+apt 180 install -y --download-only "${packages[@]}"
+echo "$(date -u +%T) installation"
+sudo DEBIAN_FRONTEND=noninteractive timeout --kill-after=15 300 apt-get install -y -qq "${packages[@]}" > /dev/null
 
 echo "Docker and kernel modules"
 # Google's mirror of Docker Hub: the anonymous Hub limit is shared by everyone on the same runner address.

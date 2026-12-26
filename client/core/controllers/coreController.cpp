@@ -373,6 +373,16 @@ PageController* CoreController::pageController() const
     return m_pageController;
 }
 
+bool CoreController::askBeforeClosing()
+{
+    if (!m_connectionUiController
+        || (!m_connectionUiController->isTrafficBlocked() && !m_connectionUiController->isLongReconnectBlocked())) {
+        return false;
+    }
+    m_connectionUiController->closeApplication();
+    return true;
+}
+
 void CoreController::openConnectionByIndex(int serverIndex)
 {
     const QString serverId =

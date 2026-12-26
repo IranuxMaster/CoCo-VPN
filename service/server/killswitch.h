@@ -36,6 +36,7 @@ public:
 
 private:
     KillSwitch(QObject* parent);
+    void storeStrictKillSwitch(bool enabled);
     void endTunnelBlock();
     QStringList m_allowedRanges;
     bool m_isBlockedAfterFailure = false;

@@ -1,6 +1,6 @@
 # The log part of windows-smoke.ps1: during the tunnel rounds of windows-tunnel.ps1 the app and the background service
 # write their logs, and afterwards neither log may hold a private key or a preshared key of those rounds.
-# The logs are never printed or uploaded, and the build log is public: when a key is found, it says only that the log
+# The logs are never printed or uploaded (only the guard of windows-rounds.ps1 prints some lines, when a part hangs), and the build log is public: when a key is found, it says only that the log
 # check failed. Afterwards a made-up value is written into both logs, to show in the same run that the search finds it.
 
 $logSettings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
@@ -62,7 +62,7 @@ function Start-LogCheck {
     $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
     for ($i = 0; $i -lt 60 -and ((Get-LogLength 'app') -eq 0 -or @(Read-Logs 'service').Count -eq 0); $i++) { Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
-    if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+    if (-not $app.HasExited) { $app.Kill(); Wait-Exit $app }
     $script:logLengthBefore = @{}
     foreach ($who in $logFolders.Keys) {
         $script:logLengthBefore[$who] = Get-LogLength $who

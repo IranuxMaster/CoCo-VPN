@@ -48,6 +48,9 @@ class Daemon : public QObject {
   virtual bool isTrafficBlocked() const { return false; }
   virtual void clientsGone() {}
 
+  // CoCo: before the first start of an app with another method.
+  virtual bool endLeftTunnel() { return true; }
+
   // CoCo: whether apps can be kept out of the VPN. The numbers go to the app
   // (AppSplitTunnelingController::State).
   enum AppSplitTunnelState {

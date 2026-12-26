@@ -89,12 +89,17 @@ protected:
     // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
     virtual bool isAmneziaVpnConnected() const;
     virtual bool isKillSwitchEnabled() const;
-    bool isTunnelLeft() const;
+    virtual bool isTunnelLeft() const;
+    virtual void endLeftTunnel();
+    virtual bool holdTraffic();
     bool m_isFirstStart = true; // since the app was started
     void onAmneziaVpnState(bool isConnected);
     // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.
     virtual QString uplink() const;
     void checkUplink();
+    // CoCo: the background service has ended or is there again.
+    void onServiceState(bool isRunning);
+    virtual bool blockTraffic();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -155,6 +160,17 @@ private:
 
    ErrorCode m_refusal = ErrorCode::NoError; // why no connection was tried; the protocol does not know it
    void refuseConnection(ErrorCode reason);
+
+   // The service can end during a connection, and the protocols do not all notice it. "Shown": the user has the message,
+   // and the block is due when the service runs again. "Handled": that is being done.
+   enum class ServiceLoss { None, Seen, Shown, Handled };
+   ServiceLoss m_serviceLoss = ServiceLoss::None;
+   bool m_isServiceWatched = false;
+   bool m_isServiceRunning = true;
+   void handleServiceLoss();
+   void showServiceLoss();
+   void blockAfterServiceLoss();
+   ErrorCode serviceLossError() const;
 
    // Asks again and again whether AmneziaVPN has connected meanwhile: Windows does not report it.
    QTimer m_amneziaVpnTimer;

@@ -51,6 +51,7 @@ PageType {
     }
 
     Text {
+        textFormat: Text.PlainText
         horizontalAlignment: Text.AlignLeft
         id: shareHeader
         anchors.top: backButton.bottom
@@ -241,6 +242,7 @@ PageType {
                             }
 
                             TextArea {
+                                textFormat: TextEdit.PlainText
                                 LayoutMirroring.enabled: false
                                 horizontalAlignment: Text.AlignLeft
                                 id: configText

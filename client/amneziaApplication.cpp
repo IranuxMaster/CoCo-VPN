@@ -344,6 +344,10 @@ bool AmneziaApplication::eventFilter(QObject *watched, QEvent *event)
 
 void AmneziaApplication::forceQuit()
 {
+    // CoCo: another program, such as the taskbar, closes a window that is not in front.
+    if (m_coreController && m_coreController->askBeforeClosing()) {
+        return;
+    }
     m_forceQuit = true;
     quit();
 }

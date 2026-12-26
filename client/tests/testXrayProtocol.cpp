@@ -17,6 +17,7 @@
 #include <atomic>
 
 #include "core/protocols/dnsttProtocol.h"
+#include "core/protocols/openVpnProtocol.h"
 #include "core/protocols/xrayProtocol.h"
 #include "ipc.h"
 #include "rep_ipc_interface_source.h"
@@ -125,11 +126,10 @@ public:
     void kill() override { }
     void close() override { }
     void setArguments(const QStringList &) override { }
+    bool setOpenVpnConfig(const QString &, int) override { return false; }
     void setInputChannelMode(QProcess::InputChannelMode) override { }
-    void setNativeArguments(const QString &) override { }
     void setProcessChannelMode(QProcess::ProcessChannelMode) override { }
     void setProgram(int) override { }
-    void setWorkingDirectory(const QString &) override { }
     bool waitForFinished() override { return true; }
     bool waitForFinished(int) override { return true; }
     bool waitForStarted() override { return true; }
@@ -211,6 +211,7 @@ public:
         return listen(m_socks, 0) && listen(m_checkSocks, 1) && !m_world.isXrayBroken;
     }
     bool isTunnelLeft() override { return false; }
+    bool endLeftTunnel() override { return true; }
     bool xrayStop() override
     {
         m_world.note("xrayStop");
@@ -829,6 +830,52 @@ private slots:
             QVERIFY(!dnsTunnel.takeTrafficBlock());
         }
         QVERIFY(!firewallCallsAfter(before).contains("open"));
+    }
+
+    // After the service has ended and is back, the app asks for the block first and then ends the old tunnel.
+    void theEndLeavesTheBlockOfTheApp_data()
+    {
+        QTest::addColumn<bool>("isBlocked");
+        QTest::newRow("blocked") << true;
+        QTest::newRow("kill switch off") << false;
+    }
+
+    void theEndLeavesTheBlockOfTheApp()
+    {
+        QFETCH(bool, isBlocked);
+        const QJsonObject config = configuration("site.example", isBlocked);
+        const auto end = [isBlocked](VpnProtocol &protocol) {
+            if (isBlocked) {
+                protocol.leaveTrafficBlock();
+            }
+            protocol.stop();
+        };
+        qsizetype before = 0;
+        {
+            XrayProtocol xray(config);
+            QCOMPARE(xray.start(), ErrorCode::NoError);
+            QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+            before = m_world.calls().size();
+            end(xray);
+            QVERIFY(!m_world.isXrayRunning());
+        }
+        QCOMPARE(firewallCallsAfter(before).contains("open"), !isBlocked);
+        {
+            TestableDnstt dnsTunnel(config);
+            QCOMPARE(dnsTunnel.waitForServer(config), ErrorCode::NoError);
+            dnsTunnel.answer();
+            QTRY_VERIFY_WITH_TIMEOUT(dnsTunnel.isConnected(), 20000);
+            before = m_world.calls().size();
+            end(dnsTunnel);
+            QVERIFY(!m_world.isXrayRunning());
+        }
+        QCOMPARE(firewallCallsAfter(before).contains("open"), !isBlocked);
+        before = m_world.calls().size();
+        {
+            OpenVpnProtocol openVpn(config);
+            end(openVpn);
+        }
+        QCOMPARE(firewallCallsAfter(before).contains("open"), !isBlocked);
     }
 
     void aRetryOfTheDnsTunnelStaysBlocked()

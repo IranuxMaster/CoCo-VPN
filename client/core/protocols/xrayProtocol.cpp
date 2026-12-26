@@ -372,6 +372,12 @@ bool XrayProtocol::keepTrafficBlocked()
     return m_isBlockKept;
 }
 
+void XrayProtocol::leaveTrafficBlock()
+{
+    m_isTrafficHeld = true;
+    m_isBlockKept = true;
+}
+
 bool XrayProtocol::takeTrafficBlock()
 {
     m_isTrafficHeld = holdTraffic(m_rawConfig, false);

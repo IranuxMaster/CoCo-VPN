@@ -110,4 +110,10 @@ void AllowedDnsUiController::exportDns(const QString &fileName)
 void AllowedDnsUiController::updateModel()
 {
     m_allowedDnsModel->updateModel(m_allowedDnsController->getCurrentDnsServers());
+    emit isListFromBackupChanged();
+}
+
+bool AllowedDnsUiController::isListFromBackup() const
+{
+    return m_allowedDnsController->isListFromBackup();
 } 
