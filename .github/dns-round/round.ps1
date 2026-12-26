@@ -111,9 +111,9 @@ try {
         }
         $adapter = (Find-NetRoute -RemoteIPAddress $address | Select-Object -First 1).InterfaceIndex
         $outside = (Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).InterfaceIndex
-        # Metrics as on a usual computer (25 for the adapter, one more for the route) or the lowest ones.
+        # In total just below the app's own route (26), or the lowest there is.
         Set-NetIPInterface -InterfaceIndex $outside -AddressFamily IPv4 -InterfaceMetric 25
-        $adapterMetric, $routeMetric = if ($Case -in 'a', 'b') { 25, 25 } else { 1, 0 }
+        $adapterMetric, $routeMetric = if ($Case -in 'a', 'b') { 24, 0 } else { 1, 0 }
         Set-NetIPInterface -InterfaceIndex $adapter -AddressFamily IPv4 -InterfaceMetric $adapterMetric
         New-NetRoute -DestinationPrefix "$address/32" -InterfaceIndex $adapter -NextHop 0.0.0.0 -RouteMetric $routeMetric -PolicyStore ActiveStore | Out-Null
         $first, $second = switch ($Case) { 'a' { '1.1.1.1', '1.0.0.1' } 'd' { '1.1.1.1', $address } default { $address, '1.0.0.1' } }
