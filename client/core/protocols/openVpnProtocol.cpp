@@ -522,6 +522,7 @@ void OpenVpnProtocol::onNoAnswer()
 void OpenVpnProtocol::endLater(ErrorCode error)
 {
     m_isEnding = true;
+    m_tunnelRules.stop();
     const int run = m_run;
     QTimer::singleShot(0, this, [this, error, run] { endWithError(error, run); });
 }
