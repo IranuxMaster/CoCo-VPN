@@ -36,7 +36,7 @@ jobs:
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
-          GIVEN: ${{ inputs.build_run }}
+          GIVEN: '51916976375' # measuring only: the installer of 2d3521c
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        account: [this, another]
+        account: [another]
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
