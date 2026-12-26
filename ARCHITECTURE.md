@@ -130,6 +130,8 @@ flowchart LR
   kill switch the internet stays closed without a tunnel, so nothing is asked.
 - Ending the app ends such a block too. "Quit" in the tray and "Close application" therefore go through
   `ConnectionUiController::closeApplication`, which asks first while the internet is blocked (`closeQuestionRequested`).
+  So does `AmneziaApplication::forceQuit`, where a request from another program ends up, such as "Close window" in the
+  taskbar while the window is not in front.
   The installer, the uninstaller and the end of the Windows session do not come through there.
 - On Windows `VpnConnection` watches the service through the state of its `IpcInterface` replica, for every protocol. When
   the service ends during a connection, the connection ends with a message and a notification (errors 715 and 716).
