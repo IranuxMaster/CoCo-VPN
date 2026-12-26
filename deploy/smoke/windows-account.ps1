@@ -89,6 +89,11 @@ function Invoke-AsAccount([string]$name, [string]$file, [string[]]$arguments, [i
     $result = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
     Write-SignIn "$name was started" $result
     foreach ($log in 'out.log', 'err.log') { Copy-Item -LiteralPath (Join-Path $directory $log) -Destination (Join-Path $OutputDirectory "$name.$log") -ErrorAction SilentlyContinue }
+    if ($result.exitCode) {
+        foreach ($log in 'out.log', 'err.log') {
+            Get-Content -LiteralPath (Join-Path $directory $log) -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object { Note "  ${name}, ${log}: $($_.Substring(0, [Math]::Min(300, $_.Length)))" }
+        }
+    }
     return $result
 }
 
