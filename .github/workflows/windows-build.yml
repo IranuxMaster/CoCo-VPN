@@ -133,6 +133,9 @@ jobs:
         run: |
           deploy\build.bat --installer ifw
 
+      - name: Check the licences of the Go code
+        run: python deploy/licenses/go_licenses.py check windows deploy/build/_CPack_Packages
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
