@@ -660,7 +660,103 @@ private slots:
         QCOMPARE(firewallCallsAfter(before).last(), "open");
     }
 
-    void onlyABlockedStartKnowsTheAddress()
+    // Later the name could be looked up only through the tunnel, which needs the server. "hostName" of an imported profile
+    // can be another host than the server.
+    void withTheKillSwitchTheServerKeepsItsAddress_data()
+    {
+        QTest::addColumn<bool>("isBlockRefused");
+        QTest::newRow("ordinary") << false;
+        QTest::newRow("strict") << true;
+    }
+
+    void withTheKillSwitchTheServerKeepsItsAddress()
+    {
+        QFETCH(bool, isBlockRefused);
+        m_world.isBlockRefused = isBlockRefused;
+        XrayProtocol xray(configuration("site.example", true, "localhost"));
+        const auto hosts = [this]() { return m_world.xrayConfig()["dns"].toObject()["hosts"].toObject(); };
+        const QJsonObject expected { { "localhost", "127.0.0.1" } };
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QCOMPARE(hosts(), expected);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        xray.stopForReconnect();
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QCOMPARE(hosts(), expected);
+        xray.stop();
+    }
+
+    // The app gives the retry "hostName" as an address, so the server's own address has to come from the connection before.
+    void aRetryWhileBlockedKnowsTheServersAddress()
+    {
+        {
+            // In capitals, so that no other test has given this name an address. "hostName" is the same name, as in the app.
+            QJsonObject config = configuration("site.example", true, "LocalHost");
+            config["hostName"] = "LocalHost";
+            XrayProtocol lost(config);
+            QCOMPARE(lost.start(), ErrorCode::NoError);
+            QTRY_VERIFY_WITH_TIMEOUT(lost.isConnected(), 20000);
+            endAdapterProgram();
+            QTRY_COMPARE_WITH_TIMEOUT(lost.connectionState(), Vpn::ConnectionState::Error, 10000);
+            QVERIFY(lost.keepTrafficBlocked());
+            lost.stop();
+        }
+        // The app gives a retry the address in place of the name; the profile still holds the name.
+        QJsonObject config = configuration("site.example", true, "LocalHost");
+        config["hostName"] = "192.0.2.99";
+        XrayProtocol retry(config);
+        QVERIFY(retry.takeTrafficBlock());
+        QCOMPARE(retry.start(), ErrorCode::NoError);
+        QCOMPARE(m_world.xrayConfig()["dns"].toObject()["hosts"].toObject()["LocalHost"].toString(), "127.0.0.1");
+        retry.stop();
+    }
+
+    void aRetryWhileBlockedWithANewNameGetsTheAppsAddress()
+    {
+        XrayProtocol retry(configuration("site.example", true, "server.invalid"));
+        QVERIFY(retry.takeTrafficBlock());
+        QCOMPARE(retry.start(), ErrorCode::NoError);
+        QCOMPARE(m_world.xrayConfig()["dns"].toObject()["hosts"].toObject()["server.invalid"].toString(), "192.0.2.10");
+        retry.stop();
+    }
+
+    void aProfileWithItsOwnAddress_data()
+    {
+        QTest::addColumn<QString>("strategy");
+        QTest::addColumn<QString>("used");
+        QTest::addColumn<QString>("address");
+        QTest::newRow("used by XRay") << "UseIPv6" << "UseIPv6" << "192.0.2.77";
+        QTest::newRow("not used by XRay") << "AsIs" << "UseIPv4" << "127.0.0.1";
+    }
+
+    void aProfileWithItsOwnAddress()
+    {
+        QFETCH(QString, strategy);
+        QFETCH(QString, used);
+        QFETCH(QString, address);
+        QJsonObject config = configuration("site.example", true, "localhost");
+        QJsonObject data = config["xray_config_data"].toObject();
+        QJsonObject profile = QJsonDocument::fromJson(data["config"].toString().toUtf8()).object();
+        profile["dns"] = QJsonObject { { "hosts", QJsonObject { { "localhost", "192.0.2.77" } } } };
+        QJsonArray outbounds = profile["outbounds"].toArray();
+        QJsonObject outbound = outbounds[0].toObject();
+        QJsonObject stream = outbound["streamSettings"].toObject();
+        stream["sockopt"] = QJsonObject { { "domainStrategy", strategy } };
+        outbound["streamSettings"] = stream;
+        outbounds[0] = outbound;
+        profile["outbounds"] = outbounds;
+        data["config"] = QString::fromUtf8(QJsonDocument(profile).toJson());
+        config["xray_config_data"] = data;
+
+        XrayProtocol xray(config);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        const QJsonObject started = m_world.xrayConfig();
+        QCOMPARE(started["dns"].toObject()["hosts"].toObject()["localhost"].toString(), address);
+        QCOMPARE(started["outbounds"].toArray()[0].toObject()["streamSettings"].toObject()["sockopt"].toObject()["domainStrategy"].toString(),
+                 used);
+        xray.stop();
+    }
+
+    void withoutTheKillSwitchXrayLooksTheNameUp()
     {
         XrayProtocol xray(configuration("site.example", false, "server.example"));
         QCOMPARE(xray.start(), ErrorCode::NoError);

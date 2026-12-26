@@ -19,7 +19,8 @@ PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
-XrayProtocolTest 33
+TunnelDnsTest 19
+XrayProtocolTest 39
 BlockedConnectTest 21
 ReconnectTest 41
 NoAnswerTest 7

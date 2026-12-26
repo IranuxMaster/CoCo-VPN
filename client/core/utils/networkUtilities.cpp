@@ -134,6 +134,22 @@ QString NetworkUtilities::getIPAddress(const QString &host)
     return "";
 }
 
+QString NetworkUtilities::getIPv4Address(const QString &host)
+{
+    const QHostAddress address(host);
+    if (!address.isNull() || host.isEmpty()) {
+        return address.isNull() ? QString() : host;
+    }
+    const QList<QHostAddress> addresses = QHostInfo::fromName(host).addresses();
+    for (const QHostAddress &found : addresses) {
+        if (found.protocol() == QAbstractSocket::IPv4Protocol) {
+            return found.toString();
+        }
+    }
+    qDebug() << "No IPv4 address found for the host";
+    return addresses.isEmpty() ? QString() : addresses.first().toString();
+}
+
 QString NetworkUtilities::getStringBetween(const QString &s, const QString &a, const QString &b)
 {
     int ap = s.indexOf(a), bp = s.indexOf(b, ap + a.length());

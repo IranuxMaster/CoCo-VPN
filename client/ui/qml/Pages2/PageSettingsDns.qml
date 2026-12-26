@@ -66,6 +66,15 @@ PageType {
                 
                 text: qsTr("If VPN DNS is not used or installed")
             }
+
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                visible: Qt.platform.os === "windows"
+                text: qsTr("With KillSwitch on, a DNS server inside your home or office network (for example your router) cannot be used through the VPN. CoCo VPN then uses the other server, or the default ones.")
+            }
         }
 
         model: 1 // fake model to force the ListView to be created without a model

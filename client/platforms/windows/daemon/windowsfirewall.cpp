@@ -292,7 +292,8 @@ bool WindowsFirewall::allowTrafficRange(const QStringList& ranges) {
 }
 
 
-bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config) {
+bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config,
+                                        int vpnAdapterIndex) {
   // Start the firewall transaction
   auto result = FwpmTransactionBegin(m_sessionHandle, NULL);
   if (result != ERROR_SUCCESS) {
@@ -311,37 +312,39 @@ bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config) {
                       "Block Internet", config.m_serverPublicKey)) {
     return false;
   }
-  if (!config.m_primaryDnsServer.isEmpty()) {
-    if (!allowTrafficTo(QHostAddress(config.m_primaryDnsServer), 53, HIGH_WEIGHT,
-                        "Allow DNS-Server", config.m_serverPublicKey)) {
+  // CoCo: a DNS server that the tunnel leads to is allowed in the tunnel only. One
+  // outside the connection's address ranges has no other way than around it, and
+  // one on this computer is not reached through any adapter.
+  const auto allowDns = [&](const QString& dns, const QString& title) {
+    const QHostAddress address(dns);
+    const bool isOnThisComputer =
+        address.isLoopback() ||
+        QNetworkInterface::allAddresses().contains(address);
+    if (isOnThisComputer || !config.isInTunnel(address)) {
+      return allowTrafficTo(address, 53, HIGH_WEIGHT, title,
+                            config.m_serverPublicKey);
+    }
+    if (vpnAdapterIndex <= 0) {
+      logger.error() << "No adapter for the DNS server. It stays blocked";
+      return true;
+    }
+    return allowTrafficTo(address, 53, HIGH_WEIGHT, title,
+                          config.m_serverPublicKey, vpnAdapterIndex);
+  };
+  for (const QString& dns :
+       {config.m_primaryDnsServer, config.m_secondaryDnsServer}) {
+    if (dns.isEmpty()) {
+      continue;
+    }
+    if (!allowDns(dns, "Allow DNS-Server")) {
       return false;
     }
     // In some cases, we might configure a 2nd DNS server for IPv6, however
     // this should probably be cleaned up by converting m_dnsServer into
     // a QStringList instead.
-    if (config.m_primaryDnsServer == config.m_serverIpv4Gateway) {
-      if (!allowTrafficTo(QHostAddress(config.m_serverIpv6Gateway), 53,
-                          HIGH_WEIGHT, "Allow extra IPv6 DNS-Server",
-                          config.m_serverPublicKey)) {
-        return false;
-      }
-    }
-  }
-
-  if (!config.m_secondaryDnsServer.isEmpty()) {
-    if (!allowTrafficTo(QHostAddress(config.m_secondaryDnsServer), 53, HIGH_WEIGHT,
-                        "Allow DNS-Server", config.m_serverPublicKey)) {
+    if (dns == config.m_serverIpv4Gateway &&
+        !allowDns(config.m_serverIpv6Gateway, "Allow extra IPv6 DNS-Server")) {
       return false;
-    }
-    // In some cases, we might configure a 2nd DNS server for IPv6, however
-    // this should probably be cleaned up by converting m_dnsServer into
-    // a QStringList instead.
-    if (config.m_secondaryDnsServer == config.m_serverIpv4Gateway) {
-      if (!allowTrafficTo(QHostAddress(config.m_serverIpv6Gateway), 53,
-                          HIGH_WEIGHT, "Allow extra IPv6 DNS-Server",
-                          config.m_serverPublicKey)) {
-        return false;
-      }
     }
   }
 
@@ -469,10 +472,15 @@ void WindowsFirewall::endBlock(bool removeRules) {
   m_blockingAll = false;
 }
 
-bool WindowsFirewall::allowDnsTunnelClient() {
+bool WindowsFirewall::allowDnsTunnelClient(const QHostAddress& resolver) {
+  if (resolver.isNull()) {
+    logger.error() << "No address of the DNS tunnel's resolver";
+    return false;
+  }
   return allowTrafficForAppOnAll(
       QDir::toNativeSeparators(Utils::executable("dnstt-client", true)),
-      MAX_WEIGHT, "Allow all for the DNS tunnel client");
+      MAX_WEIGHT, "Allow the DNS tunnel client to reach its resolver",
+      resolver);
 }
 
 bool WindowsFirewall::blockAfterConnection() {
@@ -540,7 +548,8 @@ bool WindowsFirewall::allowAllTraffic() {
 
 bool WindowsFirewall::allowTrafficForAppOnAll(const QString& exePath,
                                               int weight,
-                                              const QString& title) {
+                                              const QString& title,
+                                              const QHostAddress& target) {
   DWORD result = ERROR_SUCCESS;
   Q_ASSERT(weight <= 15);
 
@@ -555,17 +564,25 @@ bool WindowsFirewall::allowTrafficForAppOnAll(const QString& exePath,
     return false;
   }
   // Condition: Request must come from the .exe
-  FWPM_FILTER_CONDITION0 conds;
-  conds.fieldKey = FWPM_CONDITION_ALE_APP_ID;
-  conds.matchType = FWP_MATCH_EQUAL;
-  conds.conditionValue.type = FWP_BYTE_BLOB_TYPE;
-  conds.conditionValue.byteBlob = appID;
+  FWPM_FILTER_CONDITION0 conds[2] = {};
+  conds[0].fieldKey = FWPM_CONDITION_ALE_APP_ID;
+  conds[0].matchType = FWP_MATCH_EQUAL;
+  conds[0].conditionValue.type = FWP_BYTE_BLOB_TYPE;
+  conds[0].conditionValue.byteBlob = appID;
+  // CoCo: and, if there is one, go to this address.
+  const bool isIPv6 = target.protocol() == QAbstractSocket::IPv6Protocol;
+  QByteArray targetBuffer;
+  if (!target.isNull()) {
+    conds[1].fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
+    conds[1].matchType = FWP_MATCH_EQUAL;
+    importAddress(target, conds[1].conditionValue, &targetBuffer);
+  }
 
   // Assemble the Filter base
   FWPM_FILTER0 filter;
   memset(&filter, 0, sizeof(filter));
-  filter.filterCondition = &conds;
-  filter.numFilterConditions = 1;
+  filter.filterCondition = conds;
+  filter.numFilterConditions = target.isNull() ? 1 : 2;
   filter.action.type = FWP_ACTION_PERMIT;
   filter.weight.type = FWP_UINT8;
   filter.weight.uint8 = weight;
@@ -573,18 +590,20 @@ bool WindowsFirewall::allowTrafficForAppOnAll(const QString& exePath,
   filter.flags = FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT;  // Make this decision
                                                        // only blockable by veto
   // Build and add the Filters
-  // #1 Permit outbound IPv4 traffic.
+  // #1 Permit outbound traffic.
   {
-    QString desc("Permit (out) IPv4 Traffic of: " + appName);
-    filter.layerKey = FWPM_LAYER_ALE_AUTH_CONNECT_V4;
+    QString desc("Permit (out) Traffic of: " + appName);
+    filter.layerKey = isIPv6 ? FWPM_LAYER_ALE_AUTH_CONNECT_V6
+                             : FWPM_LAYER_ALE_AUTH_CONNECT_V4;
     if (!enableFilter(&filter, title, desc)) {
       return false;
     }
   }
-  // #2 Permit inbound IPv4 traffic.
+  // #2 Permit inbound traffic.
   {
-    QString desc("Permit (in) IPv4 Traffic of: " + appName);
-    filter.layerKey = FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+    QString desc("Permit (in) Traffic of: " + appName);
+    filter.layerKey = isIPv6 ? FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6
+                             : FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
     if (!enableFilter(&filter, title, desc)) {
       return false;
     }
@@ -691,7 +710,7 @@ bool WindowsFirewall::allowTrafficTo(const IPAddress& addr, int weight,
 
 bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
                                      int weight, const QString& title,
-                                     const QString& peer) {
+                                     const QString& peer, int adapterIndex) {
   bool isIPv4 = targetIP.protocol() == QAbstractSocket::IPv4Protocol;
   GUID layerOut =
       isIPv4 ? FWPM_LAYER_ALE_AUTH_CONNECT_V4 : FWPM_LAYER_ALE_AUTH_CONNECT_V6;
@@ -703,7 +722,7 @@ bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
   qToBigEndian(ip, &ipBigEndian);
 
   // Allow Traffic to IP with PORT using any protocol
-  FWPM_FILTER_CONDITION0 conds[4];
+  FWPM_FILTER_CONDITION0 conds[5] = {};
   conds[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
   conds[0].matchType = FWP_MATCH_EQUAL;
   conds[0].conditionValue.type = FWP_UINT8;
@@ -725,11 +744,19 @@ bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
   // will hold v6 Addess bytes if present
   importAddress(targetIP, conds[3].conditionValue, &buffer);
 
+  // CoCo: through this adapter only
+  if (adapterIndex > 0) {
+    conds[4].fieldKey = FWPM_CONDITION_INTERFACE_INDEX;
+    conds[4].matchType = FWP_MATCH_EQUAL;
+    conds[4].conditionValue.type = FWP_UINT32;
+    conds[4].conditionValue.uint32 = adapterIndex;
+  }
+
   // Assemble the Filter base
   FWPM_FILTER0 filter;
   memset(&filter, 0, sizeof(filter));
   filter.filterCondition = conds;
-  filter.numFilterConditions = 4;
+  filter.numFilterConditions = adapterIndex > 0 ? 5 : 4;
   filter.action.type = FWP_ACTION_PERMIT;
   filter.weight.type = FWP_UINT8;
   filter.weight.uint8 = weight;

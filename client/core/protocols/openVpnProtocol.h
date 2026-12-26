@@ -73,7 +73,7 @@ private:
     void endWithError(ErrorCode error, int run);
     ErrorCode endReason() const;
     bool blockAllTraffic();
-    bool writeServerAddress(const QString &hostName, const QString &address);
+    bool writeServerAddress(const QStringList &names, const QString &address);
     bool isUp() const;
     bool isActive() const;
     bool isBlockedAfterLoss() const;

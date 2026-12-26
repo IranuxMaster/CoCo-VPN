@@ -32,6 +32,7 @@
     #include "platforms/ios/ios_controller.h"
 #endif
 
+#include "core/utils/localDns.h"
 #include "core/utils/networkUtilities.h"
 #include "core/utils/serverConfigUtils.h"
 #include "vpnConnection.h"
@@ -155,13 +156,12 @@ void VpnConnection::onConnectionStateChanged(Vpn::ConnectionState state)
                 if (!ContainerUtils::isAwgContainer(container) && container != DockerContainer::WireGuard) {
                     // The protocol may have replaced those in m_vpnConfiguration.
                     const QStringList dnsServers = m_vpnProtocol->dnsServers();
-
 #ifdef Q_OS_MACOS
                     if (!m_appSettingsRepository->isSitesSplitTunnelingEnabled() || m_appSettingsRepository->routeMode() != amnezia::RouteMode::VpnAllExceptSites) {
                         iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
                     }
 #else
-                    iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServers);
+                    iface->routeAddList(m_vpnProtocol->vpnGateway(), dnsServersInTunnel(dnsServers));
 #endif
 
                     if (m_appSettingsRepository->isSitesSplitTunnelingEnabled()) {
@@ -238,6 +238,16 @@ void VpnConnection::setRepositories(SecureServersRepository* serversRepository, 
 void VpnConnection::onServerChange()
 {
     m_hasServerChange = true;
+}
+
+QStringList VpnConnection::dnsServersInTunnel(const QStringList &servers) const
+{
+#ifdef Q_OS_WIN
+    if (m_appSettingsRepository->isKillSwitchEnabled()) {
+        return localDns::inTunnel(servers, localDns::networks(), m_appSettingsRepository->getAllowedDnsServers());
+    }
+#endif
+    return servers;
 }
 
 void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
@@ -669,8 +679,11 @@ void VpnConnection::appendSplitTunnelingConfig()
                 routeMode = amnezia::RouteMode::VpnAllSites;
             } else if (routeMode == amnezia::RouteMode::VpnOnlyForwardSites) {
                 // Allow traffic to Amnezia DNS
-                sitesJsonArray.append(m_vpnConfiguration.value(configKey::dns1).toString());
-                sitesJsonArray.append(m_vpnConfiguration.value(configKey::dns2).toString());
+                const QStringList dnsServers = dnsServersInTunnel({ m_vpnConfiguration.value(configKey::dns1).toString(),
+                                                                    m_vpnConfiguration.value(configKey::dns2).toString() });
+                for (const QString &server : dnsServers) {
+                    sitesJsonArray.append(server);
+                }
             }
         }
     }

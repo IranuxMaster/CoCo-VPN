@@ -99,8 +99,16 @@ flowchart LR
   grow to about 30 s, while
   `VpnConnection::checkUplink` starts it again when the computer's network has changed. With the strict kill switch the
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
-  tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
-  `disableKillSwitch`.
+  tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`, and only to its resolver) is allowed before that,
+  until `disableKillSwitch`.
+- **DNS with the kill switch on (CoCo, Windows).** The connection's DNS servers are allowed on port 53 through the tunnel's
+  adapter only (`WindowsFirewall::enablePeerTraffic`), except a server on this computer and one that the connection's
+  address ranges leave out (`InterfaceConfig::isInTunnel`). The servers of the user's kill switch list, the VPN server's
+  address and the sites excluded from the VPN are allowed around the tunnel. A server on the computer's own network cannot
+  be reached through the tunnel, so the app puts another in its place before it connects (`core/utils/localDns`), unless
+  it is in the user's list: then it gets no route into the tunnel (`VpnConnection::dnsServersInTunnel`). On every desktop
+  system XRay gets the address of a server given by name (`XrayProtocol::addServerAddresses`), because the name could be
+  looked up only through the tunnel itself.
 - On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockTraffic`: the
   service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel.
   The service never ends this block after a time (`KillSwitch`): a start that takes too long has to end in the app with
@@ -109,9 +117,8 @@ flowchart LR
   `dnstt-client` ends, or the reconnect fails) the same block stays, and the app shows it like the block of
   a lost WireGuard connection (`trafficBlockedChanged`, error 705). It ends when the user disconnects and
   when no app is connected to the service any more (`LocalServer`). "Connect again" with WireGuard, AmneziaWG, XRay or the
-  DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`), so XRay then gets the address of a server
-  that its profile names (`addServerAddress`). A lost OpenVPN connection hands its own block (`disableAllTraffic`) over in
-  the same way on Windows; where it cannot, the request is refused. OpenVPN and IKEv2 cannot start inside the block, so the app asks first
+  DNS tunnel starts inside the block (`keepTrafficBlocked`, `takeTrafficBlock`). A lost OpenVPN connection
+  hands its own block (`disableAllTraffic`) over in the same way on Windows; where it cannot, the request is refused. OpenVPN and IKEv2 cannot start inside the block, so the app asks first
   (`openInternetQuestionRequested`), and only "Connect anyway" goes on: it disconnects, which opens the internet, and
   connects (`connectAnyway`). `VpnConnection` itself refuses a request that would have to end the block. With the strict
   kill switch the internet stays closed without a tunnel, so nothing is asked.

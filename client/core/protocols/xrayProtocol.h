@@ -3,6 +3,7 @@
 
 #include "QProcess"
 #include <QtCore/qsharedpointer.h>
+#include <QHash>
 #include <QHostAddress>
 #include <QList>
 #include <QScopedPointer>
@@ -46,6 +47,7 @@ private:
     void allowServerAddress();
     void onRoutingReady();
     bool addCheckInbound(QJsonObject &xrayConfig);
+    void addServerAddresses(QJsonObject &xrayConfig);
     void checkServer(int limitMs);
     ErrorCode setupRouting();
     ErrorCode startTun2Socks();
@@ -54,6 +56,7 @@ private:
     amnezia::RouteMode m_routeMode;
     QList<QHostAddress> m_dnsServers;
     QString m_remoteAddress;
+    QHash<QString, QString> m_serverAddresses; // by name, found before the traffic was blocked
 
     QString m_socksUser;
     QString m_socksPassword;

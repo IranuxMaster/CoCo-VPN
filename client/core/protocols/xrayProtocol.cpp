@@ -19,6 +19,7 @@
 #include <QtCore/qobjectdefs.h>
 #include <QtCore/qprocess.h>
 
+#include <algorithm>
 #include <exception>
 #include <utility>
 
@@ -28,48 +29,97 @@ namespace
     constexpr int firstAnswerTimeoutMs = 30000;
 }
 
-// Gives XRay the known address of a server that the profile names, for a start while the traffic is blocked: Windows
-// cannot look the name up then. The name itself stays in the profile, because it is also what XRay tells the server.
-static void addServerAddress(QJsonObject &xrayConfig, const QString &serverAddress)
+// The names in an outbound that stand for a server.
+static QStringList serverNames(const QJsonObject &outbound)
 {
-    if (!NetworkUtilities::checkIPv4Format(serverAddress)) {
-        return;
+    const QJsonObject settings = outbound.value(QLatin1String("settings")).toObject();
+    QJsonArray servers = settings.value(QLatin1String("vnext")).toArray();
+    if (servers.isEmpty()) {
+        servers = settings.value(QLatin1String("servers")).toArray();
     }
+    servers.append(settings); // the short form
     QStringList names;
+    for (const QJsonValue &server : std::as_const(servers)) {
+        const QString name = server.toObject().value(QLatin1String("address")).toString();
+        if (!name.isEmpty() && QHostAddress(name).isNull()) {
+            names.append(name);
+        }
+    }
+    return names;
+}
+
+// Gives XRay the known addresses of the servers that the profile names. XRay looks a name up with every new connection to
+// the server, and with the kill switch on Windows cannot do that while the traffic is blocked, and later only through the
+// tunnel itself. The names stay in the profile, because they are also what XRay tells the server.
+void XrayProtocol::addServerAddresses(QJsonObject &xrayConfig)
+{
     QJsonArray outbounds = xrayConfig.value(QLatin1String("outbounds")).toArray();
-    for (qsizetype i = 0; i < outbounds.size(); ++i) {
-        QJsonObject outbound = outbounds.at(i).toObject();
-        const QJsonObject settings = outbound.value(QLatin1String("settings")).toObject();
-        QJsonArray servers = settings.value(QLatin1String("vnext")).toArray();
-        if (servers.isEmpty()) {
-            servers = settings.value(QLatin1String("servers")).toArray();
-        }
-        servers.append(settings); // the short form
-        bool isNamed = false;
-        for (const QJsonValue &server : std::as_const(servers)) {
-            const QString name = server.toObject().value(QLatin1String("address")).toString();
-            if (!name.isEmpty() && QHostAddress(name).isNull()) {
-                isNamed = true;
-                names.append(name);
-            }
-        }
-        if (isNamed) {
-            QJsonObject stream = outbound.value(QLatin1String("streamSettings")).toObject();
-            QJsonObject socket = stream.value(QLatin1String("sockopt")).toObject();
-            socket.insert(QLatin1String("domainStrategy"), QLatin1String("UseIPv4"));
-            stream.insert(QLatin1String("sockopt"), socket);
-            outbound.insert(QLatin1String("streamSettings"), stream);
-            outbounds.replace(i, outbound);
-        }
+    QStringList names;
+    for (const QJsonValue &outbound : std::as_const(outbounds)) {
+        names.append(serverNames(outbound.toObject()));
     }
     names.removeDuplicates();
-    if (names.size() != 1) {
-        return; // no name, or no way to tell whose address this is
+    static QHash<QString, QString> lastAddresses; // of the app's earlier connections
+    const QString hostName = m_rawConfig.value(configKey::hostName).toString();
+    for (const QString &name : std::as_const(names)) {
+        if (m_serverAddresses.contains(name)) {
+            continue;
+        }
+        QString address;
+        if (name == hostName) {
+            address = m_remoteAddress;
+        } else if (!m_isTrafficHeld) {
+            address = NetworkUtilities::getIPv4Address(name);
+        }
+        if (NetworkUtilities::checkIPv4Format(address)) {
+            lastAddresses.insert(name, address);
+        } else if (m_isTrafficHeld) {
+            // A retry while the traffic is blocked is another object, and its "hostName" is already an address.
+            qInfo() << "XRay gets the server address of an earlier connection";
+            address = lastAddresses.value(name, names.size() == 1 ? m_remoteAddress : QString());
+        }
+        if (NetworkUtilities::checkIPv4Format(address)) {
+            m_serverAddresses.insert(name, address);
+        }
     }
+
     QJsonObject dns = xrayConfig.value(QLatin1String("dns")).toObject();
     QJsonObject hosts = dns.value(QLatin1String("hosts")).toObject();
-    if (!hosts.contains(names.first())) {
-        hosts.insert(names.first(), serverAddress);
+    const QStringList hostsOfProfile = hosts.keys();
+    bool isChanged = false;
+    for (qsizetype i = 0; i < outbounds.size(); ++i) {
+        QJsonObject outbound = outbounds.at(i).toObject();
+        const QStringList outboundNames = serverNames(outbound);
+        const bool isKnown = !outboundNames.isEmpty()
+                && std::all_of(outboundNames.cbegin(), outboundNames.cend(),
+                               [this](const QString &name) { return m_serverAddresses.contains(name); });
+        if (!isKnown) {
+            continue; // XRay looks these up itself
+        }
+        QJsonObject stream = outbound.value(QLatin1String("streamSettings")).toObject();
+        QJsonObject socket = stream.value(QLatin1String("sockopt")).toObject();
+        const QString strategy = socket.value(QLatin1String("domainStrategy")).toString();
+        const bool isLookedUpByXray = !strategy.isEmpty() && strategy.compare(QLatin1String("AsIs"), Qt::CaseInsensitive) != 0;
+        const bool isSetByProfile = isLookedUpByXray
+                && std::all_of(outboundNames.cbegin(), outboundNames.cend(),
+                               [&hostsOfProfile](const QString &name) { return hostsOfProfile.contains(name); });
+        if (isSetByProfile) {
+            continue;
+        }
+        for (const QString &name : outboundNames) {
+            // XRay uses the profile's own entry only with a strategy.
+            if (!isLookedUpByXray || !hosts.contains(name)) {
+                hosts.insert(name, m_serverAddresses.value(name));
+            }
+        }
+        socket.insert(QLatin1String("domainStrategy"), QLatin1String("UseIPv4"));
+        stream.insert(QLatin1String("sockopt"), socket);
+        outbound.insert(QLatin1String("streamSettings"), stream);
+        outbounds.replace(i, outbound);
+        isChanged = true;
+    }
+    if (!isChanged) {
+        return;
     }
     dns.insert(QLatin1String("hosts"), hosts);
     xrayConfig.insert(QLatin1String("dns"), dns);
@@ -89,7 +139,7 @@ XrayProtocol::XrayProtocol(const QJsonObject &configuration, QObject *parent) : 
     m_routeGateway = NetworkUtilities::getGatewayAndIface().first;
 
     m_routeMode = static_cast<amnezia::RouteMode>(configuration.value(amnezia::configKey::splitTunnelType).toInt());
-    m_remoteAddress = NetworkUtilities::getIPAddress(m_rawConfig.value(amnezia::configKey::hostName).toString());
+    m_remoteAddress = NetworkUtilities::getIPv4Address(m_rawConfig.value(amnezia::configKey::hostName).toString());
 
     const QString primaryDns = configuration.value(amnezia::configKey::dns1).toString();
     m_dnsServers.push_back(QHostAddress(primaryDns));
@@ -153,8 +203,8 @@ ErrorCode XrayProtocol::startXray()
         qCritical() << "EnsureInboundAuth failed:" << e.what();
         return ErrorCode::TunnelNetworkSetupFailed; // no free local port
     }
-    if (m_isTrafficHeld) {
-        addServerAddress(xrayConfig, m_remoteAddress);
+    if (m_isTrafficHeld || QVariant(m_rawConfig.value(configKey::killSwitchOption).toString()).toBool()) {
+        addServerAddresses(xrayConfig);
     }
     m_socksUser = creds.username;
     m_socksPassword = creds.password;

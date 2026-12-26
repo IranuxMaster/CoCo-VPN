@@ -268,15 +268,17 @@ ErrorCode OpenVpnProtocol::startOpenVpn()
         if (hostName.isEmpty()) {
             return ErrorCode::ConnectionConfigInvalid;
         }
-        // Names cannot be looked up while traffic is blocked, so a retry goes to the address found before.
-        const QString ip = m_isTrafficBlocked && !m_serverAddress.isEmpty() ? m_serverAddress : NetworkUtilities::getIPAddress(hostName);
+        // Names cannot be looked up while traffic is blocked, so a retry goes to the address found before. With the kill switch
+        // on a reconnect does too: with the strict one nothing can be looked up before the tunnel is back.
+        const bool isAddressKept = m_isTrafficBlocked || isBlockedAfterLoss();
+        const QString ip = isAddressKept && !m_serverAddress.isEmpty() ? m_serverAddress : NetworkUtilities::getIPAddress(hostName);
         if (ip.isEmpty()) {
             return ErrorCode::ServerAddressNotFound;
         }
-        m_serverAddress = ip;
-        if (m_isTrafficBlocked && !writeServerAddress(hostName, ip)) {
+        if ((m_isTrafficBlocked || isKillSwitchOn()) && !writeServerAddress({ hostName, m_serverAddress }, ip)) {
             return ErrorCode::OpenVpnConfigMissing;
         }
+        m_serverAddress = ip;
         QRemoteObjectPendingReply<bool> reply = iface->addKillSwitchAllowedRange(QStringList(ip));
         if (!reply.waitForFinished(1000)) {
             return ErrorCode::AmneziaServiceConnectionFailed;
@@ -614,8 +616,9 @@ bool OpenVpnProtocol::blockAllTraffic()
     });
 }
 
-// OpenVPN cannot look up the server's name either while traffic is blocked.
-bool OpenVpnProtocol::writeServerAddress(const QString &hostName, const QString &address)
+// OpenVPN looks the server's name up again when it restarts by itself. It cannot do that while traffic is blocked, and with
+// the kill switch on only through the tunnel that has just ended.
+bool OpenVpnProtocol::writeServerAddress(const QStringList &names, const QString &address)
 {
     QFile file(configPath());
     if (!file.open(QIODevice::ReadOnly)) {
@@ -623,9 +626,14 @@ bool OpenVpnProtocol::writeServerAddress(const QString &hostName, const QString 
     }
     QString config = QString::fromUtf8(file.readAll());
     file.close();
-    const QRegularExpression remote("^(\\s*remote\\s+)" + QRegularExpression::escape(hostName) + "(?=\\s|$)",
-                                    QRegularExpression::MultilineOption);
-    config.replace(remote, "\\1" + address);
+    // The name, or the address that an earlier start has put in its place.
+    for (const QString &name : names) {
+        if (!name.isEmpty()) {
+            const QRegularExpression remote("^(\\s*remote\\s+)" + QRegularExpression::escape(name) + "(?=\\s|$)",
+                                            QRegularExpression::MultilineOption);
+            config.replace(remote, "\\1" + address);
+        }
+    }
     return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(config.toUtf8()) >= 0;
 }
 

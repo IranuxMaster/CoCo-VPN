@@ -10,6 +10,15 @@
 #include <QJsonValue>
 #include <QMetaEnum>
 
+bool InterfaceConfig::isInTunnel(const QHostAddress& address) const {
+  for (const IPAddress& range : m_allowedIPAddressRanges) {
+    if (range.contains(address)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 QJsonObject InterfaceConfig::toJson() const {
   QJsonObject json;
   QMetaEnum metaEnum = QMetaEnum::fromType<HopType>();
