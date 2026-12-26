@@ -2,6 +2,7 @@
 # list once, before anything is blocked: names cannot be looked up while the internet is.
 $hosts = Join-Path $env:TEMP 'coco-guard-hosts.txt'
 
+# A connection alone says nothing: XRay's tunnel accepts every one. So the other side must prove its name, too.
 function Test-Online {
     foreach ($line in @(Get-Content -LiteralPath $hosts -ErrorAction SilentlyContinue)) {
         $name, $address = $line -split ' '

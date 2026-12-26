@@ -37,7 +37,6 @@ function Invoke-Limited([string]$program, [string]$arguments, [int]$seconds) {
     } catch { return 'no start' }
 }
 
-# A connection alone says nothing: XRay's tunnel accepts every one. So the other side must prove its name, too.
 function Read-Shared([string]$path) {
     $stream = New-Object System.IO.FileStream $path, 'Open', 'Read', 'ReadWrite, Delete'
     $reader = New-Object System.IO.StreamReader $stream
