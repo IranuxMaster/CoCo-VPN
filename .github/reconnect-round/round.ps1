@@ -22,6 +22,8 @@ $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'; $serviceKey = 'HKLM:\Software\C
 $states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
 $token = [guid]::NewGuid().ToString('n')
 
+$times = Join-Path $OutputDirectory 'times.txt'
+function Mark([string]$what, [long]$at = (Get-Now)) { Add-Content -LiteralPath $times -Value "$at $what" }
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 function Set-Option([string]$key, [string]$name, [string]$value) {
     if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
@@ -56,7 +58,7 @@ function Watch-Button($button, [string]$until, [int]$seconds, [switch]$Not) {
     $deadline = (Get-Date).AddSeconds($seconds); $last = ''
     while ((Get-Date) -lt $deadline) {
         $now = $button.Current.Name
-        if ($now -ne $last) { Note "  the button says '$now'"; $last = $now }
+        if ($now -ne $last) { Note "  the button says '$now'"; Mark "button $now"; $last = $now }
         if (($now -eq $until) -ne $Not) { return Get-Now }
         Start-Sleep -Milliseconds 40
     }
@@ -77,7 +79,7 @@ function Get-Answers($asker, [long]$from, [long]$to) {
     $stream = New-Object System.IO.StreamReader ([System.IO.File]::Open($asker.File, 'Open', 'Read', 'ReadWrite'))
     try { $lines = $stream.ReadToEnd() -split "`n" } finally { $stream.Dispose() }
     $all = @($lines | Where-Object { $_ -match '^\d+ \w+ \w+\s*$' } | ForEach-Object { $t, $k, $r = $_.Trim() -split ' '; [pscustomobject]@{ Time = [long]$t; Kind = $k; Result = $r } } |
-        Where-Object { $_.Time -ge $from -and $_.Time -le $to })
+        Where-Object { $_.Kind -in 'address', 'name' -and $_.Time -ge $from -and $_.Time -le $to })
     return @{ Asked = $all.Count; Tunnel = @($all | Where-Object Result -eq 'tunnel').Count; Other = @($all | Where-Object Result -eq 'other'); None = @($all | Where-Object Result -eq 'none').Count }
 }
 
@@ -143,6 +145,7 @@ try {
     Set-Option $appKey 'killSwitchEnabled' $(if ($KillSwitch -eq 'off') { 'false' } else { 'true' })
     Set-Strict ($KillSwitch -eq 'strict')
 
+    $asker = Start-Asker 'before'; Mark 'before'; Start-Sleep -Seconds 4; $asker.Process.Kill()
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
     Check ((Watch-Button $button 'Connected' 60) -gt 0) 'the app is connected'
@@ -155,6 +158,7 @@ try {
         $answers = Get-Answers $asker $from (Get-Now)
         Check ($answers.Tunnel -gt 0) "reconnect ${round}: the other program gets its page through the tunnel before it"
         $blocks = Get-BlockCount
+        Mark "notice $round"
         $sent = Invoke-PowerWindow -Resume
         Check ($sent -eq 'windows: 1, sent: True True') "reconnect ${round}: the notice was sent"
         $started = Watch-Button $button 'Connected' 25 -Not
@@ -182,7 +186,7 @@ try {
         Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True True') 'app ended while reconnecting: the notice was sent'
         for ($i = 0; $i -lt 300 -and (Get-BlockCount) -eq $blocks; $i++) { Start-Sleep -Milliseconds 30 }
         $isBlocked = (Get-BlockCount) -gt $blocks
-        $app.Kill(); $app.WaitForExit(); $killed = Get-Now
+        $app.Kill(); $app.WaitForExit(); $killed = Get-Now; Mark 'app ended'
         Check $isBlocked 'app ended while reconnecting: the block was there'
         $first = $null
         for ($i = 0; $i -lt 60 -and -not $first; $i++) { Start-Sleep -Seconds 1; $first = (Get-Answers $asker $killed (Get-Now)).Other | Select-Object -First 1 }
@@ -209,6 +213,14 @@ try {
     if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     $servers | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
+    # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
+    Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
+        Get-Content -LiteralPath $_.FullName | Select-String 'blocked|allow|reconnect|kill|firewall' | Set-Content "$OutputDirectory\service.txt" }
+    $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
+    Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
+    Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
+    & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.zip" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem"
+    Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
 }
 if ($failures.Count) { Note "RESULT: $($failures.Count) not as expected"; exit 1 }
 Note 'RESULT: PASSED'
