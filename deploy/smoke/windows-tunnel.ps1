@@ -480,6 +480,7 @@ function Test-KillSwitchPage {
     $name = 'the KillSwitch page'
     Start-Round $name
     $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+    $restored = 'HKCU:\Software\CoCoVPN\CoCoVPN\Restored'
     $app = $null
     try {
         foreach ($language in 'en_US', 'fa_IR') {
@@ -505,12 +506,34 @@ function Test-KillSwitchPage {
             Check (Test-AppText $app $sentence) "${name}, ${language}: the page says what being off means"
             $app.Kill()
             Wait-Exit $app
+
+            # The page of the allowed DNS servers, as it is after a backup that had some
+            Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
+            New-ItemProperty -LiteralPath $settings -Name 'allowedDnsServers' -PropertyType MultiString -Value '192.0.2.53', '198.51.100.53' -Force | Out-Null
+            $null = New-Item -Path $restored -Force
+            New-ItemProperty -LiteralPath $restored -Name 'allowedDnsServers' -PropertyType String -Value 'true' -Force | Out-Null
+            $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
+            Start-Sleep -Seconds 8
+            foreach ($place in @($(if ($isPersian) { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
+            # Its line is the last one on the page, and nothing below it can be clicked.
+            $isShown = $false
+            for ($y = 700; $y -ge 420 -and -not $isShown; $y -= 40) {
+                Invoke-AppClick $app 300 $y
+                $isShown = Test-AppText $app $(if ($isPersian) { 'این فهرست از پشتیبانی آمده' } else { 'This list came from the backup' })
+            }
+            $null = Save-Screenshot "allowed-dns-$language.png" -InLog
+            Check $isShown "${name}, ${language}: the list of allowed DNS servers says that it came from a backup"
+            $app.Kill()
+            Wait-Exit $app
+            Remove-ItemProperty -LiteralPath $settings -Name 'allowedDnsServers' -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $restored -Recurse -ErrorAction SilentlyContinue
         }
     } catch {
         Check $false "${name}: no error in the round ($($_.Exception.Message))"
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
-        Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
+        Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled', 'allowedDnsServers' -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $restored -Recurse -ErrorAction SilentlyContinue
     }
 }
 
