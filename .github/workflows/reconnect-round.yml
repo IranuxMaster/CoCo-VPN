@@ -28,8 +28,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17891242808' }
-          - { method: dnstt, kill_switch: 'on', part: reopened, installer: '17891242808' }
+          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17893716154' }
+          - { method: dnstt, kill_switch: 'on', part: reopened, installer: '17893716154' }
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:
