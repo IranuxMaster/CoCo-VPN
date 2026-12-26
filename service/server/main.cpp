@@ -30,8 +30,9 @@ int runApplication(int argc, char** argv)
         }
 
         if (!tokens.empty() && tokens[0] == "tunneldaemon") {
-            // This process is the tunnel only, and ends with it.
-            return WindowsDaemonTunnel().run(tokens);
+            // This process belongs to one tunnel and ends with it.
+            WindowsDaemonTunnel daemon;
+            return daemon.run(tokens);
         }
     }
 #endif

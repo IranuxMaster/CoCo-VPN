@@ -154,7 +154,7 @@ PageType {
             CardWithIconsType {
                 id: hostLink
 
-                visible: GC.isDesktop() && !IsMacOsNeBuild
+                visible: LanguageUiController.websiteLinksEnabled && GC.isDesktop() && !IsMacOsNeBuild
 
                 Layout.fillWidth: true
                 Layout.leftMargin: 16
@@ -179,6 +179,8 @@ PageType {
 
             CardWithIconsType {
                 id: siteLink
+
+                visible: LanguageUiController.websiteLinksEnabled
 
                 Layout.fillWidth: true
                 Layout.leftMargin: 16
