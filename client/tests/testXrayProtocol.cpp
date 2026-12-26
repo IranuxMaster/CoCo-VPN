@@ -14,6 +14,7 @@
 
 #include <atomic>
 
+#include "core/protocols/dnsttProtocol.h"
 #include "core/protocols/xrayProtocol.h"
 #include "ipc.h"
 #include "rep_ipc_interface_source.h"
@@ -31,6 +32,8 @@ struct World
     std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
     std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
     std::atomic<bool> isAdapterBusy { false }; // the same, but another try may help
+
+    std::atomic<bool> isBlockRefused { false }; // as with the strict kill switch
 
     void note(const QString &call)
     {
@@ -50,7 +53,7 @@ struct World
     {
         isServerThere = true;
         isAnsweredAround = false;
-        isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
+        isBlockRefused = isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
         QMutexLocker lock(&m_mutex);
         m_calls.clear();
     }
@@ -186,10 +189,15 @@ public:
     void clearLogs() override { }
     bool StartRoutingIpv6() override { return true; }
     bool StopRoutingIpv6() override { return true; }
-    bool disableKillSwitch() override { return true; }
+    bool disableKillSwitch() override { return done("open"); }
     bool disableAllTraffic() override { return true; }
     bool refreshKillSwitch(bool) override { return true; }
     bool addKillSwitchAllowedRange(const QStringList) override { return true; }
+    bool blockForReconnect() override
+    {
+        m_world.note("block");
+        return !m_world.isBlockRefused;
+    }
     bool enablePeerTraffic(const QJsonObject &) override { return true; }
     bool enableKillSwitch(const QJsonObject &, int) override { return true; }
     bool updateResolvers(const QString &, const QList<QHostAddress> &) override { return true; }
@@ -219,6 +227,15 @@ private:
     int m_processes = 0;
 };
 
+// The DNS tunnel with the real XRay protocol inside, but without dnstt-client.
+class TestableDnstt : public DnsttProtocol
+{
+public:
+    using DnsttProtocol::DnsttProtocol;
+    using DnsttProtocol::startInnerProtocol;
+    void answer() { onDnsttClientOutput("2026/01/01 00:00:00 begin stream 0a0b0c0d:3\n"); }
+};
+
 // The real XrayProtocol with a stand-in for the background service, which lives in its own thread because the protocol
 // waits for it.
 class TestXrayProtocol : public QObject
@@ -231,7 +248,7 @@ private:
     QObject m_context;
     FakeService *m_service = nullptr;
 
-    static QJsonObject configuration(const QString &siteName)
+    static QJsonObject configuration(const QString &siteName, bool isKillSwitchOn = false)
     {
         const QJsonObject xray {
             { "inbounds", QJsonArray { QJsonObject { { "protocol", "socks" }, { "listen", "0.0.0.0" }, { "port", 1 } } } },
@@ -241,10 +258,20 @@ private:
                       { "streamSettings",
                         QJsonObject { { "realitySettings", QJsonObject { { "serverName", siteName } } } } } } } }
         };
-        return { { "hostName", "192.0.2.10" },
+        return { { "killSwitchOption", QVariant(isKillSwitchOn).toString() },
+                 { "hostName", "192.0.2.10" },
                  { "dns1", "192.0.2.53" },
                  { "dns2", "192.0.2.54" },
                  { "xray_config_data", QJsonObject { { "config", QString::fromUtf8(QJsonDocument(xray).toJson()) } } } };
+    }
+
+    QStringList firewallCallsAfter(qsizetype index) const
+    {
+        QStringList calls = m_world.calls().mid(index);
+        calls.removeIf([](const QString &call) {
+            return !QStringList { "block", "open", "deleteTun", "createTun" }.contains(call);
+        });
+        return calls;
     }
 
 private slots:
@@ -444,6 +471,108 @@ private slots:
         m_world.isServerThere = true;
         QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
         QCOMPARE(m_world.count("tun2socks"), 2);
+    }
+
+    void aReconnectHoldsTheTraffic_data()
+    {
+        QTest::addColumn<bool>("isKillSwitchOn");
+        QTest::addColumn<bool>("isBlockRefused");
+        QTest::addColumn<QStringList>("firewallCalls");
+        QTest::newRow("kill switch on") << true << false << QStringList { "block", "deleteTun", "createTun" };
+        QTest::newRow("kill switch off") << false << false << QStringList { "open", "deleteTun", "createTun" };
+        QTest::newRow("the service refuses") << true << true << QStringList { "block", "open", "deleteTun", "createTun" };
+    }
+
+    void aReconnectHoldsTheTraffic()
+    {
+        QFETCH(bool, isKillSwitchOn);
+        QFETCH(bool, isBlockRefused);
+        QFETCH(QStringList, firewallCalls);
+        m_world.isBlockRefused = isBlockRefused;
+        XrayProtocol xray(configuration("site.example", isKillSwitchOn));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+
+        // A second reconnect may come before the server has answered the first.
+        m_world.isServerThere = false;
+        for (int i = 0; i < 2; ++i) {
+            const qsizetype before = m_world.calls().size();
+            QSignalSpy routed(&xray, &VpnProtocol::trafficRouted);
+            xray.stopForReconnect();
+            QCOMPARE(xray.start(), ErrorCode::NoError);
+            QTRY_COMPARE_WITH_TIMEOUT(routed.count(), 1, 10000);
+            QCOMPARE(firewallCallsAfter(before), firewallCalls);
+        }
+
+        const qsizetype before = m_world.calls().size();
+        xray.stop();
+        QCOMPARE(firewallCallsAfter(before).first(), "open");
+    }
+
+    // The block ends with the reconnect, however that ends.
+    void theTrafficIsReleasedAfterAFailure_data()
+    {
+        QTest::addColumn<int>("failure");
+        QTest::newRow("XRay does not start") << 0;
+        QTest::newRow("the adapter does not start") << 1;
+        QTest::newRow("the user stops it") << 2;
+    }
+
+    void theTrafficIsReleasedAfterAFailure()
+    {
+        QFETCH(int, failure);
+        XrayProtocol xray(configuration("site.example", true));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        xray.stopForReconnect();
+        const qsizetype before = m_world.calls().size();
+        QCOMPARE(m_world.calls().count("open"), 0);
+
+        if (failure == 0) {
+            m_world.isXrayBroken = true;
+            QCOMPARE(xray.start(), ErrorCode::XrayExecutableCrashed);
+        } else if (failure == 1) {
+            m_world.isAdapterBroken = true;
+            QCOMPARE(xray.start(), ErrorCode::NoError);
+            QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+        } else {
+            xray.stop();
+        }
+        QVERIFY(firewallCallsAfter(before).contains("open"));
+    }
+
+    void theDnsTunnelHoldsTheTraffic_data()
+    {
+        QTest::addColumn<bool>("isKillSwitchOn");
+        QTest::addColumn<bool>("isStoppedByUser");
+        QTest::newRow("then a failed start") << true << false;
+        QTest::newRow("then the user stops it") << true << true;
+        QTest::newRow("kill switch off") << false << true;
+    }
+
+    void theDnsTunnelHoldsTheTraffic()
+    {
+        QFETCH(bool, isKillSwitchOn);
+        QFETCH(bool, isStoppedByUser);
+        const QJsonObject config = configuration("site.example", isKillSwitchOn);
+        TestableDnstt dnstt(config);
+        dnstt.answer();
+        QCOMPARE(dnstt.startInnerProtocol(config), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(dnstt.isConnected(), 10000);
+
+        qsizetype before = m_world.calls().size();
+        dnstt.stopForReconnect();
+        const QStringList stopCalls = firewallCallsAfter(before);
+        QCOMPARE(stopCalls.first(), isKillSwitchOn ? "block" : "open");
+        QCOMPARE(stopCalls.contains("open"), !isKillSwitchOn);
+
+        before = m_world.calls().size();
+        if (isStoppedByUser) {
+            dnstt.stop();
+        } else {
+            QCOMPARE(dnstt.start(), ErrorCode::ConnectionConfigInvalid);
+        }
+        QCOMPARE(firewallCallsAfter(before), isKillSwitchOn ? QStringList { "open" } : QStringList {});
     }
 
     // Before the tunnel is up, the strict kill switch blocks everything else.

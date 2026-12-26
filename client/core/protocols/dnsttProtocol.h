@@ -40,6 +40,8 @@ protected:
     void onDnsttClientExited(int exitCode);
 
 private:
+    ErrorCode startTunnel();
+    void end();
     void handleClientFailure();
     void handleServerAnswer();
     void handleServerTimeout();
@@ -63,7 +65,8 @@ private:
     QScopedPointer<QProcess> m_dnsttProcess;
     QScopedPointer<VpnProtocol> m_xray;
     QString m_routedResolverIp;
-    bool m_isResolverAllowed = false;
+    bool m_isFirewallChanged = false; // the resolver is allowed, or the traffic is held
+    bool m_isTrafficHeld = false; // for a reconnect, see VpnProtocol::setTrafficHeld()
     bool m_stopping = false;
     bool m_isStartingInner = false;
     bool m_hasClientFailed = false;

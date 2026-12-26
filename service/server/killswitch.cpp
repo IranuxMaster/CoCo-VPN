@@ -44,7 +44,24 @@ static bool isValidIpOrCidr(const QString &value) {
     #include "../client/platforms/macos/daemon/macosfirewall.h"
 #endif
 
+namespace
+{
+    // The new tunnel needs a few seconds. dnstt-client may take ten to start.
+    constexpr int reconnectBlockLimitMs = 30000;
+}
+
 KillSwitch* s_instance = nullptr;
+
+KillSwitch::KillSwitch(QObject* parent)
+{
+    Q_UNUSED(parent)
+    m_reconnectBlockTimer.setSingleShot(true);
+    m_reconnectBlockTimer.setInterval(reconnectBlockLimitMs);
+    connect(&m_reconnectBlockTimer, &QTimer::timeout, this, [this]() {
+        qWarning() << "The tunnel was not set up in time. Ending the block for the reconnect";
+        endReconnectBlock();
+    });
+}
 
 KillSwitch* KillSwitch::instance()
 {
@@ -104,6 +121,7 @@ bool KillSwitch::isStrictKillSwitchEnabled()
 }
 
 bool KillSwitch::disableKillSwitch() {
+    m_reconnectBlockTimer.stop();
     m_allowedRanges.clear();
 #ifdef Q_OS_LINUX
     if (isStrictKillSwitchEnabled()) {
@@ -242,6 +260,23 @@ bool KillSwitch::allowDnsTunnel(const QString &resolverIp) {
 #endif
 }
 
+bool KillSwitch::blockForReconnect() {
+#ifdef Q_OS_WIN
+    if (!isStrictKillSwitchEnabled() && WindowsFirewall::create(this)->blockAll({})) {
+        m_reconnectBlockTimer.start();
+        return true;
+    }
+#endif
+    return false;
+}
+
+void KillSwitch::endReconnectBlock() {
+    m_reconnectBlockTimer.stop();
+#ifdef Q_OS_WIN
+    WindowsFirewall::create(this)->endBlock();
+#endif
+}
+
 bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 #ifdef Q_OS_WIN
     InterfaceConfig config;
@@ -309,6 +344,9 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
     if (QVariant(configStr.value(amnezia::configKey::killSwitchOption).toString()).toBool()) {
         WindowsFirewall::create(this)->enablePeerTraffic(config);
     }
+    if (m_reconnectBlockTimer.isActive()) {
+        endReconnectBlock(); // the rules of the new tunnel are in
+    }
 
     WindowsDaemon::instance()->prepareActivation(config, inetAdapterIndex);
     WindowsDaemon::instance()->activateSplitTunnel(config, vpnAdapterIndex);
@@ -318,7 +356,8 @@ bool KillSwitch::enablePeerTraffic(const QJsonObject &configStr) {
 
 bool KillSwitch::enableKillSwitch(const QJsonObject &configStr, int vpnAdapterIndex) {
 #ifdef Q_OS_WIN
-    if (configStr.value("splitTunnelType").toInt() != 0) {
+    // The block for a reconnect has replaced the rules of the connection before.
+    if (configStr.value("splitTunnelType").toInt() != 0 && !m_reconnectBlockTimer.isActive()) {
         WindowsFirewall::create(this)->allowAllTraffic();
         if (configStr.value("isDnsTunnel").toBool()) {
             WindowsFirewall::create(this)->allowDnsTunnelClient();

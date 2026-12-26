@@ -77,6 +77,17 @@ DnsttProtocol::~DnsttProtocol()
 
 ErrorCode DnsttProtocol::start()
 {
+    // From here on every failure ends the block, and so do the firewall rules of the new tunnel.
+    m_isTrafficHeld = false;
+    const ErrorCode error = startTunnel();
+    if (error != ErrorCode::NoError) {
+        removeResolverRoute();
+    }
+    return error;
+}
+
+ErrorCode DnsttProtocol::startTunnel()
+{
     m_stopping = false;
     m_hasClientFailed = false;
 
@@ -218,7 +229,9 @@ bool DnsttProtocol::isHandlerWaiting()
 
 void DnsttProtocol::stopForReconnect()
 {
-    stop();
+    m_isTrafficHeld = (m_isInnerConnected || m_isReconnecting) && XrayProtocol::holdTraffic(m_rawConfig);
+    m_isFirewallChanged = m_isFirewallChanged || m_isTrafficHeld;
+    end();
     m_isReconnecting = true;
 }
 
@@ -257,6 +270,12 @@ ErrorCode DnsttProtocol::startInnerProtocol(const QJsonObject &configuration)
 
 void DnsttProtocol::stop()
 {
+    m_isTrafficHeld = false;
+    end();
+}
+
+void DnsttProtocol::end()
+{
     m_stopping = true;
     m_isReconnecting = false;
     m_isInnerConnected = false;
@@ -271,7 +290,11 @@ void DnsttProtocol::stop()
     m_clientFailureTimer.stop();
     if (m_xray) {
         m_xray->disconnect(this);
-        m_xray->stop();
+        if (m_isTrafficHeld) {
+            m_xray->setTrafficHeld(true); // its end below must not open the firewall
+        } else {
+            m_xray->stop();
+        }
         m_xray.reset();
     }
     stopDnsttClient();
@@ -411,7 +434,7 @@ void DnsttProtocol::allowResolver(const QString &ip)
         return;
     }
     IpcClient::withInterface([&](QSharedPointer<IpcInterfaceReplica> iface) {
-        m_isResolverAllowed = true;
+        m_isFirewallChanged = true;
         auto reply = iface->allowDnsTunnel(ip);
         if (!reply.waitForFinished() || !reply.returnValue()) {
             logger.warning() << "Could not allow the DNS resolver in the firewall; continuing";
@@ -419,10 +442,10 @@ void DnsttProtocol::allowResolver(const QString &ip)
     });
 }
 
-// Undoes allowResolver() and addResolverRoute().
+// Undoes allowResolver(), unless the traffic is held for a reconnect, and addResolverRoute().
 void DnsttProtocol::removeResolverRoute()
 {
-    if (std::exchange(m_isResolverAllowed, false)) {
+    if (!m_isTrafficHeld && std::exchange(m_isFirewallChanged, false)) {
         IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
             auto reply = iface->disableKillSwitch();
             if (!reply.waitForFinished() || !reply.returnValue()) {

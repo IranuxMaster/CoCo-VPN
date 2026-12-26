@@ -270,6 +270,15 @@ bool IpcServer::allowDnsTunnel(const QString &resolverIp)
     return KillSwitch::instance()->allowDnsTunnel(resolverIp);
 }
 
+bool IpcServer::blockForReconnect()
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::blockForReconnect";
+#endif
+
+    return KillSwitch::instance()->blockForReconnect();
+}
+
 bool IpcServer::disableAllTraffic()
 {
 #ifdef MZ_DEBUG

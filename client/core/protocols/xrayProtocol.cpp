@@ -19,6 +19,7 @@
 #include <QtCore/qprocess.h>
 
 #include <exception>
+#include <utility>
 
 namespace
 {
@@ -68,12 +69,26 @@ XrayProtocol::XrayProtocol(const QJsonObject &configuration, QObject *parent) : 
 XrayProtocol::~XrayProtocol()
 {
     qDebug() << "XrayProtocol::~XrayProtocol()";
-    XrayProtocol::stop();
+    // Not stop(), which would end a block that belongs to the reconnect of the DNS tunnel around this protocol.
+    cleanUp();
+    setConnectionState(Vpn::ConnectionState::Disconnected);
 }
 
 ErrorCode XrayProtocol::start()
 {
     qDebug() << "XrayProtocol::start()";
+
+    // From here on every failure ends the block, and so do the firewall rules of the new tunnel.
+    const bool wasTrafficHeld = std::exchange(m_isTrafficHeld, false);
+    const ErrorCode error = startXray();
+    if (error != ErrorCode::NoError && wasTrafficHeld) {
+        cleanUp();
+    }
+    return error;
+}
+
+ErrorCode XrayProtocol::startXray()
+{
 
     if (m_xrayConfig.isEmpty()) {
         return ErrorCode::ConnectionConfigInvalid;
@@ -190,6 +205,7 @@ void XrayProtocol::stop()
 {
     qDebug() << "XrayProtocol::stop()";
 
+    m_isTrafficHeld = false;
     cleanUp();
     setConnectionState(Vpn::ConnectionState::Disconnected);
 }
@@ -198,16 +214,19 @@ void XrayProtocol::stop()
 void XrayProtocol::cleanUp()
 {
     m_isReconnecting = false;
+    m_isRouted = false;
     ++m_tunnelNumber;
     m_tun2socksRetryCount = 0;
     if (m_serverCheck) {
         m_serverCheck->stop();
     }
 
-    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
-        auto disableKillSwitch = iface->disableKillSwitch();
-        if (!disableKillSwitch.waitForFinished() || !disableKillSwitch.returnValue())
-            qWarning() << "Failed to disable killswitch";
+    IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+        if (!m_isTrafficHeld) {
+            auto disableKillSwitch = iface->disableKillSwitch();
+            if (!disableKillSwitch.waitForFinished() || !disableKillSwitch.returnValue())
+                qWarning() << "Failed to disable killswitch";
+        }
 
         auto StartRoutingIpv6 = iface->StartRoutingIpv6();
         if (!StartRoutingIpv6.waitForFinished() || !StartRoutingIpv6.returnValue())
@@ -249,8 +268,28 @@ void XrayProtocol::cleanUp()
 
 void XrayProtocol::stopForReconnect()
 {
-    stop();
+    m_isTrafficHeld = (m_isRouted || m_isReconnecting) && holdTraffic(m_rawConfig);
+    cleanUp();
+    setConnectionState(Vpn::ConnectionState::Disconnected);
     m_isReconnecting = true;
+}
+
+void XrayProtocol::setTrafficHeld(bool isHeld)
+{
+    m_isTrafficHeld = isHeld;
+}
+
+bool XrayProtocol::holdTraffic(const QJsonObject &configuration)
+{
+    if (!QVariant(configuration.value(configKey::killSwitchOption).toString()).toBool()) {
+        return false;
+    }
+    return IpcClient::withInterface(
+            [](QSharedPointer<IpcInterfaceReplica> iface) {
+                auto reply = iface->blockForReconnect();
+                return reply.waitForFinished() && reply.returnValue();
+            },
+            []() { return false; });
 }
 
 bool XrayProtocol::isWaitingForServer() const
@@ -265,6 +304,7 @@ void XrayProtocol::skipServerCheck()
 
 void XrayProtocol::onRoutingReady()
 {
+    m_isRouted = true;
     if (!m_isReconnecting || !m_isServerChecked) {
         m_isReconnecting = false;
         setConnectionState(Vpn::ConnectionState::Connected);

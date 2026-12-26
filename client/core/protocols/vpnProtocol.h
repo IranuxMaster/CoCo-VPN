@@ -63,6 +63,10 @@ public:
     // CoCo: a stop that start() follows at once, so a kill switch can stay closed in between.
     virtual void stopForReconnect() { stop(); }
 
+    // CoCo: the service blocks all traffic until start() has set up the new tunnel, so the next clean-up leaves the
+    // firewall alone. For a protocol inside another one, which has asked the service for the block.
+    virtual void setTrafficHeld(bool isHeld) { Q_UNUSED(isHeld) }
+
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
     virtual void keepTrafficBlocked() {}
 

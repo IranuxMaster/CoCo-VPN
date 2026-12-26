@@ -101,6 +101,9 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
+- On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockForReconnect`: the
+  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel. A
+  failed start, a stop by the user and a limit of 30 seconds in the service (`KillSwitch`) end the block as well.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass
