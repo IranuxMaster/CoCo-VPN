@@ -1,0 +1,42 @@
+name: OpenVPN data probe
+
+# Temporary: tries deploy/smoke/windows-openvpn.ps1 with an installer that another run has built. Removed before merging.
+
+on:
+  push:
+    branches: [iranux/project-thread-1wjthb]
+    paths: ['.github/workflows/openvpn-probe.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: openvpn-probe
+  cancel-in-progress: true
+
+jobs:
+  Probe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [nothing, page, kill switch]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get an installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: 51921009395
+          github-token: ${{ github.token }}
+
+      - name: Data through OpenVPN
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-openvpn.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\openvpn" -Without '${{ matrix.case }}'
