@@ -16,6 +16,13 @@ function Add-WindowType {
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern System.IntPtr GetForegroundWindow();
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct ThreadInfo { public int Size, Flags; public System.IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public int Left, Top, Right, Bottom; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
+public static bool IsActiveInThread(System.IntPtr window) {
+    uint process; var info = new ThreadInfo(); info.Size = System.Runtime.InteropServices.Marshal.SizeOf(info);
+    return GetGUIThreadInfo(GetWindowThreadProcessId(window, out process), ref info) && info.Active == window;
+}
 public static uint GetFrontProcess() { uint process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
 '@
     }
@@ -111,6 +118,8 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
 # Hides the window as its close button does, and takes Quit in the tray menu. The window has to come to the front by itself.
 function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$language, [string]$case, [string]$picture) {
     $texts = $quitTexts[$language]
+    # Only with the window in front does the app take this message for its own close button.
+    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) { Invoke-WindowEdge $window }
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Start-Sleep -Seconds 2
     Check (-not $app.HasExited -and -not [Smoke.Window]::IsWindowVisible($window)) "${case}: the window is hidden and the app runs on"
@@ -131,11 +140,34 @@ function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [str
     return $isAsked
 }
 
+# The empty end of the taskbar takes the front from every window.
+function Invoke-EmptyTaskbar {
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    Invoke-RealClick ([pscustomobject]@{ X = 30; Y = $screen.WorkingArea.Bottom + 10; Width = 4; Height = 4 })
+    Start-Sleep -Seconds 1
+}
+
+# A click on the empty edge of the window, as a user goes to it.
+function Invoke-WindowEdge([IntPtr]$window) {
+    $corner = New-Object Smoke.Mouse+Point
+    $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$corner)
+    Invoke-RealClick ([pscustomobject]@{ X = $corner.X + 4; Y = 60; Width = 4; Height = 4 })
+    Start-Sleep -Seconds 1
+}
+
+# The user has used the window and then went to another one. Not covered: a window that was never in front since the start.
+function Set-Behind([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case) {
+    Invoke-WindowEdge $window
+    Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: a click brings the app's window to the front"
+    Invoke-EmptyTaskbar
+    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id -and -not [Smoke.Window]::IsActiveInThread($window)) "${case}: then another window is in front"
+}
+
 # Another program asks the window to close while it is not in front, as "Close window" in the taskbar does. The app must ask,
 # too. Windows may keep the window behind the one in front, and the question comes when the user goes to the window.
 function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case, [string]$answer) {
     $texts = $quitTexts['en_US']
-    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front"
+    Set-Behind $app $window $case
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Start-Sleep -Seconds 2
     # Before anything else here touches the window.
@@ -147,12 +179,13 @@ function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window
     Note "  MEASURE after a close from outside: window visible $([Smoke.Window]::IsWindowVisible($window)), in front $isFront, question shown $isAsked, keyboard on '$($texts.Stay)' $([bool]$hasFocus)"
     Check (-not $app.HasExited -and [Smoke.Window]::IsWindowVisible($window)) "${case}: closed from outside, the app stays and shows its window"
     if ($app.HasExited) { return $false }
-    # A click on the empty edge of the window, as a user goes to it. Only when it is not in front: the click would close the question.
+    # When Windows keeps it behind, the user goes to it: to the question if it is there, because a click beside it closes it.
     if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) {
-        $corner = New-Object Smoke.Mouse+Point
-        $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$corner)
-        Invoke-RealClick ([pscustomobject]@{ X = $corner.X + 4; Y = 60; Width = 4; Height = 4 })
-        Start-Sleep -Seconds 1
+        if ($isAsked) {
+            $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'Close CoCo VPN?'
+            $title = [System.Windows.Automation.AutomationElement]::FromHandle($window).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
+            if ($title) { Invoke-RealClick $title.Current.BoundingRectangle; Start-Sleep -Seconds 1 }
+        } else { Invoke-WindowEdge $window }
     }
     Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
     Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
@@ -161,15 +194,11 @@ function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window
     return $answer -eq 'Stay' -and -not $app.HasExited
 }
 
-# The same while the internet is open: the app ends, as before. The click on the empty end of the taskbar takes the front
-# from its window.
+# The same while the internet is open: the app ends, as before.
 function Test-CloseWhileOpen([System.Diagnostics.Process]$app, [string]$case) {
     Add-WindowType
     $window = Get-AppWindow $app
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-    Invoke-RealClick ([pscustomobject]@{ X = 30; Y = $screen.WorkingArea.Bottom + 10; Width = 4; Height = 4 })
-    Start-Sleep -Seconds 1
-    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front of the open app"
+    Set-Behind $app $window "$case, with the internet open"
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Check ($app.WaitForExit(15000)) "${case}: closed from outside with the internet open, the app ends"
 }

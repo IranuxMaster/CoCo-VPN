@@ -1,21 +1,88 @@
 name: Measuring run
 
-# Measuring only, never merged: deploy/smoke/windows-close-trial.ps1 with an installer that is already built.
+# Measuring only, never merged: builds the installer and runs deploy/smoke/windows-close-round.ps1 with it.
 on:
   pull_request:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: measure-close-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  QT_MIRROR: https://mirrors.ocf.berkeley.edu/qt/
+
 jobs:
-  Close:
+  Build-Windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
+    env:
+      QT_VERSION: 6.10.1
+      QIF_VERSION: 4.7
+      PROD_AGW_PUBLIC_KEY: ${{ secrets.PROD_AGW_PUBLIC_KEY }}
+      PROD_S3_ENDPOINT: ${{ secrets.PROD_S3_ENDPOINT }}
+      FALLBACK_S3_ENDPOINT: ${{ secrets.FALLBACK_S3_ENDPOINT }}
+      DEV_AGW_PUBLIC_KEY: ${{ secrets.DEV_AGW_PUBLIC_KEY }}
+      DEV_AGW_ENDPOINT: ${{ secrets.DEV_AGW_ENDPOINT }}
+      DEV_S3_ENDPOINT: ${{ secrets.DEV_S3_ENDPOINT }}
+      FREE_V2_ENDPOINT: ${{ secrets.FREE_V2_ENDPOINT }}
+      PREM_V1_ENDPOINT: ${{ secrets.PREM_V1_ENDPOINT }}
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+          fetch-depth: 1
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtremoteobjects qt5compat qtshadertools
+          dir: ${{ runner.temp }}
+          setup-python: true
+          tools: tools_ifw
+          set-env: true
+          aqtversion: '==3.3.0'
+          py7zrversion: '==0.22.*'
+          extra: '--base ${{ env.QT_MIRROR }}'
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Install Conan
+        run: python -m pip install "conan==2.28.0"
+
+      - name: Build Windows installers
+        shell: cmd
+        env:
+          QT_INSTALL_DIR: ${{ runner.temp }}
+          AMNEZIA_BUILD_TESTS: OFF
+        run: |
+          deploy\build.bat --installer ifw
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: deploy/build/CoCoVPN_*_windows_x64.exe
+          archive: false
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  Close:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -25,18 +92,16 @@ jobs:
       - name: Get the installer
         uses: actions/download-artifact@v8
         with:
-          artifact-ids: 17902197199 # run 51920873882, commit 411e02a
+          pattern: 'CoCoVPN_*_windows_x64.exe'
           path: installer
           merge-multiple: true
-          run-id: 51920873882
-          github-token: ${{ github.token }}
 
       - name: Measure
-        timeout-minutes: 45
+        timeout-minutes: 70
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          & .\deploy\smoke\windows-close-trial.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\close"
+          & .\deploy\smoke\windows-close-round.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\close"
 
       - name: Where it stood
         if: always()
