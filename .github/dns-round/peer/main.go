@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 func main() {
@@ -55,7 +56,54 @@ func main() {
 	}()
 
 	fmt.Printf("pubkey %s", pub)
-	log.Fatal(run("-udp", *udp, "-privkey-file", "/tmp/server.key", *domain, "127.0.0.1:8053").Run())
+	go relay(*udp, "127.0.0.1:5300")
+	// Ends and starts again when somebody ends it.
+	for {
+		err := run("-udp", "127.0.0.1:5300", "-privkey-file", "/tmp/server.key", *domain, "127.0.0.1:8053").Run()
+		log.Printf("dnstt-server: %v", err)
+		time.Sleep(3 * time.Second)
+	}
+}
+
+// relay passes the packets on, except while the file /tmp/hold exists.
+func relay(address, to string) {
+	outside, err := net.ListenPacket("udp4", address)
+	if err != nil {
+		log.Fatal(err)
+	}
+	isHeld := func() bool { _, err := os.Stat("/tmp/hold"); return err == nil }
+	inside := map[string]net.Conn{}
+	buf := make([]byte, 4096)
+	for {
+		n, from, err := outside.ReadFrom(buf)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if isHeld() {
+			continue
+		}
+		conn := inside[from.String()]
+		if conn == nil {
+			if conn, err = net.Dial("udp4", to); err != nil {
+				log.Fatal(err)
+			}
+			inside[from.String()] = conn
+			go func() {
+				answer := make([]byte, 4096)
+				for {
+					n, err := conn.Read(answer)
+					if err != nil { // nobody listens while the server starts again
+						time.Sleep(100 * time.Millisecond)
+						continue
+					}
+					if !isHeld() {
+						outside.WriteTo(answer[:n], from)
+					}
+				}
+			}()
+		}
+		conn.Write(buf[:n])
+	}
 }
 
 func serve(conn net.Conn, token string) {

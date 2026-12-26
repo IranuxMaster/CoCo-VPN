@@ -5,7 +5,13 @@ $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
-function Note([string]$line) { Write-Host ('[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, $line) }
+$report = New-Object System.Collections.Generic.List[string]
+# Details go only into the encrypted report at the end.
+function Note([string]$line) {
+    $text = '[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, $line
+    $report.Add($text)
+    if ($line -match '^(PASS|FAIL|RESULT)') { Write-Host $text }
+}
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot '..\..\deploy\smoke\windows-tunnel.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -121,8 +127,13 @@ try {
         $program = 'dnstt-client'
     if (-not (Get-Reading $address)) { Get-Content "$OutputDirectory\peer.*" | ForEach-Object { Note "  server: $_" }; throw 'the test server is not ready' }
     $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-Command',
-        "`"Start-Sleep 330; Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
-    Set-Strict $true
+        "`"Start-Sleep $(if ($Case -in 'a', 'b') { 960 } else { 330 }); Set-ItemProperty '$serviceKey' strictKillSwitchEnabled false; Get-Process -Name '$serviceName' | Stop-Process -Force`"")
+    # Both settings as a new installation has them.
+    $conf = if (Test-Path $appKey) { Get-ItemProperty $appKey } else { $null }
+    $service = if (Test-Path $serviceKey) { Get-ItemProperty $serviceKey } else { $null }
+    Note "settings: app killSwitchEnabled='$($conf.killSwitchEnabled)' strictKillSwitchEnabled='$($conf.strictKillSwitchEnabled)' service strictKillSwitchEnabled='$($service.strictKillSwitchEnabled)' (empty: the default)"
+    Check ("$($conf.killSwitchEnabled)" -in '', 'true') 'the first setting is on'
+    Check (("$($conf.strictKillSwitchEnabled)" -in '', 'false') -and ("$($service.strictKillSwitchEnabled)" -in '', 'false')) 'the second setting is off'
     # --- the first connection
     $app = Start-App @('--import', $data, '--connect', '0')
     Check (Wait-Process $program $true 60) "the app started $program"
@@ -138,6 +149,43 @@ try {
     $r3 = Read-Page
     Note "READINGS case $Case shown=$([int]$isShown) r1=$r1 r2=$r2 r3=$r3 best='$best' routes=[$routes]"
 
+    # --- a long pause of the server (a), or its restart (b)
+    if ($Case -in 'a', 'b') {
+        function Get-Shown {
+            $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+            $names = @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp) | ForEach-Object {
+                $_.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } |
+                Where-Object { -not $_.Current.IsOffscreen } | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^(Connect|Disconnect|Reconnect)' })
+            return $names -join '|'
+        }
+        function Watch-App([string]$part, [int]$seconds) {
+            $end = (Get-Date).AddSeconds($seconds)
+            do {
+                $page = [int]((Get-Page) -eq $token)
+                Note "SERIES case $Case $part page=$page shown='$(Get-Shown)' client=$(@(Get-Process -Name $program -ErrorAction SilentlyContinue).Id -join ',')"
+                Start-Sleep -Seconds 15
+            } while ((Get-Date) -lt $end)
+        }
+        if ($Case -eq 'a') {
+            & wsl.exe -d tunnelpeer -u root touch /tmp/hold
+            Watch-App 'pause' 270
+            & wsl.exe -d tunnelpeer -u root rm /tmp/hold
+            Watch-App 'after' 150
+        } else {
+            & wsl.exe -d tunnelpeer -u root killall dnstt-server
+            Watch-App 'after' 420
+        }
+        Get-Content "$OutputDirectory\peer.err" -Tail 5 | ForEach-Object { Note "  server: $_" }
+        # Does a new connection by hand help?
+        Check (Invoke-AppButton $app 'Connected') 'disconnect by hand'
+        Check (Wait-Process $program $false 20) "$program has ended"
+        Start-Sleep -Seconds 3
+        Check (Invoke-AppButton $app 'Connect') 'connect by hand'
+        Check (Wait-Text $app 'Connected' 60) 'connected again'
+        Start-Sleep -Seconds 2
+        Note "SERIES case $Case by-hand page=$(Read-Page)"
+    }
+
     # --- the user ends it
     Check (Invoke-AppButton $app 'Connected') 'disconnect'
     Check (Wait-Process $program $false 20) "after disconnecting: $program has ended"
@@ -145,7 +193,6 @@ try {
     Check (-not $watchdog.HasExited) 'all of this without the watchdog'
 
     $app.Kill(); $app.WaitForExit(); $app = $null
-    Set-Strict $false
     Check (Wait-Internet $internetIp 15) 'the internet is back'
 } catch {
     Check $false "round: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
@@ -155,5 +202,8 @@ try {
     if ($watchdog -and -not $watchdog.HasExited) { $watchdog.Kill() }
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
 }
+Set-Content "$env:TEMP\all.log" $report -Encoding utf8
+& 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\all.log" -out "$env:TEMP\all.pem" "$PSScriptRoot\report.pem"
+Get-Content "$env:TEMP\all.pem" | ForEach-Object { Write-Host $_ }
 if ($failures.Count) { Note "RESULT: $($failures.Count) not as expected"; exit 1 }
 Note 'RESULT: PASSED'
