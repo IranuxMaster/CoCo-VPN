@@ -494,7 +494,8 @@ open class AmneziaVpnService : VpnService() {
 
     @MainThread
     private fun connectToVpn(vpnConfig: String) {
-        if (isConnected || protocolState.value == CONNECTING) return
+        // A reconnection may wait for the server for long; a second start would only get in its way.
+        if (isConnected || protocolState.value in setOf(CONNECTING, RECONNECTING)) return
 
         Log.d(TAG, "Start VPN connection")
 
@@ -534,7 +535,7 @@ open class AmneziaVpnService : VpnService() {
             disconnectionJob = null
 
             vpnProto?.protocol?.let { protocol ->
-                protocol.initialize(applicationContext, protocolState, ::onError)
+                protocol.initialize(applicationContext, protocolState, ::onError, ::onNoAnswer)
                 protocol.startVpn(config, Builder(), ::protect)
             }
         }
@@ -591,6 +592,13 @@ open class AmneziaVpnService : VpnService() {
                     putString(MSG_ERROR, msg)
                 }
             }
+        }
+    }
+
+    // The VPN stays on and keeps trying; the app shows a message.
+    private fun onNoAnswer() {
+        mainScope.launch {
+            if (protocolState.value == RECONNECTING) clientMessengers.send(ServiceEvent.NO_ANSWER)
         }
     }
 
