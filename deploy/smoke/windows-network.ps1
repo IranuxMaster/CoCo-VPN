@@ -377,7 +377,13 @@ try {
     Check (Invoke-AppButton $app 'Connect') 'the app connects before the service ends'
     Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched before the service ends'
     Start-Sleep -Seconds 5
-    Restart-ServiceProcess
+    Show-ServiceRestarts
+    $probes = Start-Probes
+    Start-Sleep -Seconds 2
+    $program = if ($Method -eq 'XRay') { 'tun2socks' } else { $serviceName }
+    $null = Watch-ServiceReturn { Get-Answers $probes } $program 15
+    Stop-Probes $probes
+    $probes = $null
     $back = [System.Diagnostics.Stopwatch]::StartNew()
     Check (Wait-For { Test-AppText $app 'background service stopped unexpectedly' } 20) 'the app says that the service stopped'
     if ($back.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds ([int](10000 - $back.Elapsed.TotalMilliseconds)) }

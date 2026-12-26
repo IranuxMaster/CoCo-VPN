@@ -3,11 +3,12 @@
 # (client/mozilla/localsocketcontroller.cpp), to a throwaway peer on this machine (tunnel-peer/), and fetches a page
 # through it. Rounds: WireGuard, a peer the tunnel must refuse, AmneziaWG, a server that goes away and comes back, the app
 # itself, the kill switch when a connection ends or fails, the app with the real OpenVPN program, a wake-up
-# (windows-wake.ps1) and a service that starts again. Not covered: the app's other
+# (windows-wake.ps1) and a service that starts again (windows-service-return.ps1). Not covered: the app's other
 # buttons, a remote server, the kill switch with all traffic in the tunnel, traffic through the OpenVPN tunnel (its
 # test server has no network adapter), split tunnelling and a default route through the tunnel.
 
 . (Join-Path $PSScriptRoot 'windows-wake.ps1')
+. (Join-Path $PSScriptRoot 'windows-service-return.ps1')
 
 $tunnelPipePrefix = 'ProtectedPrefix\Administrators\AmneziaWG\'
 $tunnelServiceFilter = 'Name = ''AmneziaWGTunnel$CoCoVPN'''
@@ -927,7 +928,7 @@ function Test-OpenVpn([string]$name, [int]$port) {
     $program = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'openvpn.exe')[0]
     $silent = $null; $server = $null; $app = $null; $watchdog = $null; $moved = $null
     try {
-        $watchdog = Start-Watchdog 1230
+        $watchdog = Start-Watchdog 1730
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun', 'dhcp-option DNS 10.77.0.1',
@@ -1030,6 +1031,9 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $server = Start-OpenVpnServer $directory $serverConfig
         Wait-OnlineBreak
 
+        # The service ends while connected. This is one more server in the app, with all traffic in the tunnel.
+        Test-OpenVpnServiceEnd $name ($profileText -replace 'redirect-private local', 'redirect-gateway def1 local') '3' $address $internetIp
+
         # OpenVPN ends by itself while connected. The kill switch is on.
         Reset-OpenVpnAddress $address
         $app = [System.Diagnostics.Process]::Start($start)
@@ -1101,21 +1105,6 @@ function Start-AppForService($config, [string]$localIp, [string]$language, [bool
     $start.WorkingDirectory = $InstallRoot
     @('--import', ($lines -join "`n"), '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
     return [System.Diagnostics.Process]::Start($start)
-}
-
-# Ends the service's own process, not the one of a tunnel, and waits until the service runs again.
-function Restart-ServiceProcess {
-    $old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
-    Add-RoundEnd
-    Stop-Process -Id $old -Force
-    $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    do {
-        Start-Sleep -Milliseconds 250
-        # Windows does it after 2 s where the installation has asked for that.
-        if ($watch.Elapsed.TotalSeconds -gt 6) { Start-Service -Name $serviceName -ErrorAction SilentlyContinue }
-        $now = Get-CimInstance Win32_Service -Filter "Name = '$serviceName'"
-    } while ($watch.Elapsed.TotalSeconds -lt 40 -and ($now.State -ne 'Running' -or [int]$now.ProcessId -in 0, $old))
-    Note "  the service runs again after $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s"
 }
 
 # The service ends and starts again while the app is connected.
