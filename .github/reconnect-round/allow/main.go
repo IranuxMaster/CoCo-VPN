@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"time"
 
 	"github.com/tailscale/wf"
 	"golang.org/x/sys/windows"
@@ -46,5 +47,7 @@ func main() {
 		}
 	}
 	fmt.Println("allowed")
-	select {}
+	for {
+		time.Sleep(time.Minute)
+	}
 }
