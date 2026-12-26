@@ -389,16 +389,16 @@ public struct Point { public int X; public int Y; }
     }
 }
 
-# Clicks in the app's window, whose content is always 600 x 800 on Windows. For what has no name that Invoke-AppButton
+# Clicks in the app's window, whose content is 600 x 800 on Windows until Set-AppSmallest. For what has no name that Invoke-AppButton
 # could use. The window is taller than the runner's screen, so it is moved until its lower end is above the taskbar.
-function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y) {
+function Invoke-AppClick([System.Diagnostics.Process]$app, [int]$x, [int]$y, [int]$height = 800) {
     Add-MouseType
     $app.Refresh()
     $window = $app.MainWindowHandle
     $title = New-Object Smoke.Mouse+Point
     $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 1) # in front of everything, same size
     $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$title)
-    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 800 - $title.Y
+    $top = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - $height - $title.Y
     $null = [Smoke.Mouse]::SetWindowPos($window, [IntPtr](-1), 0, [Math]::Min(0, $top), 0, 0, 1)
     Start-Sleep -Milliseconds 500
     $target = New-Object Smoke.Mouse+Point
@@ -474,25 +474,43 @@ function Test-NameIsText {
     }
 }
 
-# The KillSwitch page in both languages, for someone to look at. The app has only the server that Test-NameIsText left.
-function Show-KillSwitchPage {
-    Start-Round 'pictures of the KillSwitch page'
+# The KillSwitch page in both languages, also for someone to look at. In the smallest window the switch is turned off: the app
+# asks first, and the page says what being off means. The app has only the server that Test-NameIsText left.
+function Test-KillSwitchPage {
+    $name = 'the KillSwitch page'
+    Start-Round $name
+    $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
     $app = $null
     try {
         foreach ($language in 'en_US', 'fa_IR') {
-            Set-ItemProperty -Path 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf' -Name 'appLanguage' -Value $language
+            $isPersian = $language -eq 'fa_IR'
+            $sentence = if ($isPersian) { 'شرکت اینترنت شما می‌تواند نام سایت‌هایی را که باز می‌کنید ببیند' } else { 'your internet provider can see the names of the sites you open' }
+            Set-ItemProperty -Path $settings -Name 'appLanguage' -Value $language
+            Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
             $app = Start-Process -FilePath $appExe -WorkingDirectory $InstallRoot -PassThru
             Start-Sleep -Seconds 8
             # Settings (on the other side in Persian), Connection, KillSwitch. The heights fit both languages.
-            foreach ($place in @($(if ($language -eq 'fa_IR') { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
+            foreach ($place in @($(if ($isPersian) { 249 } else { 351 }), 768), @(300, 190), @(300, 500)) { Invoke-AppClick $app $place[0] $place[1] }
             $null = Save-Screenshot "killswitch-$language.png" -InLog
+            Check (-not (Test-AppText $app $sentence)) "${name}, ${language}: it does not warn while the switch is on"
+            Set-AppSmallest $app
+            if ($isPersian) { Invoke-AppClick $app 43 101 640 } else { Invoke-AppClick $app 327 82 640 }
+            $null = Save-Screenshot "killswitch-question-$language.png" -InLog
+            Check (Test-AppText $app $(if ($isPersian) { 'روشن بماند' } else { 'Keep it on' })) "${name}, ${language}: the app asks before it turns the switch off"
+            Check ((Get-ItemProperty -LiteralPath $settings).killSwitchEnabled -ne 'false') "${name}, ${language}: the switch is still on while the app asks"
+            Check (Invoke-AppButton $app $(if ($isPersian) { 'خاموش شود' } else { 'Turn off' })) "${name}, ${language}: the question can be answered"
+            Start-Sleep -Seconds 2
+            $null = Save-Screenshot "killswitch-off-$language.png" -InLog
+            Check ((Get-ItemProperty -LiteralPath $settings).killSwitchEnabled -eq 'false') "${name}, ${language}: the switch is off after the answer"
+            Check (Test-AppText $app $sentence) "${name}, ${language}: the page says what being off means"
             $app.Kill()
             Wait-Exit $app
         }
     } catch {
-        Note "  no picture: $($_.Exception.Message)"
+        Check $false "${name}: no error in the round ($($_.Exception.Message))"
     } finally {
         if ($app -and -not $app.HasExited) { $app.Kill() }
+        Remove-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -ErrorAction SilentlyContinue
     }
 }
 
@@ -1215,7 +1233,7 @@ function Test-AllTunnels {
         Test-SilentServer 'a server that does not answer' $peerExe $localIp 31892 10
         # It removes the servers of the rounds before and sets the language itself.
         Test-NameIsText
-        Show-KillSwitchPage
+        Test-KillSwitchPage
         Test-TunnelProcessesEnded 'all rounds, also those of the app'
         Test-Logs
     } finally {
