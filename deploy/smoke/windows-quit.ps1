@@ -118,6 +118,8 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
 # Hides the window as its close button does, and takes Quit in the tray menu. The window has to come to the front by itself.
 function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$language, [string]$case, [string]$picture) {
     $texts = $quitTexts[$language]
+    # Only with the window in front does the app take this message for its own close button.
+    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) { Invoke-WindowEdge $window }
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Start-Sleep -Seconds 2
     Check (-not $app.HasExited -and -not [Smoke.Window]::IsWindowVisible($window)) "${case}: the window is hidden and the app runs on"
