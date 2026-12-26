@@ -3,14 +3,14 @@ name: DNS measure batch
 
 on:
   push:
-    branches: [claude/measure-lost]
+    branches: [claude/measure-batch]
 
 permissions:
   contents: write # its encrypted report, on a branch of its own
   actions: read
 
 concurrency:
-  group: dns-lost-4
+  group: dns-batch-final
   cancel-in-progress: true
 
 env:
@@ -29,9 +29,22 @@ jobs:
       matrix:
         include:
           - { method: wireguard, card: 25, case: same, copy: 1 }
-          - { method: dnstt, card: 25, case: other, copy: 2 }
+          - { method: awg, card: 25, case: same, copy: 1 }
+          - { method: xray, card: 25, case: same, copy: 1 }
+          - { method: dnstt, card: 25, case: same, copy: 1 }
+          - { method: wireguard, card: 25, case: other, copy: 1 }
+          - { method: awg, card: 25, case: other, copy: 1 }
+          - { method: xray, card: 25, case: other, copy: 1 }
+          - { method: dnstt, card: 25, case: other, copy: 1 }
+          - { method: openvpn, card: 25, case: same, copy: 1 }
+          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9, copy: 1 }
+          - { method: openvpn, card: 25, case: same, own: 'true', copy: 1 }
+          - { method: openvpn, card: 25, case: other, copy: 1 }
+          - { method: awg, card: 5, case: all, copy: 1 }
+          - { method: awg, card: 25, case: all, copy: 1 }
+          - { method: dnstt, card: 5, case: all, copy: 1 }
     env:
-      INSTALLER_ARTIFACT: '17897627465'
+      INSTALLER_ARTIFACT: 'TO-BE-FILLED'
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
