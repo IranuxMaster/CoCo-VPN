@@ -452,6 +452,11 @@ if(NOT ANDROID)
     target_link_libraries(test_strict_option_off PRIVATE Qt6::Test test_ipc_source)
     add_test(NAME StrictOptionOffTest COMMAND test_strict_option_off)
 
+    # CoCo: restoring a backup does not turn the kill switch off
+    add_executable(test_restore_kill_switch testRestoreKillSwitch.cpp)
+    target_link_libraries(test_restore_kill_switch PRIVATE Qt6::Test test_common)
+    add_test(NAME RestoreKillSwitchTest COMMAND test_restore_kill_switch)
+
     # CoCo: the question before the kill switch is turned off, in the real app window; without a background service
     qt_add_executable(test_kill_switch_question testKillSwitchQuestion.cpp
         ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
