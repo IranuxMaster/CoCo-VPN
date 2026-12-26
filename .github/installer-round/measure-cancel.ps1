@@ -74,4 +74,4 @@ Measure-No 'uninstaller, app runs' $tool 'Abort'
 # The app closed: the uninstaller shows its first page.
 Get-Process -Name CoCoVPN -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
-Measure-No 'uninstaller, first page' $tool 'Cancel'
+Measure-No 'uninstaller, first page' $tool 'Quit'
