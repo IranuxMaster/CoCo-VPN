@@ -460,11 +460,13 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
-        // A retry from the blocked state must not open the firewall first. Only the WireGuard service knows the block.
-        if (m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
-            && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))) {
-            m_vpnProtocol->keepTrafficBlocked();
-        } else {
+        // A retry from the blocked state must not open the firewall first. OpenVPN and IKEv2 cannot start in it.
+        const bool canStartBlocked = container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container)
+                || container == DockerContainer::Xray || container == DockerContainer::SSXray
+                || container == DockerContainer::Dnstt;
+        const bool isBlockKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled() && canStartBlocked
+                && m_vpnProtocol->keepTrafficBlocked();
+        if (!isBlockKept) {
             setTrafficBlocked(false);
         }
         disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
@@ -508,6 +510,9 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
         return;
     }
     m_vpnProtocol->prepare();
+    if (m_trafficBlocked && !m_vpnProtocol->takeTrafficBlock()) {
+        endTrafficBlock();
+    }
 #elif defined Q_OS_ANDROID
     androidVpnProtocol = createDefaultAndroidVpnProtocol();
     createAndroidConnections();
@@ -963,7 +968,7 @@ void VpnConnection::doDisconnect()
 #endif
 
     if (m_vpnProtocol.isNull()) {
-        setTrafficBlocked(false);
+        endTrafficBlock();
         setConnectionState(Vpn::ConnectionState::Disconnected);
         return;
     }
@@ -997,6 +1002,22 @@ void VpnConnection::doDisconnect()
         setConnectionState(Vpn::ConnectionState::Disconnected);
     }
 #endif
+}
+
+// For a block that no protocol object has any more, or that the new one cannot take over.
+void VpnConnection::endTrafficBlock()
+{
+#ifdef AMNEZIA_DESKTOP
+    if (m_trafficBlocked) {
+        IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) {
+            auto reply = iface->disableKillSwitch();
+            if (!reply.waitForFinished() || !reply.returnValue()) {
+                qWarning() << "VpnConnection::endTrafficBlock: Failed to end the block";
+            }
+        });
+    }
+#endif
+    setTrafficBlocked(false);
 }
 
 void VpnConnection::setServerAddress(const QString &hostName, const QString &address)

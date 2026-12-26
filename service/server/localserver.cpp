@@ -35,7 +35,14 @@ LocalServer::LocalServer(QObject *parent) : QObject(parent),
 
     QObject::connect(m_server.data(), &QLocalServer::newConnection, this, [this]() {
         qDebug() << "LocalServer new connection";
-        m_serverNode.addHostSideConnection(m_server->nextPendingConnection());
+        QLocalSocket *const socket = m_server->nextPendingConnection();
+        ++m_clients;
+        QObject::connect(socket, &QLocalSocket::disconnected, this, [this]() {
+            if (--m_clients == 0) {
+                KillSwitch::instance()->clientsGone();
+            }
+        });
+        m_serverNode.addHostSideConnection(socket);
 
         if (!m_isRemotingEnabled) {
             m_isRemotingEnabled = true;

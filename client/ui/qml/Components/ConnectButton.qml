@@ -185,6 +185,7 @@ Button {
         ConnectionController.connectButtonClicked()
     }
 
-    Keys.onEnterPressed: this.clicked()
-    Keys.onReturnPressed: this.clicked()
+    // A key that is held down is one press.
+    Keys.onEnterPressed: function(event) { if (!event.isAutoRepeat) root.clicked() }
+    Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) root.clicked() }
 }

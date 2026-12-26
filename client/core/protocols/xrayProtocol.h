@@ -28,14 +28,21 @@ public:
     // For the DNS tunnel, which knows by itself whether its server answers.
     void skipServerCheck();
 
-    void setTrafficHeld(bool isHeld) override;
-    // Asks the service to block all traffic until the next tunnel is set up. False if it does not, for example because
-    // the kill switch is off.
-    static bool holdTraffic(const QJsonObject &configuration);
+    void setTrafficHeld(bool isHeld, bool isLost) override;
+    bool keepTrafficBlocked() override;
+    bool takeTrafficBlock() override;
+    // Asks the service to block all traffic until the next tunnel is set up: in a reconnect, or after a lost connection.
+    // False if it does not, for example because the kill switch is off.
+    static bool holdTraffic(const QJsonObject &configuration, bool isForReconnect);
+    static ErrorCode errorWhileBlocked(ErrorCode error);
 
 private:
     ErrorCode startXray();
     void cleanUp();
+    void ignoreLateSignals();
+    bool isProtecting() const;
+    ErrorCode endAfterFailure(ErrorCode error);
+    void fail(ErrorCode error);
     void allowServerAddress();
     void onRoutingReady();
     bool addCheckInbound(QJsonObject &xrayConfig);
@@ -57,7 +64,9 @@ private:
     bool m_isServerChecked = false; // whether this start has a check
     bool m_isReconnecting = false;
     bool m_isRouted = false; // the tunnel and its firewall rules are set up
-    bool m_isTrafficHeld = false;
+    bool m_isTrafficHeld = false; // the service blocks all traffic, see holdTraffic()
+    bool m_isLost = false; // the connection was lost, and the app shows the block
+    bool m_isBlockKept = false; // for a retry with another protocol object
     QScopedPointer<ServerAnswerCheck> m_serverCheck;
 
     QSharedPointer<IpcProcessInterfaceReplica> m_tun2socksProcess;
