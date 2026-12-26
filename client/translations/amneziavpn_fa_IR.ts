@@ -6502,6 +6502,11 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The VPN connection ended unexpectedly. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
+        <translation>اتصال ⁦VPN⁩ ناگهان قطع شد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The VPN connection was lost and the server did not answer. The VPN no longer protects your internet traffic. Connect again, or try another connection method or server</source>
         <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید</translation>
     </message>

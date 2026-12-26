@@ -8,12 +8,13 @@ WebpackApiTest 20
 WebpackKeysTest 9
 WebpackShopTest 27
 WebpackShopOffTest 4
-DnsttUtilsTest 24
+DnsttUtilsTest 36
 DnsttProtocolTest 12
 ServerAnswerCheckTest 37
 XraySerializationTest 10
 LogMaskTest 15
 OldLogTest 3
+LogThreadsTest 4
 PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
@@ -21,6 +22,9 @@ ConfigFormatVersionTest 8
 XrayProtocolTest 15
 ReconnectTest 41
 NoAnswerTest 7
+OpenVpnAnswerLimitTest 23
+OpenVpnFixedAddressTest 14
+RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12
