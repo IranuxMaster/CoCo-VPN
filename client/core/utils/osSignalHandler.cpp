@@ -19,6 +19,8 @@
 
 #ifdef Q_OS_WIN
     #include <QAbstractNativeEventFilter>
+    #include <QGuiApplication>
+    #include <QWindow>
 
     #include <windows.h>
 #endif
@@ -40,16 +42,49 @@ namespace
             case WM_CLOSE: {
                 const HWND active = GetActiveWindow();
                 const HWND self = msg->hwnd;
-                if (active != self) {
+                // CoCo: a window can be active in its thread while another program is in front.
+                if (active != self || isFrontElsewhere()) {
                     AmneziaApplication *app = qobject_cast<AmneziaApplication *>(QCoreApplication::instance());
                     if (app) {
                         QMetaObject::invokeMethod(app, "forceQuit", Qt::QueuedConnection);
+                        // CoCo: Qt would make a close event of it, which comes after forceQuit and hides the window again,
+                        // together with the question that forceQuit has just shown.
+                        if (isMainWindow(self)) {
+                            if (result) {
+                                *result = 0;
+                            }
+                            return true;
+                        }
                     }
                 }
             }
             }
             return false;
         };
+
+    private:
+        // The close button and Alt+F4 reach only a window that is in front. At the lock screen there may be none.
+        static bool isFrontElsewhere()
+        {
+            const HWND front = GetForegroundWindow();
+            DWORD process = 0;
+            if (front) {
+                GetWindowThreadProcessId(front, &process);
+            }
+            return process != GetCurrentProcessId();
+        }
+
+        // Not the hidden windows that Qt has for the tray icon and others, and not a menu.
+        static bool isMainWindow(HWND window)
+        {
+            const QWindowList windows = QGuiApplication::topLevelWindows();
+            for (const QWindow *each : windows) {
+                if (each->handle() && each->type() == Qt::Window && reinterpret_cast<HWND>(each->winId()) == window) {
+                    return true;
+                }
+            }
+            return false;
+        }
     };
 
     static WindowsCloseFilter *windowsFilter = nullptr;
