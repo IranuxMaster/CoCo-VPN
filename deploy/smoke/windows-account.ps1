@@ -89,6 +89,9 @@ function Invoke-AsAccount([string]$name, [string]$file, [string[]]$arguments, [i
     $result = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
     Write-SignIn "$name was started" $result
     foreach ($log in 'out.log', 'err.log') { Copy-Item -LiteralPath (Join-Path $directory $log) -Destination (Join-Path $OutputDirectory "$name.$log") -ErrorAction SilentlyContinue }
+    if ($result.exitCode) {
+        foreach ($log in 'out.log', 'err.log') { Get-Content -LiteralPath (Join-Path $directory $log) -Tail 5 -ErrorAction SilentlyContinue | ForEach-Object { Note "  ${name}: $_" } }
+    }
     return $result
 }
 
@@ -127,6 +130,7 @@ function Write-InstallerLines {
 
 $credential = $null
 $rule = $null
+$pages = $null
 try {
     Start-Round 'the accounts' 300
     $policy = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
@@ -153,10 +157,30 @@ try {
         # Without both, the rest would not show what a PC does.
         Check ($plain.elevation -eq 3 -and -not $plain.isAdministrator) 'the second administrator starts programs without administrator rights'
         Check ($elevated.elevation -eq 2 -and $elevated.isAdministrator) 'the second administrator gets them from Windows on request'
+        if ($failures.Count) { throw 'the accounts are not as on a PC' }
     }
 
     Start-Round 'installation' 900
-    $result = Invoke-AsAccount 'install' $setup @('install', '--accept-licenses', '--default-answer', '--confirm-command') 780
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    if ($Account -eq 'this') {
+        $result = Invoke-AsAccount 'install' $setup @('install', '--accept-licenses', '--default-answer', '--confirm-command') 780
+    } else {
+        # On the command line the installer never asks Windows for the rights, so this account clicks through the pages. The
+        # last one starts the service. It is kept from that here, so that the installer's work can be seen alone.
+        $hold = Start-ThreadJob -ArgumentList $serviceName -ScriptBlock {
+            param($name)
+            while ($true) {
+                $null = & sc.exe config $name start= disabled
+                if ($LASTEXITCODE -eq 0) { return }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+        $result = Invoke-AsAccount 'install' $setup @() 60 { param($process) $script:pages = Invoke-SetupPages $process 600 { } }
+        Check ($script:pages.Finished) 'the installer, clicked through, finished'
+        Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+        Check ($null -ne ($hold | Wait-Job -Timeout 5)) 'the service was kept from starting'
+        $hold | Remove-Job -Force
+    }
     Check ($result.exitCode -eq 0) "the installer finished with exit code 0 ($($result.exitCode))"
     Write-InstallerLines
     Check ((Get-Service -Name $serviceName).Status -eq 'Stopped') 'the service has not started yet'
@@ -165,6 +189,7 @@ try {
     Test-FolderRights $InstallRoot 'after the installation'
 
     Start-Round 'the first start of the service' 300
+    Set-Service -Name $serviceName -StartupType Automatic
     Start-Service -Name $serviceName
     (Get-Service -Name $serviceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
     Start-Sleep -Seconds 5
@@ -186,7 +211,6 @@ try {
     Test-Tunnel 'WireGuard' $peerExe $localIp 31877 $false $false $false
 
     Start-Round 'installing again' 900
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $script:pages = $null
     $result = Invoke-AsAccount 'install-again' $setup @() 60 { param($process) $script:pages = Invoke-SetupPages $process 600 { } }
     Check ($script:pages.Finished) 'installing again, clicked through, finished'
@@ -201,7 +225,12 @@ try {
     Test-Tunnel 'WireGuard again' $peerExe $localIp 31877 $false $false $false
 
     Start-Round 'uninstallation' 660
-    $result = Invoke-AsAccount 'uninstall' (Join-Path $InstallRoot 'maintenancetool.exe') @('purge', '--default-answer', '--confirm-command') 600
+    $tool = Join-Path $InstallRoot 'maintenancetool.exe'
+    if ($Account -eq 'this') {
+        $result = Invoke-AsAccount 'uninstall' $tool @('purge', '--default-answer', '--confirm-command') 600
+    } else {
+        $result = Invoke-AsAccount 'uninstall' $tool @() 60 { param($process) $script:pages = Invoke-SetupPages $process 600 { } }
+    }
     Check ($result.exitCode -eq 0) "the uninstaller finished with exit code 0 ($($result.exitCode))"
     for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $InstallRoot); $i++) { Start-Sleep -Seconds 1 }
     Check ($null -eq (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) 'the service is removed'
