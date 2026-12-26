@@ -5,6 +5,7 @@
 #include <QMutex>
 #include <QRegularExpression>
 #include <QRemoteObjectHost>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -20,6 +21,8 @@
 #include "rep_ipc_process_interface_source.h"
 
 using namespace amnezia;
+
+static QStringList logged;
 
 // What the tests choose and what the background service was asked to do.
 struct World
@@ -73,6 +76,8 @@ public:
         m_world.note("tun2socks");
         QTimer::singleShot(20, this, [this]() {
             if (m_world.isAdapterBroken || m_world.isAdapterBusy) {
+                emit readyReadStandardError();
+                emit readyReadStandardError();
                 emit finished(1, QProcess::NormalExit);
             } else {
                 emit readyReadStandardError();
@@ -85,6 +90,13 @@ public:
     QByteArray readAllStandardError() override
     {
         ++m_world.logReads;
+        if (m_world.isAdapterBroken) {
+            static const QByteArrayList lines { "first li", "ne\n[TCP] a connection\nsecond line\nthe reason" };
+            return lines.value(m_reads++);
+        }
+        if (m_world.isAdapterBusy) {
+            return {};
+        }
         return m_reads++ == 0 ? "[STACK] tun://tun2 <-> socks5://127.0.0.1\n" : "[TCP] a connection\n";
     }
     QByteArray readAllStandardOutput() override { return m_world.isAdapterBusy ? "resource busy" : ""; }
@@ -400,11 +412,34 @@ private slots:
     void anAdapterThatDoesNotStart()
     {
         m_world.isAdapterBroken = true;
+        logged.clear();
+        const QtMessageHandler before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &text) {
+            logged << text; // only from this thread: the stand-in for the service logs nothing
+        });
+        const auto restore = qScopeGuard([before]() { qInstallMessageHandler(before); });
         XrayProtocol xray(configuration("site.example"));
         QCOMPARE(xray.start(), ErrorCode::NoError);
         QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
         QCOMPARE(xray.lastError(), ErrorCode::Tun2SockExecutableCrashed);
         QVERIFY(!m_world.isXrayRunning());
+
+        // The lines of tun2socks are in the log, whole and up to the last one, but not those about the user's connections.
+        QCOMPARE(logged.filter("[tun2socks]"),
+                 QStringList({ "[tun2socks]: \"first line\"", "[tun2socks]: \"second line\"", "[tun2socks]: \"the reason\"" }));
+        QVERIFY(logged.filter("a connection").isEmpty());
+    }
+
+    void anAdapterThatStartsAtTheSecondTry()
+    {
+        m_world.isAdapterBusy = true;
+        XrayProtocol xray(configuration("site.example"));
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(m_world.count("tun2socks"), 1, 10000);
+        QTest::qWait(100);
+        m_world.isAdapterBusy = false;
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 5000);
+        QCOMPARE(m_world.count("tun2socks"), 2);
+        xray.stop();
     }
 
     // In a reconnect the adapter is started by start() itself, which returns the error.

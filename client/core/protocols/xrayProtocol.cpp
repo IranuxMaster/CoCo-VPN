@@ -200,8 +200,6 @@ void XrayProtocol::cleanUp()
     m_isReconnecting = false;
     ++m_tunnelNumber;
     m_tun2socksRetryCount = 0;
-    m_isLogReadRunning = false;
-    m_isLogReadDue = false;
     if (m_serverCheck) {
         m_serverCheck->stop();
     }
@@ -315,6 +313,10 @@ void XrayProtocol::checkServer(int limitMs)
 ErrorCode XrayProtocol::startTun2Socks()
 {
     const quint64 number = ++m_tunnelNumber;
+    m_isLogReadRunning = false;
+    m_isLogReadDue = false;
+    m_logEnd.clear();
+    m_tun2socksExit.reset();
     m_tun2socksProcess = IpcClient::CreatePrivilegedProcess();
     if (!m_tun2socksProcess || !m_tun2socksProcess->waitForSource()) {
         return ErrorCode::AmneziaServiceConnectionFailed;
@@ -340,46 +342,9 @@ ErrorCode XrayProtocol::startTun2Socks()
                 if (number != m_tunnelNumber) {
                     return; // stopped meanwhile
                 }
-                // Check stdout for "resource busy" — the TUN device was not yet released
-                // by the previous tun2socks instance. Retry after a short delay.
-                bool resourceBusy = false;
-                if (const auto process = m_tun2socksProcess) {
-                    auto readOut = process->readAllStandardOutput();
-                    if (readOut.waitForFinished()) {
-                        resourceBusy = readOut.returnValue().contains("resource busy");
-                    }
-                }
-                if (number != m_tunnelNumber) {
-                    return;
-                }
-
-                if (resourceBusy && m_tun2socksRetryCount < maxTun2SocksRetries) {
-                    m_tun2socksRetryCount++;
-                    qWarning() << QString("Tun2socks: TUN resource busy, retrying (%1/%2) in %3ms...")
-                                      .arg(m_tun2socksRetryCount)
-                                      .arg(maxTun2SocksRetries)
-                                      .arg(tun2socksRetryDelayMs);
-                    QTimer::singleShot(tun2socksRetryDelayMs, this, [this, number]() {
-                        if (number != m_tunnelNumber) {
-                            return; // stopped meanwhile, and XRay with it
-                        }
-                        if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
-                            stop();
-                            setLastError(err);
-                        }
-                    });
-                    return;
-                }
-
-                m_tun2socksRetryCount = 0;
-
-                if (exitStatus == QProcess::ExitStatus::CrashExit) {
-                    qCritical() << "Tun2socks process crashed!";
-                } else {
-                    qCritical() << QString("Tun2socks process was closed with %1 exit code").arg(exitCode);
-                }
-                stop();
-                setLastError(ErrorCode::Tun2SockExecutableCrashed);
+                // Its last lines first, which often say why it ended; then onTun2SocksEnded().
+                m_tun2socksExit = { exitCode, exitStatus };
+                readTun2SocksLog();
             },
             Qt::QueuedConnection);
 
@@ -400,45 +365,110 @@ void XrayProtocol::readTun2SocksLog()
     m_isLogReadDue = false;
 
     const quint64 number = m_tunnelNumber;
-    auto *const watcher = new QRemoteObjectPendingCallWatcher(m_tun2socksProcess->readAllStandardError(), this);
+    auto *const watcher = new QRemoteObjectPendingCallWatcher(m_tun2socksProcess->readAllStandardError());
+    connect(watcher, &QRemoteObjectPendingCallWatcher::finished, watcher, &QObject::deleteLater);
     connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this, [this, number](QRemoteObjectPendingCallWatcher *call) {
-        call->deleteLater();
         if (number != m_tunnelNumber) {
             return;
         }
+        m_isLogReadRunning = false;
+        bool isReady = false;
         if (call->error() == QRemoteObjectPendingCall::NoError) {
-            handleTun2SocksLog(call->returnValue().toByteArray());
+            isReady = logTun2Socks(QString::fromUtf8(call->returnValue().toByteArray()));
         } else {
             qWarning() << "Failed to read output from tun2socks";
         }
-        if (number != m_tunnelNumber) {
-            return; // stopped while the routes were set up
-        }
-        m_isLogReadRunning = false;
+
+        // The rest comes last: it waits for the service and may end the tunnel.
         if (m_isLogReadDue) {
             readTun2SocksLog();
+        } else if (m_tun2socksExit) {
+            logTun2Socks("\n"); // a last line without its end
+            onTun2SocksEnded(m_tun2socksExit->first, m_tun2socksExit->second);
+            return;
+        }
+        if (isReady) {
+            onTun2SocksReady();
         }
     });
 }
 
-void XrayProtocol::handleTun2SocksLog(const QString &text)
+// Writes what tun2socks says into the app's log, without the lines about the user's connections. Several lines may come
+// at once and the last one may be cut; its beginning is kept for the next time. True if tun2socks has said it is ready.
+bool XrayProtocol::logTun2Socks(const QString &text)
 {
-    if (!text.contains("[TCP]") && !text.contains("[UDP]"))
-        qDebug() << "[tun2socks]:" << logMask::maskAccessData(text);
+    QStringList lines = (m_logEnd + text).split('\n');
+    m_logEnd = lines.takeLast().left(maxLogLineLength);
 
-    if (!text.contains("[STACK] tun://") || !text.contains("<-> socks5://")) {
-        return;
+    bool isReady = false;
+    for (const QString &line : std::as_const(lines)) {
+        if (!line.contains("[TCP]") && !line.contains("[UDP]") && !line.trimmed().isEmpty()) {
+            qDebug() << "[tun2socks]:" << logMask::maskAccessData(line);
+        }
+        isReady = isReady || (line.contains("[STACK] tun://") && line.contains("<-> socks5://"));
     }
+    return isReady;
+}
+
+void XrayProtocol::onTun2SocksReady()
+{
     const quint64 number = m_tunnelNumber;
     const ErrorCode res = setupRouting();
     if (number != m_tunnelNumber) {
         cleanUp(); // tun2socks ended meanwhile, which has been reported, but some routes came after that
+    } else if (m_tun2socksExit) {
+        return; // onTun2SocksEnded() starts it again or reports it
     } else if (res != ErrorCode::NoError) {
         stop();
         setLastError(res);
     } else {
         onRoutingReady();
     }
+}
+
+void XrayProtocol::onTun2SocksEnded(int exitCode, QProcess::ExitStatus exitStatus)
+{
+    const quint64 number = m_tunnelNumber;
+    // Check stdout for "resource busy" — the TUN device was not yet released
+    // by the previous tun2socks instance. Retry after a short delay.
+    bool resourceBusy = false;
+    if (const auto process = m_tun2socksProcess) {
+        auto readOut = process->readAllStandardOutput();
+        if (readOut.waitForFinished()) {
+            resourceBusy = readOut.returnValue().contains("resource busy");
+        }
+    }
+    if (number != m_tunnelNumber) {
+        return;
+    }
+
+    if (resourceBusy && m_tun2socksRetryCount < maxTun2SocksRetries) {
+        m_tun2socksRetryCount++;
+        qWarning() << QString("Tun2socks: TUN resource busy, retrying (%1/%2) in %3ms...")
+                          .arg(m_tun2socksRetryCount)
+                          .arg(maxTun2SocksRetries)
+                          .arg(tun2socksRetryDelayMs);
+        QTimer::singleShot(tun2socksRetryDelayMs, this, [this, number]() {
+            if (number != m_tunnelNumber) {
+                return; // stopped meanwhile, and XRay with it
+            }
+            if (ErrorCode err = startTun2Socks(); err != ErrorCode::NoError) {
+                stop();
+                setLastError(err);
+            }
+        });
+        return;
+    }
+
+    m_tun2socksRetryCount = 0;
+
+    if (exitStatus == QProcess::ExitStatus::CrashExit) {
+        qCritical() << "Tun2socks process crashed!";
+    } else {
+        qCritical() << QString("Tun2socks process was closed with %1 exit code").arg(exitCode);
+    }
+    stop();
+    setLastError(ErrorCode::Tun2SockExecutableCrashed);
 }
 
 ErrorCode XrayProtocol::setupRouting()

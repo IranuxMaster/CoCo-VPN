@@ -16,7 +16,7 @@ OldLogTest 3
 PressGuardTest 11
 AmneziaApiOffTest 14
 ConfigFormatVersionTest 8
-XrayProtocolTest 16
+XrayProtocolTest 17
 ReconnectTest 41
 NoAnswerTest 7
 OpenSSLLibraryTest 5

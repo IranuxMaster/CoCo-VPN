@@ -7,6 +7,9 @@
 #include <QList>
 #include <QScopedPointer>
 
+#include <optional>
+#include <utility>
+
 #include "core/utils/errorCodes.h"
 #include "core/utils/routeModes.h"
 #include "core/utils/commonStructs.h"
@@ -37,7 +40,9 @@ private:
     ErrorCode setupRouting();
     ErrorCode startTun2Socks();
     void readTun2SocksLog();
-    void handleTun2SocksLog(const QString &text);
+    bool logTun2Socks(const QString &text);
+    void onTun2SocksReady();
+    void onTun2SocksEnded(int exitCode, QProcess::ExitStatus exitStatus);
 
     QJsonObject m_xrayConfig;
     amnezia::RouteMode m_routeMode;
@@ -56,8 +61,11 @@ private:
 
     QSharedPointer<IpcProcessInterfaceReplica> m_tun2socksProcess;
     int m_tun2socksRetryCount = 0;
+    std::optional<std::pair<int, QProcess::ExitStatus>> m_tun2socksExit;
     bool m_isLogReadRunning = false;
     bool m_isLogReadDue = false;
+    QString m_logEnd; // of tun2socks, a line that is not complete yet
+    static constexpr int maxLogLineLength = 4096;
     quint64 m_tunnelNumber = 0; // tells a late signal or retry that its tunnel has been stopped or replaced
     static constexpr int maxTun2SocksRetries = 5;
     static constexpr int tun2socksRetryDelayMs = 400;

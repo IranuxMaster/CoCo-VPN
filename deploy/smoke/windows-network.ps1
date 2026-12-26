@@ -248,11 +248,10 @@ try {
     $rules += New-NetFirewallRule -DisplayName 'CoCo VPN network test (TCP)' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow
     $server = if ($Method -eq 'XRay') { Start-XrayServer } else { Start-AwgServer }
     Test-ProbesSee 'before the connection'
-    $null = Get-InternetIp   # looked up now, like the page's address
 
     # Switches the network on again if this script does not get to it, and ends the connection if the round does not finish.
     $switchOn = "Enable-NetAdapter -Name '$($adapter.Replace("'", "''"))' -Confirm:`$false"
-    Register-Later $rescueTask 420 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
+    Register-Later $rescueTask 600 "Set-Content -LiteralPath '$rescueMark' -Value 1; Stop-Process -Name '$appName', '$serviceName', 'tun2socks' -Force -ErrorAction SilentlyContinue; $switchOn"
     $app = Start-App @('--import', $server.Import, '--connect', '0')
     $connected = (Get-TunnelPage $server.PageIp 60) -eq $server.Token
     Check $connected 'the app connected and a page was fetched through the tunnel'
@@ -290,12 +289,31 @@ try {
     if ($app.HasExited) {
         $app = Start-App @()
         $shown = Wait-For { (Test-AppText $app 'Connected') -or (Test-AppText $app 'Connect') } 20
-        Note "  started again: shows its button $shown, 'Connected' $(Test-AppText $app 'Connected'), a page through the tunnel $((Get-TunnelPage $server.PageIp 5) -eq $server.Token), the internet $(Test-Internet (Get-InternetIp))"
+        Note "  started again: shows its button $shown"
     }
 
     Check (Invoke-AppButton $app 'Connected') 'the app shows that it is connected, and can be disconnected'
     Test-ProbesSee 'after disconnecting'
     Check (Wait-Lookup 10) 'names can be looked up after disconnecting'
+
+    # The app is ended while it is connected, and started again. It does not know the tunnel that is still there: Connect
+    # and then Disconnect must take it over and leave nothing behind.
+    Start-Sleep -Seconds 2
+    Check (Invoke-AppButton $app 'Connect') 'the app connects again'
+    Check ((Get-TunnelPage $server.PageIp 60) -eq $server.Token) 'a page was fetched through the second connection'
+    Start-Sleep -Seconds 8
+    $app.Kill()
+    $app.WaitForExit()
+    Start-Sleep -Seconds 5
+    Check ((Get-TunnelPage $server.PageIp 10) -eq $server.Token) 'the tunnel outlives the app'
+    $app = Start-App @()
+    Start-Sleep -Seconds 5
+    Check (Invoke-AppButton $app 'Connect') 'started again, the app offers to connect'
+    Start-Sleep -Seconds 15
+    Check ((Get-TunnelPage $server.PageIp 45) -eq $server.Token) 'a page was fetched through the connection of the new app'
+    Check (Invoke-AppButton $app 'Connected') 'the new app shows that it is connected, and can be disconnected'
+    Test-ProbesSee 'after the new app disconnected'
+    Check (Wait-For { -not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue) -and (Get-TunnelServiceCount) -eq 0 } 10) 'no tunnel is left behind'
     Check (-not (Test-Path -LiteralPath $rescueMark)) 'the app, not the rescue task, ended the connection'
 } catch {
     Check $false "stopped: $($_.Exception.Message)"
