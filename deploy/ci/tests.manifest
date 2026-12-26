@@ -9,22 +9,26 @@ WebpackKeysTest 9
 WebpackShopTest 27
 WebpackShopOffTest 4
 DnsttUtilsTest 36
-DnsttProtocolTest 12
+DnsttProtocolTest 19
 ServerAnswerCheckTest 37
 XraySerializationTest 10
 LogMaskTest 15
+TunnelSettingsTest 9
 OldLogTest 3
 LogThreadsTest 4
+ServiceInputTest 90
+CallerRuleTest 8
 PressGuardTest 11
 AmneziaApiOffTest 14
 WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
-XrayProtocolTest 33
-BlockedConnectTest 21
-ReconnectTest 41
-NoAnswerTest 7
+XrayProtocolTest 40
+BlockedConnectTest 29
+StrictOptionOffTest 7
+ReconnectTest 56
+NoAnswerTest 8
 OpenVpnAnswerLimitTest 23
-OpenVpnFixedAddressTest 14
+OpenVpnFixedAddressTest 27
 RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
@@ -38,8 +42,8 @@ UiNewsModelAndControllerTest 3
 # group server: installs containers on the test server, which is emptied before each one
 SelfHostedServerSetupTest 5 wireguard-private-key,wireguard-preshared-key
 MultipleExportsTest 11 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id,exported-key
-DnsttTunnelTest 11 dns-tunnel-private-key,client-id
-TunnelTrafficTest 8 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id
+DnsttTunnelTest 13 dns-tunnel-private-key,client-id
+TunnelTrafficTest 9 wireguard-private-key,wireguard-preshared-key,openvpn-key,xray-private-key,xray-short-id,client-id
 # group data:   imports the keys MultipleExportsTest exported
 AdminSelfHostedExportTest 3
 BackupFixtureTest 3

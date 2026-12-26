@@ -85,6 +85,7 @@ PageType {
 
                 headerText: name
                 bodyText: cardDescription
+                bodyTextFormat: Text.RichText
                 footerText: price
 
                 showRecommendedBadge: showRecommended && isServiceAvailable

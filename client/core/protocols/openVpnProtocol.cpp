@@ -11,6 +11,7 @@
 #include "core/utils/networkUtilities.h"
 #include "ipc.h"
 #include "openVpnFixedAddress.h"
+#include "serviceInput.h"
 #include "openVpnProtocol.h"
 #include "core/utils/utilities.h"
 #include "core/protocols/protocolUtils.h"
@@ -173,6 +174,7 @@ void OpenVpnProtocol::readOpenVpnConfiguration(const QJsonObject &configuration)
         QString config = jConfig.value(configKey::config).toString();
 #ifdef Q_OS_WIN
         config = OpenVpnFixedAddress::addTo(config);
+        config = OpenVpnFixedAddress::askTunnelFirst(config, m_configData);
 #endif
         m_configFile.open();
         m_configFile.write(config.toUtf8());
@@ -349,17 +351,27 @@ ErrorCode OpenVpnProtocol::startOpenVpn()
     }
 
     m_openVpnProcess->setProgram(PermittedProcess::OpenVPN);
+#ifdef Q_OS_WIN
+    const ErrorCode configError = sendConfig(mgmtPort);
+    if (configError != ErrorCode::NoError) {
+        return configError;
+    }
+#else
     QStringList arguments({
             "--config", configPath(), "--verb", "3", "--management", m_managementHost, QString::number(mgmtPort),
             "--management-client" /*, "--log", vpnLogFileNamePath */
     });
     m_openVpnProcess->setArguments(arguments);
+#endif
 
     connect(m_openVpnProcess.data(), &IpcProcessInterfaceReplica::errorOccurred, this, [this](QProcess::ProcessError error) {
         qDebug() << "PrivilegedProcess errorOccurred" << error;
         if (error == QProcess::FailedToStart) {
             // No "finished" follows, so nothing else would end the wait.
             endLater(ErrorCode::OpenVpnExecutableMissing);
+        } else if (error == QProcess::WriteError) {
+            // The service has no configuration that it could use.
+            endLater(ErrorCode::TunnelActivationFailed);
         }
     });
 
@@ -378,6 +390,26 @@ ErrorCode OpenVpnProtocol::startOpenVpn()
     m_openVpnProcess->start();
 
     return ErrorCode::NoError;
+}
+
+// The service checks the text and starts OpenVPN from its own copy.
+ErrorCode OpenVpnProtocol::sendConfig(int managementPort)
+{
+    QFile file(configPath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return ErrorCode::OpenVpnConfigMissing;
+    }
+    const QString config = QString::fromUtf8(file.readAll());
+    const serviceInput::Result result = serviceInput::openVpnConfig(config);
+    if (!result.isAccepted()) {
+        qWarning() << "The OpenVPN profile is refused because of" << result.refusedFor;
+        return ErrorCode::OpenVpnConfigNotAllowed;
+    }
+    QRemoteObjectPendingReply<bool> reply = m_openVpnProcess->setOpenVpnConfig(config, managementPort);
+    if (!reply.waitForFinished(5000)) {
+        return ErrorCode::AmneziaServiceConnectionFailed;
+    }
+    return reply.returnValue() ? ErrorCode::NoError : ErrorCode::TunnelActivationFailed;
 }
 
 bool OpenVpnProtocol::sendTermSignal()

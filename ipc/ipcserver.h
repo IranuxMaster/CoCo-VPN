@@ -13,6 +13,10 @@
 #include "ipc.h"
 #include "ipcserverprocess.h"
 
+#ifdef Q_OS_WIN
+    #include "../client/platforms/windows/daemon/pipeguard.h"
+#endif
+
 #include "rep_ipc_interface_source.h"
 
 class IpcServer : public IpcInterfaceSource
@@ -52,6 +56,8 @@ public:
     virtual bool restoreResolvers() override;
     virtual bool xrayStart(const QString& cfg) override;
     virtual bool xrayStop() override;
+    virtual bool isTunnelLeft() override;
+    virtual bool endLeftTunnel() override;
     virtual bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) override;
     virtual bool stopNetworkCheck() override;
     virtual bool isAmneziaVpnConnected() override;
@@ -70,6 +76,9 @@ private:
         QSharedPointer<IpcServerProcess> ipcProcess;
         QSharedPointer<QRemoteObjectHost> serverNode;
         QSharedPointer<QLocalServer> localServer;
+#ifdef Q_OS_WIN
+        QSharedPointer<PipeGuard> pipeGuard;
+#endif
     };
 
     QMap<int, ProcessDescriptor> m_processes;

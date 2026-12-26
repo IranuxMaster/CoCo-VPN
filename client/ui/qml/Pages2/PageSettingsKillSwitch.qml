@@ -7,6 +7,7 @@ import Style 1.0
 
 import "./"
 import "../Controls2"
+import "../Controls2/TextTypes"
 import "../Config"
 
 PageType {
@@ -38,7 +39,7 @@ PageType {
                 Layout.rightMargin: 16
 
                 headerText: qsTr("KillSwitch")
-                descriptionText: qsTr("Enable to ensure network traffic goes through a secure VPN tunnel, preventing accidental exposure of your IP and DNS queries if the connection drops")
+                descriptionText: qsTr("Blocks the internet if the VPN connection drops, so that your real IP address is not seen.")
 
                 showSwitcher: true
                 switcher {
@@ -55,6 +56,16 @@ PageType {
                 }
             }
 
+            ParagraphTextType {
+                Layout.fillWidth: true
+                Layout.topMargin: 16
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+
+                text: qsTr("If CoCo's background service stops unexpectedly, the internet can be open for a few seconds.")
+                color: AmneziaStyle.color.mutedGray
+            }
+
             VerticalRadioButton {
                 id: softKillSwitch
                 Layout.fillWidth: true
@@ -66,7 +77,7 @@ PageType {
                 checked: !SettingsController.strictKillSwitchEnabled
 
                 text: qsTr("Soft KillSwitch")
-                descriptionText: qsTr("Internet access is blocked if the VPN disconnects unexpectedly")
+                descriptionText: qsTr("Internet access is blocked if the VPN disconnects unexpectedly, but not when you disconnect it yourself")
 
                 onClicked: function() {
                     SettingsController.strictKillSwitchEnabled = false

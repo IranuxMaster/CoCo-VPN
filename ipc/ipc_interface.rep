@@ -42,6 +42,8 @@ class IpcInterface
 
     SLOT(bool xrayStart(const QString &config));
     SLOT(bool xrayStop());
+    SLOT( bool isTunnelLeft() ); // CoCo: a tunnel is up; if this app has not started it, another has ended while connected
+    SLOT( bool endLeftTunnel() ); // CoCo: before the first start of an app; a traffic block stays
 
     SLOT( bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) );
     SLOT( bool stopNetworkCheck() );

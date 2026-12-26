@@ -71,6 +71,7 @@ PageType {
             spacing: 0
 
             Text {
+                textFormat: Text.PlainText
 
                 horizontalAlignment: Text.AlignLeft
                 Layout.fillWidth: true

@@ -65,14 +65,17 @@ bool KillSwitch::init()
     m_appSettigns = QSharedPointer<SecureQSettings>(new SecureQSettings(ORGANIZATION_NAME, APPLICATION_NAME, nullptr));
 #endif
 
+    // CoCo: this version does not offer the strict option. A value that an earlier one left here would block the internet
+    // at every start of the service, with nothing in the app to end it.
     if (isStrictKillSwitchEnabled()) {
-        return disableAllTraffic();
+        qInfo() << "Kill switch: the strict option is switched off, this version does not offer it";
+        storeStrictKillSwitch(false);
     }
 
     return true;
 }
 
-bool KillSwitch::refresh(bool enabled)
+void KillSwitch::storeStrictKillSwitch(bool enabled)
 {
 #ifdef Q_OS_WIN
     QSettings RegHLM("HKEY_LOCAL_MACHINE\\Software\\" + QString(ORGANIZATION_NAME)
@@ -83,6 +86,11 @@ bool KillSwitch::refresh(bool enabled)
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
     m_appSettigns->setValue("Conf/strictKillSwitchEnabled", enabled);
 #endif
+}
+
+bool KillSwitch::refresh(bool enabled)
+{
+    storeStrictKillSwitch(enabled);
 
     if (isStrictKillSwitchEnabled()) {
         return disableAllTraffic();

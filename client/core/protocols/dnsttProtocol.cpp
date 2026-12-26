@@ -11,6 +11,7 @@
 #include <QTcpSocket>
 #include <QThread>
 
+#include <algorithm>
 #include <utility>
 
 #include "core/protocols/protocolUtils.h"
@@ -38,6 +39,7 @@ namespace
     constexpr int serverTimeoutMs = 60000;
     // dnstt-client writes this for the first connection to its local port, but not before the handshake with the server.
     constexpr char serverAnswerMark[] = "begin stream";
+    constexpr int reconnectAskIntervalMs = 5000;
 }
 
 using namespace amnezia;
@@ -173,7 +175,11 @@ void DnsttProtocol::setServerTimeout(int limitMs)
 
 void DnsttProtocol::onDnsttClientOutput(const QByteArray &output)
 {
-    if (m_hasServerAnswered || m_stopping) {
+    if (m_stopping) {
+        return;
+    }
+    if (m_hasServerAnswered) {
+        lookForLostSession(output);
         return;
     }
     m_clientOutputEnd += output;
@@ -186,6 +192,23 @@ void DnsttProtocol::onDnsttClientOutput(const QByteArray &output)
     m_serverTimeoutTimer.stop();
     logger.info() << "The DNS tunnel server has answered";
     m_serverAnswerTimer.start(0);
+}
+
+void DnsttProtocol::lookForLostSession(const QByteArray &output)
+{
+    m_clientOutputEnd += output;
+    const int end = static_cast<int>(m_clientOutputEnd.lastIndexOf('\n')) + 1;
+    const QList<QByteArray> lines = m_clientOutputEnd.left(end).split('\n');
+    m_clientOutputEnd = m_clientOutputEnd.mid(end); // a line may come in two parts
+    if (std::none_of(lines.cbegin(), lines.cend(), dnstt::isSessionLost)) {
+        return;
+    }
+    // Asked again if nothing came of it, for example because the app was busy.
+    if (!m_reconnectAsked.isValid() || m_reconnectAsked.hasExpired(reconnectAskIntervalMs)) {
+        m_reconnectAsked.start();
+        logger.warning() << "The DNS tunnel server has been silent for too long; the tunnel has to start again";
+        emit reconnectNeeded();
+    }
 }
 
 // Called by the event loop, because the start below may release dnstt-client's process, whose signal brought the answer.
@@ -290,6 +313,7 @@ void DnsttProtocol::end()
     m_isWaitingForServer = false;
     m_innerConfiguration = {};
     m_clientOutputEnd.clear();
+    m_reconnectAsked.invalidate();
     m_probe.reset();
     m_serverAnswerTimer.stop();
     m_serverTimeoutTimer.stop();
@@ -408,8 +432,14 @@ void DnsttProtocol::handleClientFailure()
 
 ErrorCode DnsttProtocol::startDnsttClient(const dnstt::Resolver &resolver, int localPort)
 {
+    const QString program = Utils::executable(QStringLiteral("dnstt-client"), true);
+#ifdef Q_OS_WIN
+    // What an app that ended while connected has left. The tunnel first, because it needs this program.
+    IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) { iface->xrayStop().waitForFinished(); });
+    Utils::killProcessByName(program);
+#endif
     m_dnsttProcess.reset(new QProcess());
-    m_dnsttProcess->setProgram(Utils::executable(QStringLiteral("dnstt-client"), true));
+    m_dnsttProcess->setProgram(program);
     m_dnsttProcess->setArguments(dnstt::clientArguments(resolver, m_publicKey, m_domain, localPort));
     m_dnsttProcess->setProcessChannelMode(QProcess::MergedChannels);
 

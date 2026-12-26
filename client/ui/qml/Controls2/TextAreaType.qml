@@ -36,6 +36,7 @@ Rectangle {
             anchors.bottom: parent.bottom
             contentHeight: textArea.implicitHeight
             TextArea {
+                textFormat: TextEdit.PlainText
                 LayoutMirroring.enabled: false
                 horizontalAlignment: Text.AlignLeft
                 id: textArea

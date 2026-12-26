@@ -145,7 +145,9 @@ jobs:
 
       # Installs the installer just built, opens the app, takes a screenshot and uninstalls (deploy/smoke/windows-smoke.ps1).
       # After the upload, so a smoke failure never costs the installer.
+      # Each part has a limit of its own (windows-rounds.ps1); this one is for the whole.
       - name: Smoke test (install, open, uninstall)
+        timeout-minutes: 90
         shell: pwsh
         run: |
           $installer = Get-ChildItem deploy\build\CoCoVPN_*_windows_x64.exe | Select-Object -First 1
@@ -155,6 +157,13 @@ jobs:
             Get-Content "$env:RUNNER_TEMP\smoke\smoke.txt" -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
           }
 
+      # When the smoke test was cut off or a part of it ran out of time: ends what is left of the connection and prints the record.
+      - name: Where the smoke test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\smoke" -Finish'
+
       - name: Upload smoke test evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -163,6 +172,40 @@ jobs:
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: warn
           retention-days: 7
+
+  # The network of the computer goes off and on while the installed app is connected (deploy/smoke/windows-network.ps1).
+  # Jobs of their own, because the machine is offline for a while.
+  Network:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [AmneziaWG, XRay]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Network off and on (${{ matrix.method }})
+        timeout-minutes: 40
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-network.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\network" -Method ${{ matrix.method }}
+
+      - name: Where the network test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\network" -Finish'
 
   # The installed app carries real data through OpenVPN to a server with its own network stack
   # (deploy/smoke/windows-openvpn.ps1). A job of its own, because the machine is offline for a while.

@@ -295,6 +295,11 @@ Can&apos;t be disabled for current server</source>
 <context>
     <name>ImportUiController</name>
     <message>
+        <location filename="../ui/controllers/importUiController.cpp" line="0"/>
+        <source>This OpenVPN profile has the setting "%1", which CoCo VPN does not allow. Ask the provider for a profile without it</source>
+        <translation>این فایل OpenVPN تنظیم «⁨%1⁩» را دارد که CoCo VPN اجازه نمی‌دهد. از ارائه‌دهنده فایلی بدون آن بخواهید</translation>
+    </message>
+    <message>
         <location filename="../ui/controllers/importUiController.cpp" line="185"/>
         <source>Scanned %1 of %2.</source>
         <translation>ارزیابی ⁨%1⁩ از ⁨%2⁩.</translation>
@@ -473,6 +478,16 @@ Already installed containers were found on the server. All installed containers 
         <translation>اتصال ⁦VPN⁩ قطع شد و سرور پاسخ نداد. ⁦VPN⁩ دیگر از اینترنت شما محافظت نمی‌کند. دوباره وصل شوید یا روش اتصال یا سرور دیگری را امتحان کنید.</translation>
     </message>
     <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again.</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد. ⁦VPN⁩ خاموش است و اینترنت شما الان محافظت نمی‌شود. دوباره وصل شوید.</translation>
+    </message>
+    <message>
+        <location filename="../ui/utils/notificationHandler.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back.</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد و ⁦VPN⁩ خاموش است. تا وقتی «قطع اضطراری اینترنت» دوباره اینترنت را ببندد، اینترنت شما محافظت نمی‌شود. برای برگشتن ⁦VPN⁩ دوباره وصل شوید.</translation>
+    </message>
+    <message>
         <location filename="../ui/utils/notificationHandler.cpp" line="57"/>
         <location filename="../ui/utils/notificationHandler.cpp" line="64"/>
         <source>CoCo VPN</source>
@@ -538,6 +553,11 @@ Already installed containers were found on the server. All installed containers 
 <context>
     <name>PageHome</name>
     <message>
+        <location filename="../ui/qml/Pages2/PageHome.qml" line="0"/>
+        <source>Reconnecting… Your internet is blocked until the VPN is back, because KillSwitch is on. To use the internet without the VPN, disconnect.</source>
+        <translation>در حال اتصال دوباره… چون «قطع اضطراری اینترنت» روشن است، تا برگشتن ⁦VPN⁩ اینترنت شما بسته است. برای استفاده از اینترنت بدون ⁦VPN⁩، اتصال را قطع کنید.</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="121"/>
         <source>Logging enabled</source>
         <translation>ثبت گزارش‌ها فعال شد.</translation>
@@ -559,8 +579,8 @@ Already installed containers were found on the server. All installed containers 
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="426"/>
-        <source>AWG 2.0 is outdated and no longer supported. Continued use requires a fresh installation of the AWG 3.1 container.</source>
-        <translation>⁦AWG⁩ 2.0 قدیمی است و دیگر پشتیبانی نمی‌شود. ادامه استفاده نیازمند نصب تازه کانتینر ⁦AWG⁩ 3.1 است.</translation>
+        <source>AWG 2.0 is outdated, but it continues to work. For stronger security, install the AWG 3.1 container on the server. Read the note on the protocol&apos;s settings page first.</source>
+        <translation>⁦AWG 2.0⁩ قدیمی است، اما همچنان کار می‌کند. برای امنیت بیشتر، کانتینر ⁦AWG 3.1⁩ را روی سرور نصب کنید. اول یادداشت صفحهٔ تنظیمات این پروتکل را بخوانید.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageHome.qml" line="472"/>
@@ -4325,8 +4345,8 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsConnection.qml" line="143"/>
-        <source>Blocks network connections without VPN</source>
-        <translation>وقتی ⁦VPN⁩ قطع است، دسترسی به اینترنت را مسدود می‌کند.</translation>
+        <source>Blocks the internet if the VPN connection drops</source>
+        <translation>اگر اتصال ⁦VPN⁩ ناخواسته قطع شود، اینترنت را می‌بندد</translation>
     </message>
 </context>
 <context>
@@ -4406,13 +4426,18 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="41"/>
-        <source>Enable to ensure network traffic goes through a secure VPN tunnel, preventing accidental exposure of your IP and DNS queries if the connection drops</source>
-        <translation>فعال کنید تا ترافیک شبکه از تانل امن ⁦VPN⁩ بگذرد و در صورت قطع اتصال، ⁦IP⁩ و درخواست‌های ⁦DNS⁩ شما به‌طور تصادفی افشا نشود</translation>
+        <source>Blocks the internet if the VPN connection drops, so that your real IP address is not seen.</source>
+        <translation>اگر اتصال ⁦VPN⁩ ناخواسته قطع شود، اینترنت را می‌بندد تا نشانی ⁦IP⁩ واقعی شما دیده نشود.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="52"/>
         <source>KillSwitch settings cannot be changed during an active connection</source>
-        <translation>در زمان اتصال فعال نمی‌توان تنظیمات ⁦KillSwitch⁩ را تغییر داد</translation>
+        <translation>در زمان اتصال فعال نمی‌توان تنظیمات «قطع اضطراری اینترنت» را تغییر داد</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="66"/>
+        <source>If CoCo&apos;s background service stops unexpectedly, the internet can be open for a few seconds.</source>
+        <translation>اگر سرویس پس‌زمینهٔ ⁦CoCo⁩ ناگهان متوقف شود، ممکن است اینترنت چند ثانیه باز بماند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="68"/>
@@ -4421,8 +4446,8 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="69"/>
-        <source>Internet access is blocked if the VPN disconnects unexpectedly</source>
-        <translation>اگر ⁦VPN⁩ به‌طور غیرمنتظره قطع شود، دسترسی به اینترنت مسدود می‌شود</translation>
+        <source>Internet access is blocked if the VPN disconnects unexpectedly, but not when you disconnect it yourself</source>
+        <translation>اگر ⁦VPN⁩ ناخواسته قطع شود، دسترسی به اینترنت مسدود می‌شود؛ وقتی خودتان آن را قطع کنید، اینترنت باز می‌ماند</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="92"/>
@@ -4462,7 +4487,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="124"/>
         <source>DNS servers listed here will remain accessible when KillSwitch is active.</source>
-        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن ⁦KillSwitch⁩ در دسترس می‌مانند.</translation>
+        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند.</translation>
     </message>
 </context>
 <context>
@@ -4475,7 +4500,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="45"/>
         <source>DNS servers listed here will remain accessible when KillSwitch is active</source>
-        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن ⁦KillSwitch⁩ در دسترس می‌مانند</translation>
+        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>
@@ -4799,7 +4824,12 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="71"/>
         <source>AWG 2.0 is outdated and does not include the latest security improvements, but it will continue to work. Moving to AWG 3.1 by deploying a new container on the server is recommended for stronger protocol security</source>
-        <translation>⁦AWG⁩ 2.0 قدیمی است و آخرین بهبودهای امنیتی را ندارد، اما به کار خود ادامه می‌دهد. برای امنیت بیشتر پروتکل، مهاجرت به ⁦AWG⁩ 3.1 با نصب کانتینر جدید روی سرور توصیه می‌شود</translation>
+        <translation>⁦AWG 2.0⁩ قدیمی است و آخرین بهبودهای امنیتی را ندارد، اما به کار خود ادامه می‌دهد. برای امنیت بیشتر پروتکل، مهاجرت به ⁦AWG 3.1⁩ با نصب کانتینر جدید روی سرور توصیه می‌شود</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="77"/>
+        <source>If the server already has this container, it must be removed first, and its current accounts stop working.</source>
+        <translation>اگر سرور این کانتینر را از قبل دارد، اول باید آن را حذف کنید و همهٔ حساب‌های فعلی آن از کار می‌افتند.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsServerProtocol.qml" line="90"/>
@@ -6487,6 +6517,16 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly. The VPN is off and your internet is not protected now. Connect again</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد. ⁦VPN⁩ خاموش است و اینترنت شما الان محافظت نمی‌شود. دوباره وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>CoCo VPN&apos;s background service stopped unexpectedly and the VPN is off. Your internet is not protected until KillSwitch blocks it again. Connect again to bring the VPN back</source>
+        <translation>سرویس پس‌زمینهٔ ⁦CoCo VPN⁩ به‌طور غیرمنتظره متوقف شد و ⁦VPN⁩ خاموش است. تا وقتی «قطع اضطراری اینترنت» دوباره اینترنت را ببندد، اینترنت شما محافظت نمی‌شود. برای برگشتن ⁦VPN⁩ دوباره وصل شوید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The VPN tunnel could not be started. Check the server settings and try again</source>
         <translation>تونل ⁦VPN⁩ راه‌اندازی نشد. تنظیمات سرور را بررسی کنید و دوباره امتحان کنید</translation>
     </message>
@@ -6528,6 +6568,11 @@ Features:
     <message>
         <source>This legacy subscription format is no longer supported</source>
         <translation>این اشتراک با قالب قدیمی ساخته شده و دیگر پشتیبانی نمی‌شود.</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>This OpenVPN profile has a setting that CoCo VPN does not allow, such as a plugin or the path of another file. Ask the provider for a profile without it</source>
+        <translation>این فایل OpenVPN تنظیمی دارد که CoCo VPN اجازه نمی‌دهد، مثل یک افزونه یا مسیر یک فایل دیگر. از ارائه‌دهنده فایلی بدون آن بخواهید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
@@ -7555,7 +7600,7 @@ Remove it from the app?</source>
     <message>
         <location filename="../ui/qml/main2.qml" line="0"/>
         <source>Connect anyway</source>
-        <translation>با این حال وصل شو</translation>
+        <translation>با این حال وصل شوید</translation>
     </message>
 </context>
 <context>

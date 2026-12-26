@@ -62,6 +62,41 @@ Component.prototype.installationFinishedPageIsShown = function()
     }
 }
 
+function icacls()
+{
+    return installer.environmentVariable("SystemRoot") + "\\System32\\icacls.exe"
+}
+
+// CoCo: sets the rights of the installation folder, and of others that matter for changing or removing CoCo later
+// (protect-folders.ps1, which cmake/CPack.cmake puts in here). This runs when the folder exists and before the files are
+// put there: all files are unpacked before any operation of createOperations(). An error ends the installation.
+Component.prototype.beginInstallation = function()
+{
+    component.beginInstallation();
+    if (!runningOnWindows()) {
+        return;
+    }
+    if (!installer.gainAdminRights()) {
+        throw new Error("The rights of the installation folder cannot be set without administrator rights.");
+    }
+    const quoted = function(text) { return "'" + text.replace(/'/g, "''") + "'"; };
+    const folder = installer.value("TargetDir").replace(/\//g, '\\');
+    const fixed = [COCO_FIXED_FOLDERS];
+    const command = "$bytes = [byte[]]('COCO_PROTECT_FOLDERS_HEX' -split '(..)' | Where-Object { $_ } | ForEach-Object { [Convert]::ToByte($_, 16) }); "
+            + "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($bytes))) -Target " + quoted(folder)
+            + (fixed.length > 0 ? " -Fixed " + fixed.map(quoted).join(", ") : ""); // no at sign: the installer reads it as a name
+    const powershell = installer.environmentVariable("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const result = installer.execute(powershell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
+    const code = result.length < 2 ? -1 : Number(result[1]);
+    if (code === 2) {
+        throw new Error("The folder " + folder + " is not empty and other users of this PC can change it. Choose a new or an empty folder.");
+    }
+    if (code !== 0) {
+        throw new Error("The rights of the installation folder cannot be set (" + code + "). " + (result.length < 1 ? "" : result[0]));
+    }
+    console.log("The rights of the installation folder are set");
+}
+
 Component.prototype.createOperations = function()
 {
     component.createOperations();
@@ -90,11 +125,19 @@ Component.prototype.createOperations = function()
         }
 
         let pu_path = installer.value("TargetDir").replace(/\//g, '\\') + "\\"
+        // Everything in the folder takes over its rights, also what was there before.
+        component.addElevatedOperation("Execute", icacls(), pu_path.slice(0, -1), "/setowner", "*S-1-5-32-544", "/T", "/L", "/Q");
+        component.addElevatedOperation("Execute", icacls(), pu_path + "*", "/reset", "/T", "/L", "/Q");
         component.addElevatedOperation("Execute",
                                        ["sc", "create", serviceName(), "binpath=", "\"" + pu_path + serviceName() + ".exe\"",
                                         "start=", "auto", "depend=", "BFE/nsi"],
                                         "UNDOEXECUTE", "cmd", "/c", pu_path + "post_uninstall.cmd");
 										
+        // Windows starts the service again when it ends unexpectedly. Here and not after the last page, which an
+        // installation from the command line does not have.
+        component.addElevatedOperation("Execute", "sc", "failure", serviceName(), "reset=", "86400",
+                                       "actions=", "restart/2000/restart/2000/restart/2000");
+
         component.addElevatedOperation("Execute", "cmd", "/c", pu_path + "post_install.cmd");
     } else if (runningOnMacOS()) {
         component.addElevatedOperation("Execute", "@TargetDir@/post_install.sh", "UNDOEXECUTE", "@TargetDir@/post_uninstall.sh");
@@ -120,9 +163,6 @@ Component.prototype.installationFinished = function()
 
             var status1 = installer.execute("net", ["start", serviceName()])
             console.log(("%1 started with status: %2 ").arg(serviceName()).arg(status1))
-
-            var status2 = installer.execute("sc", ["failure", serviceName(), "reset=", "100", "actions=", "restart/2000/restart/2000/restart/2000"])
-            console.log(("Changed settings for %1 with status: %2 ").arg(serviceName()).arg(status2))
 
         } else if (runningOnMacOS()) {
             command = "/Applications/" + appName() + ".app/Contents/MacOS/" + appName();

@@ -192,7 +192,9 @@ try {
     Test-WaysOpen 'before'
 
     # Connected
-    $watchdog = Start-Watchdog 900
+    # Without the service there is no block any more: the machine is online again even when this script hangs.
+    $watchdog = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoProfile', '-Command', "`"Start-Sleep 900; Get-Process -Name '$serviceName', 'openvpn' | Stop-Process -Force`"")
     $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
     $start.WorkingDirectory = $InstallRoot
     @('--import', $guest.Profile, '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }

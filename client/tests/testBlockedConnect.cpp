@@ -59,6 +59,19 @@ namespace
 
         bool isAmneziaVpnConnected() const override { return false; }
 
+        // The tunnel of an app that ended while connected, in the service.
+        bool isTunnelLeft() const override { return isLeft; }
+        bool holdTraffic() override
+        {
+            steps.append("block");
+            return canHold;
+        }
+        void endLeftTunnel() override
+        {
+            steps.append("end the tunnel");
+            isLeft = false;
+        }
+
         void lose(const QSharedPointer<VpnProtocol> &protocol)
         {
             m_vpnProtocol = protocol;
@@ -66,6 +79,10 @@ namespace
             connect(protocol.data(), &VpnProtocol::trafficBlockedChanged, this, &Connection::setTrafficBlocked);
             setTrafficBlocked(true);
         }
+
+        QStringList steps;
+        bool isLeft = false;
+        bool canHold = true;
     };
 
     class Controller : public ConnectionController
@@ -294,6 +311,97 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(app.prepare.count(), 1);
         QVERIFY(app.ui.isConnectionInProgress());
+    }
+
+    void aLongReconnectSaysThatTheInternetIsBlocked_data()
+    {
+        QTest::addColumn<DockerContainer>("container");
+        QTest::addColumn<bool>("isKillSwitchOn");
+        QTest::addColumn<bool>("isShown");
+        QTest::newRow("AmneziaWG") << DockerContainer::Awg2 << true << true;
+        QTest::newRow("OpenVPN") << DockerContainer::OpenVpn << true << true;
+        QTest::newRow("XRay") << DockerContainer::Xray << true << true;
+        QTest::newRow("DNS tunnel") << DockerContainer::Dnstt << true << true;
+        QTest::newRow("DNS tunnel, kill switch off") << DockerContainer::Dnstt << false << false;
+        QTest::newRow("IKEv2") << DockerContainer::Ipsec << true << false;
+    }
+
+    void aLongReconnectSaysThatTheInternetIsBlocked()
+    {
+        QFETCH(DockerContainer, container);
+        QFETCH(bool, isKillSwitchOn);
+        QFETCH(bool, isShown);
+        App app(m_settings, container);
+        app.appSettings.setKillSwitchEnabled(isKillSwitchOn);
+        app.ui.setLongReconnectTime(300);
+        QSignalSpy change(&app.ui, &ConnectionUiController::longReconnectBlockedChanged);
+        disconnect(&app.controller, nullptr, &app.connection, nullptr); // nothing really starts
+        app.ui.openConnection();
+        QCOMPARE(app.open.count(), 1);
+
+        // A short one, then a long one that begins again in between
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QTest::qWait(100);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+        QTest::qWait(400);
+        QCOMPARE(change.count(), 0);
+
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QTest::qWait(200);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Reconnecting);
+        QVERIFY(!app.ui.isLongReconnectBlocked());
+        QTest::qWait(200);
+        QCOMPARE(app.ui.isLongReconnectBlocked(), isShown);
+
+        QSignalSpy closeRequest(&app.controller, &ConnectionController::closeConnectionRequested);
+        app.ui.toggleConnection(); // one press ends it
+        QCOMPARE(closeRequest.count(), 1);
+        app.ui.onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+        QVERIFY(!app.ui.isLongReconnectBlocked());
+        QCOMPARE(change.count(), isShown ? 2 : 0);
+    }
+
+    void aLeftTunnelBecomesABlock_data()
+    {
+        QTest::addColumn<DockerContainer>("container");
+        QTest::newRow("OpenVPN") << DockerContainer::OpenVpn;
+        QTest::newRow("IKEv2") << DockerContainer::Ipsec;
+    }
+
+    void aLeftTunnelBecomesABlock()
+    {
+        QFETCH(DockerContainer, container);
+        App app(m_settings, container);
+        app.appSettings.setKillSwitchEnabled(true);
+        app.connection.isLeft = true;
+        const auto connectAndWait = [&]() {
+            QCOMPARE(app.controller.openConnection(app.servers.defaultServerId()), ErrorCode::NoError);
+            QTRY_COMPARE(app.connection.connectionState(), Vpn::ConnectionState::Error);
+        };
+
+        // Without the block the tunnel stays, and the next request tries again.
+        app.connection.canHold = false;
+        connectAndWait();
+        QCOMPARE(app.connection.lastError(), ErrorCode::TunnelNetworkSetupFailed);
+        QCOMPARE(app.connection.steps, QStringList { "block" });
+        QVERIFY(!app.ui.isTrafficBlocked());
+
+        app.connection.canHold = true;
+        app.connection.steps.clear();
+        connectAndWait();
+        QTRY_COMPARE(app.connection.lastError(), ErrorCode::TunnelActivationFailedTrafficBlocked);
+        QCOMPARE(app.connection.steps, QStringList({ "block", "end the tunnel" })); // and no start
+        QVERIFY(app.ui.isTrafficBlocked());
+        QTRY_VERIFY(!app.ui.isConnectionInProgress());
+
+        app.press(false);
+        QCOMPARE(app.question.count(), 1);
+        QCOMPARE(app.prepare.count(), 0);
+        QVERIFY(app.ui.isTrafficBlocked());
+
+        app.ui.connectAnyway();
+        QTRY_VERIFY(!app.ui.isTrafficBlocked());
+        QTRY_COMPARE(app.prepare.count(), container == DockerContainer::OpenVpn ? 1 : 0); // no IKEv2 on Linux
     }
 
     void noQuestion_data()
