@@ -581,6 +581,8 @@ function Test-AllTunnels {
         Test-Tunnel 'refused server' $peerExe $localIp 31878 $false $true
         # After the refused round on purpose: a tunnel left behind by it would be reused here, with the wrong key.
         Test-Tunnel 'AmneziaWG' $peerExe $localIp 31879 $true $false
+        for ($i = 0; $i -lt 20 -and @(Get-Process -Name $serviceName).Count -gt 1; $i++) { Start-Sleep -Milliseconds 500 }
+        Check (@(Get-Process -Name $serviceName).Count -eq 1) "the processes of the tunnels ended with them (service processes: $(@(Get-Process -Name $serviceName).Count))"
         # Last, because they take the runner offline for a moment.
         Test-App 'app' $peerExe $localIp 31882
         Test-KillSwitch 'kill switch' $peerExe $localIp 31880
