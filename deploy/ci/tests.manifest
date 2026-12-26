@@ -22,6 +22,9 @@ ConfigFormatVersionTest 8
 XrayProtocolTest 15
 ReconnectTest 41
 NoAnswerTest 7
+OpenVpnAnswerLimitTest 23
+OpenVpnFixedAddressTest 14
+RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12

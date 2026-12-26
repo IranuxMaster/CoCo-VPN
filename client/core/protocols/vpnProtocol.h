@@ -64,7 +64,7 @@ public:
     virtual void stopForReconnect() { stop(); }
 
     // CoCo: the next stop() leaves the traffic block of a failed connection in place, for a retry.
-    virtual void keepTrafficBlocked() {}
+    virtual bool keepTrafficBlocked() { return false; } // CoCo: false when stop() ends the block
 
     // CoCo: everything is set up as far as it can be, and only an answer of the server is missing. A first connection
     // has a time limit for it. A reconnect waits for as long as it takes, and a further network change starts it again.

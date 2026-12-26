@@ -22,7 +22,7 @@ public:
     ErrorCode start() override;
     void stop() override;
     void stopForReconnect() override;
-    void keepTrafficBlocked() override;
+    bool keepTrafficBlocked() override;
 
     ErrorCode startMzImpl();
     ErrorCode stopMzImpl();
