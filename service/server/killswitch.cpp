@@ -100,6 +100,12 @@ bool KillSwitch::refresh(bool enabled)
 bool KillSwitch::blockAfterFailure()
 {
     m_isBlockedAfterFailure = disableAllTraffic();
+#ifdef Q_OS_WIN
+    if (m_isBlockedAfterFailure) {
+        // The rules of the ended tunnel also let its DNS servers through.
+        WindowsFirewall::create(this)->disablePeerTraffic("openvpn");
+    }
+#endif
     return m_isBlockedAfterFailure;
 }
 

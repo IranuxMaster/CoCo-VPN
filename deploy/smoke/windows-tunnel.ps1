@@ -605,14 +605,23 @@ function Test-OpenVpnBlock([System.Diagnostics.Process]$app, [string]$internetIp
     $null = Save-Screenshot $picture -InLog
     Check (Wait-OpenVpnGone) "${case}: OpenVPN has ended"
     Check (-not (Test-Internet $internetIp)) "${case}: the kill switch blocks the internet"
+    # OpenVPN needs this for its next connection.
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $listener.Start()
+        Check ($client.ConnectAsync('127.0.0.1', $listener.LocalEndpoint.Port).Wait(5000)) "${case}: programs on this computer still reach each other"
+    } catch {
+        Check $false "${case}: programs on this computer still reach each other: $($_.Exception.GetBaseException().Message)"
+    } finally { $client.Dispose(); $listener.Stop() }
     Check (Invoke-AppButton $app 'بستن') "${case}: the message can be closed"
     Start-Sleep -Seconds 2
     Check (Invoke-AppButton $app 'قطع اتصال و باز کردن اینترنت') "${case}: the notice has its button"
     Check (Wait-Internet $internetIp 15) "${case}: the button ends the block"
 }
 
-# Gives the server an address of its own on this machine. OpenVPN sets a route to its server and removes it again, which
-# would change how Windows reaches this machine's own address, so it is made anew before every connection.
+# Gives the server an address of its own on this machine, made anew before every connection, so that a route that a
+# connection has set to its server or removed does not touch this machine's own address or the next round.
 function Reset-OpenVpnAddress([string]$address) {
     Get-NetRoute -DestinationPrefix "$address/32" -ErrorAction SilentlyContinue | ForEach-Object {
         Note "  route to the server: next hop $($_.NextHop), interface $($_.InterfaceIndex), metric $($_.RouteMetric)"
@@ -639,6 +648,8 @@ function Test-OpenVpn([string]$name, [int]$port) {
         $serverIdentity = New-OpenVpnIdentity 'server'
         $clientIdentity = New-OpenVpnIdentity 'client'
         $profileText = @('client', 'dev tun', 'proto udp', "remote $address $port", 'nobind', 'persist-key', 'persist-tun',
+            # The server is on this machine, so it needs no route around the tunnel.
+            'redirect-private local',
             "peer-fingerprint $($serverIdentity.Fingerprint)", $clientIdentity.Text, '') -join "`n"
 
         Reset-OpenVpnAddress $address

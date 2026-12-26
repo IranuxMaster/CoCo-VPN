@@ -40,6 +40,7 @@ private:
     void readOpenVpnConfiguration(const QJsonObject &configuration);
     void disconnectFromManagementServer();
     void killOpenVpnProcess();
+    bool waitForOpenVpnEnd();
     void sendByteCount();
     void sendInitialData();
     void sendManagementCommand(const QString& command);
@@ -57,6 +58,8 @@ private:
 private:
     void updateRouteGateway(QString line);
     void updateVpnGateway(const QString &line);
+    bool applyTunnelRules();
+    bool isKillSwitchOn() const;
 
     // CoCo: the first connection ends when no server answers, and every one when OpenVPN fails.
     void onNoAnswer();
@@ -73,6 +76,7 @@ private:
     OpenVpnAnswerLimit m_answerLimit { OpenVpnAnswerLimit::Times() };
     bool m_wasConnected = false;
     bool m_isTrafficBlocked = false; // by the kill switch, after a loss
+    bool m_hasTunnelRules = false; // for this run
     int m_run = 0; // changes with every start and stop
     QString m_serverAddress;
 
