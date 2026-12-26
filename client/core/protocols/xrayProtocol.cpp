@@ -20,6 +20,7 @@
 #include <QtCore/qprocess.h>
 
 #include <exception>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -627,8 +628,12 @@ ErrorCode XrayProtocol::setupRouting()
 {
     return IpcClient::withInterface(
             [this](QSharedPointer<IpcInterfaceReplica> iface) -> ErrorCode {
+                // Only the firewall rules on Windows are made for certain adapters.
+                bool isForAdapters = m_testedAdapters.has_value();
+                int inetAdapterIndex = -1;
 #ifdef Q_OS_WIN
-                const int inetAdapterIndex = NetworkUtilities::AdapterIndexTo(QHostAddress(m_remoteAddress));
+                isForAdapters = true;
+                inetAdapterIndex = NetworkUtilities::AdapterIndexTo(QHostAddress(m_remoteAddress));
 #endif
                 auto createTun = iface->createTun(tunName, amnezia::protocols::xray::defaultLocalAddr);
                 if (!createTun.waitForFinished() || !createTun.returnValue()) {
@@ -642,8 +647,9 @@ ErrorCode XrayProtocol::setupRouting()
                     return ErrorCode::TunnelNetworkSetupFailed;
                 }
 
+                int vpnAdapterIndex = 0;
 #ifdef Q_OS_WIN
-                int vpnAdapterIndex = -1;
+                vpnAdapterIndex = -1;
                 QList<QNetworkInterface> netInterfaces = QNetworkInterface::allInterfaces();
                 for (auto &netInterface : netInterfaces) {
                     for (auto &address : netInterface.addressEntries()) {
@@ -651,9 +657,10 @@ ErrorCode XrayProtocol::setupRouting()
                             vpnAdapterIndex = netInterface.index();
                     }
                 }
-#else
-                static const int vpnAdapterIndex = 0;
 #endif
+                if (m_testedAdapters) {
+                    std::tie(inetAdapterIndex, vpnAdapterIndex) = *m_testedAdapters;
+                }
                 const bool killSwitchEnabled = QVariant(m_rawConfig.value(configKey::killSwitchOption).toString()).toBool();
                 if (killSwitchEnabled) {
                     if (vpnAdapterIndex != -1) {
@@ -687,8 +694,12 @@ ErrorCode XrayProtocol::setupRouting()
                     return ErrorCode::TunnelNetworkSetupFailed;
                 }
 
-#ifdef Q_OS_WIN
-                if (inetAdapterIndex != -1 && vpnAdapterIndex != -1) {
+                // A reconnect can start before the network is back. Only the tunnel's own rules end the block, and they do not
+                // need the other adapter.
+                if (!isForAdapters) {
+                    return ErrorCode::NoError;
+                }
+                if (vpnAdapterIndex != -1 && (inetAdapterIndex != -1 || m_isTrafficHeld)) {
                     QJsonObject config = m_rawConfig;
                     config.insert("inetAdapterIndex", inetAdapterIndex);
                     config.insert("vpnAdapterIndex", vpnAdapterIndex);
@@ -703,11 +714,10 @@ ErrorCode XrayProtocol::setupRouting()
                     }
                 } else {
                     qWarning() << "Failed to get adapter indexes. Split-tunneling disabled";
-                    if (m_isTrafficHeld && m_isLost) {
-                        return ErrorCode::TunnelNetworkSetupFailed; // enablePeerTraffic would have ended the block
+                    if (m_isTrafficHeld) {
+                        return ErrorCode::TunnelNetworkSetupFailed; // the block would stay
                     }
                 }
-#endif
                 return ErrorCode::NoError;
             },
             []() { return ErrorCode::AmneziaServiceConnectionFailed; });

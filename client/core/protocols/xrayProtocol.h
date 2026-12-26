@@ -32,6 +32,8 @@ public:
     void skipServerCheck();
     // How long tun2socks may take to make the network adapter. The first time Windows installs its driver.
     void setAdapterTimeout(int limitMs);
+    // For a test: the numbers of the network adapter and of the tunnel's own, -1 for one that is missing.
+    void setAdapters(int inetAdapterIndex, int vpnAdapterIndex) { m_testedAdapters = { inetAdapterIndex, vpnAdapterIndex }; }
 
     void setTrafficHeld(bool isHeld, bool isLost) override;
     bool keepTrafficBlocked() override;
@@ -83,6 +85,7 @@ private:
     int m_tun2socksRetryCount = 0;
     std::optional<std::pair<int, QProcess::ExitStatus>> m_tun2socksExit;
     bool m_isTun2SocksReady = false;
+    std::optional<std::pair<int, int>> m_testedAdapters;
     int m_adapterTimeoutMs = 60000;
     bool m_isLogReadRunning = false;
     bool m_isLogReadDue = false;

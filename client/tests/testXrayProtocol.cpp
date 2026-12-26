@@ -247,7 +247,11 @@ public:
         m_world.note(isForReconnect ? "block" : "block without limit");
         return !m_world.isBlockRefused;
     }
-    bool enablePeerTraffic(const QJsonObject &) override { return true; }
+    bool enablePeerTraffic(const QJsonObject &config) override
+    {
+        m_world.note(QString("rules of the tunnel, network adapter %1").arg(config["inetAdapterIndex"].toInt()));
+        return true;
+    }
     bool enableKillSwitch(const QJsonObject &, int) override { return true; }
     bool updateResolvers(const QString &, const QList<QHostAddress> &) override { return true; }
     bool restoreResolvers() override { return true; }
@@ -287,6 +291,20 @@ public:
     using DnsttProtocol::waitForServer;
     void answer() { onDnsttClientOutput("2026/01/01 00:00:00 begin stream 0a0b0c0d:3\n"); }
     void exitClient() { onDnsttClientExited(1); }
+    void setAdapterTimeout(int limitMs) { m_adapterTimeoutMs = limitMs; }
+
+protected:
+    VpnProtocol *createInnerProtocol(const QJsonObject &configuration) override
+    {
+        VpnProtocol *const inner = DnsttProtocol::createInnerProtocol(configuration);
+        if (m_adapterTimeoutMs > 0) {
+            static_cast<XrayProtocol *>(inner)->setAdapterTimeout(m_adapterTimeoutMs);
+        }
+        return inner;
+    }
+
+private:
+    int m_adapterTimeoutMs = 0;
 };
 
 // The real XrayProtocol with a stand-in for the background service, which lives in its own thread because the protocol
@@ -667,6 +685,88 @@ private slots:
 
         xray.stop();
         QCOMPARE(firewallCallsAfter(before).last(2), QStringList({ "open", "deleteTun" }));
+    }
+
+    // The service keeps the block of a reconnect for as long as it takes, so a start that hangs has to end here.
+    void anAdapterThatNeverComesInAReconnect_data()
+    {
+        QTest::addColumn<bool>("isDnsTunnel");
+        QTest::newRow("XRay") << false;
+        QTest::newRow("DNS tunnel") << true;
+    }
+
+    void anAdapterThatNeverComesInAReconnect()
+    {
+        QFETCH(bool, isDnsTunnel);
+        const QJsonObject config = configuration("site.example", true);
+        XrayProtocol xray(config);
+        TestableDnstt dnstt(config);
+        VpnProtocol &protocol = isDnsTunnel ? static_cast<VpnProtocol &>(dnstt) : xray;
+        xray.setAdapterTimeout(1000);
+        dnstt.setAdapterTimeout(1000);
+        const auto start = [&]() { return isDnsTunnel ? dnstt.startInnerProtocol(config) : xray.start(); };
+        dnstt.answer();
+        QCOMPARE(start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(protocol.isConnected(), 20000);
+
+        bool isBlocked = false;
+        connect(&protocol, &VpnProtocol::trafficBlockedChanged, this, [&isBlocked](bool blocked) { isBlocked = blocked; });
+        const qsizetype before = m_world.calls().size();
+        m_world.isAdapterSilent = true;
+        protocol.stopForReconnect();
+        QCOMPARE(start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(protocol.connectionState(), Vpn::ConnectionState::Error, 10000);
+        QCOMPARE(protocol.lastError(), ErrorCode::TunnelActivationFailedTrafficBlocked);
+        QVERIFY(isBlocked);
+        QVERIFY(!firewallCallsAfter(before).contains("open"));
+        QVERIFY(!m_world.isXrayRunning());
+
+        protocol.stop();
+        QVERIFY(firewallCallsAfter(before).contains("open"));
+    }
+
+    void aReconnectBeforeTheNetworkIsBack_data()
+    {
+        QTest::addColumn<int>("vpnAdapterIndex");
+        QTest::newRow("the adapter of the tunnel is there") << 7;
+        QTest::newRow("it is missing too") << -1;
+    }
+
+    // Only the rules of the new tunnel end the block, so they must go in without a network adapter too.
+    void aReconnectBeforeTheNetworkIsBack()
+    {
+        QFETCH(int, vpnAdapterIndex);
+        XrayProtocol xray(configuration("site.example", true));
+        xray.setAdapters(3, 7);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QCOMPARE(m_world.count("rules of the tunnel, network adapter 3"), 1);
+
+        bool isBlocked = false;
+        connect(&xray, &VpnProtocol::trafficBlockedChanged, this, [&isBlocked](bool blocked) { isBlocked = blocked; });
+        QSignalSpy routed(&xray, &VpnProtocol::trafficRouted);
+        const qsizetype before = m_world.calls().size();
+        m_world.isServerThere = false;
+        xray.setAdapters(-1, vpnAdapterIndex);
+        xray.stopForReconnect();
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        if (vpnAdapterIndex == -1) {
+            QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+            QCOMPARE(xray.lastError(), ErrorCode::TunnelActivationFailedTrafficBlocked);
+            QVERIFY(isBlocked);
+            QCOMPARE(m_world.count("rules of the tunnel, network adapter -1"), 0);
+            QCOMPARE(firewallCallsAfter(before), QStringList({ "block", "deleteTun", "createTun", "block without limit", "deleteTun" }));
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(routed.count(), 1, 10000);
+            QTest::qWait(500);
+            QCOMPARE(m_world.count("rules of the tunnel, network adapter -1"), 1);
+            QVERIFY(xray.isWaitingForServer());
+            QVERIFY(xray.connectionState() != Vpn::ConnectionState::Error);
+            QVERIFY(!isBlocked);
+        }
+        QVERIFY(!firewallCallsAfter(before).contains("open"));
+        xray.stop();
+        QVERIFY(firewallCallsAfter(before).contains("open"));
     }
 
     void aLostTunnel_data()
