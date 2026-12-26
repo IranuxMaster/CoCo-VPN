@@ -133,6 +133,11 @@ Component.prototype.createOperations = function()
                                         "start=", "auto", "depend=", "BFE/nsi"],
                                         "UNDOEXECUTE", "cmd", "/c", pu_path + "post_uninstall.cmd");
 										
+        // Windows starts the service again when it ends unexpectedly. Here and not after the last page, which an
+        // installation from the command line does not have.
+        component.addElevatedOperation("Execute", "sc", "failure", serviceName(), "reset=", "86400",
+                                       "actions=", "restart/2000/restart/2000/restart/2000");
+
         component.addElevatedOperation("Execute", "cmd", "/c", pu_path + "post_install.cmd");
     } else if (runningOnMacOS()) {
         component.addElevatedOperation("Execute", "@TargetDir@/post_install.sh", "UNDOEXECUTE", "@TargetDir@/post_uninstall.sh");
@@ -158,9 +163,6 @@ Component.prototype.installationFinished = function()
 
             var status1 = installer.execute("net", ["start", serviceName()])
             console.log(("%1 started with status: %2 ").arg(serviceName()).arg(status1))
-
-            var status2 = installer.execute("sc", ["failure", serviceName(), "reset=", "100", "actions=", "restart/2000/restart/2000/restart/2000"])
-            console.log(("Changed settings for %1 with status: %2 ").arg(serviceName()).arg(status2))
 
         } else if (runningOnMacOS()) {
             command = "/Applications/" + appName() + ".app/Contents/MacOS/" + appName();

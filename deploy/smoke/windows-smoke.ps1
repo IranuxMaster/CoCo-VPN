@@ -124,6 +124,19 @@ if ($null -ne $service -and $service.Status -ne 'Running') {
 Check ($null -ne $service -and $service.Status -eq 'Running') "the Windows service $serviceName can run"
 $servicePath = (Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").PathName
 Check ($servicePath -eq "`"$($serviceExe.FullName)`"") "the path of the service is quoted ($servicePath)"
+$restarts = & sc.exe qfailure $serviceName | Out-String
+Check ([regex]::Matches($restarts, 'RESTART -- Delay = 2000').Count -eq 3) 'Windows is set to start the service again, three times after 2 seconds'
+Check ($restarts -match 'RESET_PERIOD[^\r\n]*:\s*86400\b') 'Windows counts such ends anew after a day without one'
+$old = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId
+$killed = Get-Date
+Stop-Process -Id $old -Force
+$new = 0
+for ($i = 0; $i -lt 30 -and $new -in 0, $old; $i++) { Start-Sleep -Seconds 1; $new = [int](Get-CimInstance Win32_Service -Filter "Name = '$serviceName'").ProcessId }
+Check ($new -notin 0, $old) 'Windows starts the service again after an unexpected end'
+# The tunnel rounds look for such ends in the same record.
+$record = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7031, 7034; StartTime = $killed } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'CoCo' })
+Check ($record.Count -gt 0) "Windows records such an end ($(($record | ForEach-Object { $_.Id }) -join ', '))"
+Start-Sleep -Seconds 3
 $driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
 Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
 
