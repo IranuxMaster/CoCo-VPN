@@ -27,8 +27,10 @@ class WindowsDaemon final : public Daemon {
   bool activate(const InterfaceConfig& config) override;
   bool deactivate(bool emitSignals = true) override;
   bool deactivateForReconnect() override;
+  void failActivation() override;
   bool isTrafficBlocked() const override;
   void clientsGone() override;
+  int appSplitTunnelState() const override;
 
   void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) override;
   void activateSplitTunnel(const InterfaceConfig& config, int vpnAdapterIndex = 0) override;
@@ -41,7 +43,10 @@ class WindowsDaemon final : public Daemon {
  private:
   void monitorBackendFailure();
   void handleActivationFailure();
+  void loseActivation(bool noAnswer = false);
+  bool hasHandshake() const;
   bool isKillSwitchActive() const;
+  void openSplitTunnel(const InterfaceConfig& config);
 
  private:
   enum State {
@@ -52,6 +57,7 @@ class WindowsDaemon final : public Daemon {
   int m_inetAdapterIndex = -1;
   bool m_activating = false;
   bool m_blockOnFailure = false;
+  bool m_hasSplitTunnelConflict = false;
   QStringList m_allowedDnsServers;
 
   std::unique_ptr<WireguardUtilsWindows> m_wgutils;

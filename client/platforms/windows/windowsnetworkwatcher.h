@@ -18,6 +18,7 @@ class WindowsNetworkWatcher final : public NetworkWatcherImpl {
   ~WindowsNetworkWatcher();
 
   void initialize() override;
+  void logState() const override;
 
  private:
   static void wlanCallback(PWLAN_NOTIFICATION_DATA data, PVOID context);

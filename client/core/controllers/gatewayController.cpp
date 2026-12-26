@@ -16,6 +16,7 @@
 
 #include "amneziaApplication.h"
 #include "core/repositories/secureAppSettingsRepository.h"
+#include "core/utils/amneziaApiPolicy.h"
 #include "core/utils/api/apiUtils.h"
 #include "core/utils/constants/apiKeys.h"
 #include "core/utils/networkUtilities.h"
@@ -205,6 +206,11 @@ GatewayController::DecryptionResult GatewayController::tryDecryptResponseBody(co
 
 ErrorCode GatewayController::post(const QString &endpoint, const QJsonObject apiPayload, QByteArray &responseBody)
 {
+    // CoCo: before prepareRequest, which looks up the host and opens the kill switch for it.
+    if (!amneziaApiPolicy::isApiEnabled) {
+        return ErrorCode::AmneziaApiDisabledError;
+    }
+
     EncryptedRequestData encRequestData = prepareRequest(endpoint, apiPayload);
     if (encRequestData.errorCode != ErrorCode::NoError) {
         return encRequestData.errorCode;
@@ -277,6 +283,12 @@ QFuture<QPair<ErrorCode, QByteArray>> GatewayController::postAsync(const QString
 {
     auto promise = QSharedPointer<QPromise<QPair<ErrorCode, QByteArray>>>::create();
     promise->start();
+
+    if (!amneziaApiPolicy::isApiEnabled) { // CoCo
+        promise->addResult(qMakePair(ErrorCode::AmneziaApiDisabledError, QByteArray()));
+        promise->finish();
+        return promise->future();
+    }
 
     EncryptedRequestData encRequestData = prepareRequest(endpoint, apiPayload);
     if (encRequestData.errorCode != ErrorCode::NoError) {

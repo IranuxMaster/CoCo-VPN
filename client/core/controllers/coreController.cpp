@@ -351,6 +351,10 @@ void CoreController::updateTranslator(const QLocale &locale)
         m_engine->retranslate();
     }
 
+    if (m_serversUiController) {
+        m_serversUiController->updateModel(); // CoCo: server descriptions hold translated text
+    }
+
     emit translationsUpdated();
     if (m_languageUiController) {
         emit websiteUrlChanged(m_languageUiController->getCurrentSiteUrl());

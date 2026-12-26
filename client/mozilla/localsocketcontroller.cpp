@@ -123,6 +123,12 @@ void LocalSocketController::daemonConnected() {
 }
 
 void LocalSocketController::activate(const QJsonObject &rawConfig) {
+  // CoCo: the service was restarted since the last connection.
+  if (m_daemonState == eReady &&
+      m_socket->state() == QLocalSocket::UnconnectedState) {
+    initializeInternal();
+  }
+
   QString protocolName = rawConfig.value("protocol").toString();
 
   int splitTunnelType = rawConfig.value("splitTunnelType").toInt();
@@ -280,6 +286,23 @@ void LocalSocketController::deactivate(bool reconnecting) {
   json.insert("reconnecting", reconnecting);
   write(json);
   emit disconnected();
+}
+
+void LocalSocketController::failActivation() {
+  if (m_daemonState != eReady ||
+      m_socket->state() != QLocalSocket::ConnectedState) {
+    // The service may still have an activation waiting to be read. This also
+    // ends any block; without a connection the service ends it by itself.
+    if (m_socket->state() == QLocalSocket::ConnectedState) {
+      write(QJsonObject{{"type", "deactivate"}});
+    }
+    emit activationFailed(false);
+    return;
+  }
+
+  QJsonObject json;
+  json.insert("type", "failActivation");
+  write(json);
 }
 
 void LocalSocketController::checkStatus() {
@@ -448,9 +471,15 @@ void LocalSocketController::parseCommand(const QByteArray& command) {
     return;
   }
 
+  if (type == "activated") {
+    emit activated();
+    return;
+  }
+
   if (type == "activationFailed") {
     logger.error() << "The service could not activate the tunnel";
-    emit activationFailed(obj.value("trafficBlocked").toBool());
+    emit activationFailed(obj.value("trafficBlocked").toBool(),
+                          obj.value("noAnswer").toBool());
     return;
   }
 

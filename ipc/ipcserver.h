@@ -1,6 +1,8 @@
 #ifndef IPCSERVER_H
 #define IPCSERVER_H
 
+#include <functional>
+
 #include <QLocalServer>
 #include <QObject>
 #include <QRemoteObjectNode>
@@ -17,6 +19,10 @@ class IpcServer : public IpcInterfaceSource
 {
 public:
     explicit IpcServer(QObject *parent = nullptr);
+
+    // CoCo: called when the app has switched the service's log on.
+    std::function<void()> onLogsEnabled;
+
     virtual int createPrivilegedProcess() override;
 
     virtual int routeAddList(const QString &gw, const QStringList &ips) override;
@@ -36,6 +42,8 @@ public:
     virtual bool disableAllTraffic() override;
     virtual bool addKillSwitchAllowedRange(QStringList ranges) override;
     virtual bool resetKillSwitchAllowedRange(QStringList ranges) override;
+    virtual bool allowDnsTunnel(const QString &resolverIp) override;
+    virtual bool blockForReconnect() override;
     virtual bool enablePeerTraffic(const QJsonObject &configStr) override;
     virtual bool enableKillSwitch(const QJsonObject &excludeAddr, int vpnAdapterIndex) override;
     virtual bool disableKillSwitch() override;
@@ -46,6 +54,8 @@ public:
     virtual bool xrayStop() override;
     virtual bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) override;
     virtual bool stopNetworkCheck() override;
+    virtual bool isAmneziaVpnConnected() override;
+    virtual int appSplitTunnelState() override;
 
 private:
     int m_localpid = 0;

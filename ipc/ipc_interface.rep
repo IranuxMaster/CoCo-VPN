@@ -33,6 +33,8 @@ class IpcInterface
     SLOT( bool refreshKillSwitch( bool enabled ) );
     SLOT( bool addKillSwitchAllowedRange( const QStringList ranges ) );
     SLOT( bool resetKillSwitchAllowedRange( const QStringList ranges ) );
+    SLOT( bool allowDnsTunnel( const QString &resolverIp ) ); // CoCo: until disableKillSwitch()
+    SLOT( bool blockForReconnect() ); // CoCo: until enablePeerTraffic() or disableKillSwitch(), and never for long
     SLOT( bool enablePeerTraffic( const QJsonObject &configStr) );
     SLOT( bool enableKillSwitch( const QJsonObject &excludeAddr, int vpnAdapterIndex) );
     SLOT( bool updateResolvers(const QString& ifname, const QList<QHostAddress>& resolvers) );
@@ -43,6 +45,10 @@ class IpcInterface
 
     SLOT( bool startNetworkCheck(const QString& serverIpv4Gateway, const QString& deviceIpv4Address) );
     SLOT( bool stopNetworkCheck() );
+
+    // CoCo, for an app that shares the PC with AmneziaVPN
+    SLOT( bool isAmneziaVpnConnected() );
+    SLOT( int appSplitTunnelState() ); // Daemon::AppSplitTunnelState
 
     SIGNAL( connectionLose() );
     SIGNAL( wakeup() );

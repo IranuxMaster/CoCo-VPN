@@ -25,7 +25,11 @@ public static class PowerWindows {
     $windows = [PowerWindows]::Of($ServicePid)
     $result = "windows: $($windows.Count)"
     # WM_POWERBROADCAST with PBT_APMRESUMEAUTOMATIC
-    if ($Resume -and $windows.Count -gt 0) { $result += ", sent: $([PowerWindows]::PostMessageW($windows[0], 0x218, [IntPtr]18, [IntPtr]::Zero))" }
+    # Twice, because the notice can come both directly and as a broadcast. The app must reconnect once.
+    if ($Resume -and $windows.Count -gt 0) {
+        $sent = 1..2 | ForEach-Object { [PowerWindows]::PostMessageW($windows[0], 0x218, [IntPtr]18, [IntPtr]::Zero) }
+        $result += ", sent: $($sent -join ' ')"
+    }
 } catch { $result = "error: $($_.Exception.Message)" }
 Set-Content -LiteralPath "$Out.tmp" -Value $result
 Move-Item -LiteralPath "$Out.tmp" -Destination $Out -Force

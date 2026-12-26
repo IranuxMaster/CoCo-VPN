@@ -77,3 +77,49 @@ void AppSplitTunnelingUiController::updateModel()
     m_appSplitTunnelingModel->updateModel(m_appSplitTunnelingController->getApps());
 }
 
+QString AppSplitTunnelingUiController::unavailableNotice() const
+{
+    switch (m_state) {
+    case AppSplitTunnelingController::State::Available: return QString();
+    case AppSplitTunnelingController::State::TakenByOtherVpn:
+        return m_isConnected
+                ? tr("Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. You are connected and all apps go through the VPN. To use this option, remove that app.")
+                : tr("Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. When you connect, all apps go through the VPN. To use this option, remove that app.");
+    case AppSplitTunnelingController::State::Unavailable: break;
+    }
+    return m_isConnected ? tr("Choosing apps does not work right now. You are connected and all apps go through the VPN.")
+                         : tr("Choosing apps does not work right now. When you connect, all apps go through the VPN.");
+}
+
+void AppSplitTunnelingUiController::refreshState()
+{
+    m_appSplitTunnelingController->requestState(this, [this](AppSplitTunnelingController::State state) { setState(state); });
+}
+
+void AppSplitTunnelingUiController::onConnectionStateChanged(Vpn::ConnectionState state)
+{
+    const bool isConnected = state == Vpn::ConnectionState::Connected;
+    if (m_isConnected == isConnected) {
+        return;
+    }
+    m_isConnected = isConnected;
+    emit unavailableNoticeChanged();
+    if (isConnected && isSplitTunnelingEnabled() && !m_appSplitTunnelingController->getApps().isEmpty()) {
+        refreshState();
+    }
+}
+
+void AppSplitTunnelingUiController::setState(AppSplitTunnelingController::State state)
+{
+    if (m_state != state) {
+        m_state = state;
+        emit unavailableNoticeChanged();
+    }
+
+    if (state == AppSplitTunnelingController::State::Available) {
+        m_isNoticeShown = false;
+    } else if (m_isConnected && !m_isNoticeShown && isSplitTunnelingEnabled() && !m_appSplitTunnelingController->getApps().isEmpty()) {
+        m_isNoticeShown = true;
+        emit unavailableNoticeRaised(unavailableNotice());
+    }
+}

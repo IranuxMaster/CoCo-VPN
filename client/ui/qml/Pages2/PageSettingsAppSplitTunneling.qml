@@ -23,6 +23,7 @@ PageType {
     property bool pageEnabled
 
     Component.onCompleted: {
+        AppSplitTunnelingController.refreshState()
         if (ConnectionController.isConnected) {
             PageController.showNotificationMessage(qsTr("Cannot change split tunneling settings during active connection"))
             root.pageEnabled = false
@@ -155,6 +156,20 @@ PageType {
             iconPath: "qrc:/images/controls/alert-circle.svg"
 
             visible: (Qt.platform.os === "windows") && root.pageEnabled
+        }
+
+        WarningType {
+            objectName: "appSplitTunnelingUnavailableNotice"
+
+            Layout.fillWidth: true
+            Layout.topMargin: 8
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+
+            textString: AppSplitTunnelingController.unavailableNotice
+            iconPath: "qrc:/images/controls/alert-circle.svg"
+
+            visible: textString !== ""
         }
     }
 

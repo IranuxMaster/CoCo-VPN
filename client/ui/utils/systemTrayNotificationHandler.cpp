@@ -52,6 +52,11 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     m_systemTrayIcon.show();
     connect(&m_systemTrayIcon, &QSystemTrayIcon::activated, this,
             &SystemTrayNotificationHandler::onTrayActivated);
+    connect(&m_systemTrayIcon, &QSystemTrayIcon::messageClicked, this, [this]() {
+        if (m_lastMessage == TrafficBlocked) {
+            emit raiseRequested();
+        }
+    });
     m_systemTrayIcon.setContextMenu(&m_menu);
 #endif
     setTrayState(Vpn::ConnectionState::Disconnected);
@@ -68,6 +73,12 @@ void SystemTrayNotificationHandler::setConnectionState(Vpn::ConnectionState stat
 {
     setTrayState(state);
     NotificationHandler::setConnectionState(state);
+}
+
+void SystemTrayNotificationHandler::setTrafficBlocked(bool blocked)
+{
+    NotificationHandler::setTrafficBlocked(blocked);
+    m_trayActionDisconnect->setEnabled(blocked || !m_trayActionConnect->isEnabled());
 }
 
 void SystemTrayNotificationHandler::onTranslationsUpdated()
@@ -147,6 +158,11 @@ void SystemTrayNotificationHandler::setTrayState(Vpn::ConnectionState state)
         m_trayActionConnect->setEnabled(false);
         m_trayActionDisconnect->setEnabled(true);
         setTrayIcon(QString(resourcesPath).arg(DisconnectedTrayIconName));
+    }
+
+    if (m_trafficBlocked) {
+        // Disconnecting is a way to end the block.
+        m_trayActionDisconnect->setEnabled(true);
     }
 
     //#ifdef Q_OS_MAC

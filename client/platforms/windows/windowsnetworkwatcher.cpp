@@ -135,6 +135,14 @@ void WindowsNetworkWatcher::watchPower() {
   logger.debug() << "Watching for wake-ups";
 }
 
+void WindowsNetworkWatcher::logState() const {
+  if (m_powerNotification) {
+    logger.info() << "The notice for wake-ups is registered";
+  } else {
+    logger.warning() << "The notice for wake-ups is not registered";
+  }
+}
+
 void WindowsNetworkWatcher::onResumed() {
   logger.debug() << "The computer woke up";
   m_wakeupTimer.start(wakeupDelayMsec);

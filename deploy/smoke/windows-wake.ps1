@@ -22,6 +22,17 @@ function Invoke-PowerWindow([switch]$Resume) {
 
 function Get-TunnelProcessId { [int](Get-CimInstance Win32_Service -Filter "$tunnelServiceFilter AND State = 'Running'" | Select-Object -First 1).ProcessId }
 
+# How often the service's log says that Windows will tell it about a wake-up. It says so when the app has switched the log on.
+function Get-WakeUpLogLineCount([int]$wanted) {
+    $lines = 0
+    for ($i = 0; $i -lt 20 -and $lines -lt $wanted; $i++) {
+        if ($i) { Start-Sleep -Milliseconds 500 }
+        $lines = @(Get-ChildItem -LiteralPath $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue |
+            ForEach-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'The notice for wake-ups is registered' }).Count
+    }
+    return $lines
+}
+
 # After the round of the app, which imported the first server.
 function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$port) {
     Note "Tunnel round: $name"
@@ -37,23 +48,40 @@ function Test-WakeUp([string]$name, [string]$peerExe, [string]$localIp, [int]$po
         $lines += $config.awg.PSObject.Properties | ForEach-Object { "$($_.Name) = $($_.Value)" }
         $lines += @('[Peer]', "PublicKey = $($config.peerPublicKey)", "PresharedKey = $($config.presharedKey)",
             "AllowedIPs = $($config.peerIp)/32", "Endpoint = ${localIp}:$($config.port)", 'PersistentKeepalive = 25')
+        # An earlier round leaves the app in Persian; the texts below are English.
+        $settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
+        if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
+        @{ appLanguage = 'en_US'; saveLogs = 'true'; logEnableDate = (Get-Date -Format s) }.GetEnumerator() |
+            ForEach-Object { New-ItemProperty -LiteralPath $settings -Name $_.Key -PropertyType String -Value $_.Value -Force | Out-Null }
+        $logged = Get-WakeUpLogLineCount 1
         $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
         $start.WorkingDirectory = $InstallRoot
         @('--import', ($lines -join "`n"), '--connect', '1') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: the app connected"
+        Check ((Get-WakeUpLogLineCount ($logged + 1)) -gt $logged) "${name}: the service's log says that the notice is registered"
         Start-Sleep -Seconds 3
         $before = Get-TunnelProcessId
 
         $answer = Invoke-PowerWindow -Resume
-        Check ($answer -eq 'windows: 1, sent: True') "${name}: the service has its window for wake-up notices ($answer)"
-        for ($i = 0; $i -lt 60 -and (Get-TunnelProcessId) -in 0, $before; $i++) { Start-Sleep -Milliseconds 500 }
-        Check ($before -ne 0 -and (Get-TunnelProcessId) -notin 0, $before) "${name}: the app started the tunnel again"
+        Check ($answer -eq 'windows: 1, sent: True True') "${name}: the service has its window for wake-up notices ($answer)"
+        # Every start of the tunnel has a process of its own. Watched for long enough to see a second reconnect.
+        $tunnels = @()
+        for ($i = 0; $i -lt 50; $i++) { $tunnels += @(Get-TunnelProcessId | Where-Object { $_ -notin 0, $before }); Start-Sleep -Milliseconds 300 }
+        $tunnels = @($tunnels | Sort-Object -Unique)
+        Check ($before -ne 0 -and $tunnels.Count -eq 1) "${name}: the app started the tunnel again, once (new tunnels: $($tunnels.Count))"
         Check ((Get-TunnelPage $config.peerIp 20) -eq $config.token) "${name}: a page was fetched through the new tunnel"
         Check (-not $app.HasExited) "${name}: the app is still running"
         Check (Invoke-AppButton $app 'Connected') "${name}: the app shows that it is connected, and can be disconnected"
         Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
         Check (Wait-Lookup 10) "${name}: names can be looked up after that"
+
+        $app.Kill(); $app.WaitForExit()
+        $logged = Get-WakeUpLogLineCount 1
+        Restart-Service -Name $serviceName -Force
+        $start.ArgumentList.Clear()
+        $app = [System.Diagnostics.Process]::Start($start)
+        Check ((Get-WakeUpLogLineCount ($logged + 1)) -gt $logged) "${name}: it says so again after the service has started again"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {

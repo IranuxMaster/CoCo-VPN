@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QHostInfo>
 #include <QJsonObject>
+#include <QNetworkInterface>
 #include <QObject>
 #include <QSharedPointer>
 #include <QString>
@@ -49,10 +50,18 @@ VpnConnection::VpnConnection(SecureServersRepository* serversRepository, SecureA
       m_appSettingsRepository(appSettingsRepository),
       m_checkTimer(this),
       m_pendingTimer(this),
-      m_connectionState(Vpn::ConnectionState::Disconnected)
+      m_connectionState(Vpn::ConnectionState::Disconnected),
+      m_uplinkTimer(this),
+      m_amneziaVpnTimer(this)
 {
     m_pendingTimer.setSingleShot(true);
     connect(&m_pendingTimer, &QTimer::timeout, this, &VpnConnection::runPending);
+
+    m_uplinkTimer.setInterval(5000);
+    connect(&m_uplinkTimer, &QTimer::timeout, this, &VpnConnection::checkUplink);
+
+    m_amneziaVpnTimer.setInterval(5000);
+    connect(&m_amneziaVpnTimer, &QTimer::timeout, this, &VpnConnection::requestAmneziaVpnState);
 
 #if defined(Q_OS_IOS) || defined(MACOS_NE)
     m_checkTimer.setInterval(1000);
@@ -218,6 +227,17 @@ void VpnConnection::setRepositories(SecureServersRepository* serversRepository, 
 {
     m_serversRepository = serversRepository;
     m_appSettingsRepository = appSettingsRepository;
+
+    if (m_serversRepository) {
+        connect(m_serversRepository, &SecureServersRepository::defaultServerChanged, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverEdited, this, &VpnConnection::onServerChange);
+        connect(m_serversRepository, &SecureServersRepository::serverRemoved, this, &VpnConnection::onServerChange);
+    }
+}
+
+void VpnConnection::onServerChange()
+{
+    m_hasServerChange = true;
 }
 
 void VpnConnection::addSitesRoutes(const QString &gw, amnezia::RouteMode mode)
@@ -324,6 +344,10 @@ ErrorCode VpnConnection::lastError() const
     return ErrorCode::AndroidError;
 #endif
 
+    if (m_refusal != ErrorCode::NoError) {
+        return m_refusal;
+    }
+
     if (m_vpnProtocol.isNull()) {
         return ErrorCode::InternalError;
     }
@@ -338,6 +362,7 @@ Vpn::ConnectionState VpnConnection::connectionState() const
 
 void VpnConnection::connectToVpn(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    m_hasServerChange = false;
     if (isBusy()) {
         showState(Vpn::ConnectionState::Connecting);
     }
@@ -399,6 +424,25 @@ void VpnConnection::onProtocolError(ErrorCode error)
 
 void VpnConnection::doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration)
 {
+    m_refusal = ErrorCode::NoError;
+    showState(Vpn::ConnectionState::Connecting);
+    const bool isRefused = isAmneziaVpnConnected();
+    // The question runs the event loop, so the user may have cancelled meanwhile.
+    if (m_pendingAction) {
+        return;
+    }
+    if (isRefused) {
+        // A block that a lost connection left stays until the user disconnects.
+        if (!m_trafficBlocked && m_vpnProtocol) {
+            doDisconnect();
+        }
+        if (!m_pendingAction) {
+            refuseConnection(ErrorCode::AmneziaVpnConnected);
+        }
+        return;
+    }
+    setBesideAmneziaVpn(false);
+
     if (!m_appSettingsRepository || !m_serversRepository) {
         qCritical() << "VpnConnection::connectToVpn: repositories not initialized";
         setConnectionState(Vpn::ConnectionState::Error);
@@ -481,10 +525,7 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
     if (m_pendingAction) {
         return;
     }
-    if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
-        setConnectionState(Vpn::ConnectionState::Error);
-        onProtocolError(err);
-    }
+    startProtocol();
 }
 
 void VpnConnection::createProtocolConnections()
@@ -492,6 +533,7 @@ void VpnConnection::createProtocolConnections()
     connect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
     connect(m_vpnProtocol.data(), &VpnProtocol::connectionStateChanged, this, &VpnConnection::setConnectionState);
     connect(m_vpnProtocol.data(), &VpnProtocol::trafficBlockedChanged, this, &VpnConnection::setTrafficBlocked);
+    connect(m_vpnProtocol.data(), &VpnProtocol::trafficRouted, this, &VpnConnection::onTrafficRouted);
     connect(m_vpnProtocol.data(), SIGNAL(bytesChanged(quint64, quint64)), this, SLOT(onBytesChanged(quint64, quint64)));
 
 #ifdef AMNEZIA_DESKTOP
@@ -665,40 +707,237 @@ QString VpnConnection::bytesPerSecToText(quint64 bytes)
     return QString("%1 %2").arg(QString::number(mbps, 'f', 2)).arg(tr("Mbps")); // Mbit/s
 }
 
+bool VpnConnection::canReconnect() const
+{
+    // A lost connection that left traffic blocked is tried again, until the user disconnects. The user interface turns
+    // "Error" into "Disconnected" after showing the message.
+    const bool isLost = m_trafficBlocked && !m_hasServerChange
+            && (m_connectionState == Vpn::ConnectionState::Error || m_connectionState == Vpn::ConnectionState::Disconnected);
+    return m_connectionState == Vpn::ConnectionState::Connected || isLost || isReconnectWaiting();
+}
+
+// The tunnel is up, but its server has not answered since the reconnect.
+bool VpnConnection::isReconnectWaiting() const
+{
+    return m_connectionState == Vpn::ConnectionState::Reconnecting && m_vpnProtocol && m_vpnProtocol->isWaitingForServer();
+}
+
+QString VpnConnection::uplink() const
+{
+#ifdef AMNEZIA_DESKTOP
+    const auto [gateway, adapter] = NetworkUtilities::getGatewayAndIface();
+    if (gateway.isEmpty() || !adapter.isValid() || (m_vpnProtocol && gateway == m_vpnProtocol->vpnGateway())) {
+        return {};
+    }
+    // Without another network the route found may be the one through this very connection.
+    const auto addresses = adapter.addressEntries();
+    for (const QNetworkAddressEntry &entry : addresses) {
+        if (m_vpnProtocol && entry.ip().toString() == m_vpnProtocol->vpnLocalAddress()) {
+            return {};
+        }
+    }
+    return QStringLiteral("%1 %2").arg(QString::number(adapter.index()), gateway);
+#else
+    return {};
+#endif
+}
+
+// XRay stays on the adapter it was started with, and the DNS tunnel on the resolver, so a reconnect that began on another
+// network, or before there was one, would wait for ever.
+void VpnConnection::checkUplink()
+{
+    if (m_connectionState != Vpn::ConnectionState::Reconnecting) {
+        m_uplinkTimer.stop();
+        return;
+    }
+    // After a skipped reconnect AmneziaVPN decides when to go on (onAmneziaVpnState).
+    if (isBusy() || !isReconnectWaiting() || m_hasSkippedReconnect) {
+        return;
+    }
+    const QString current = uplink();
+    const bool isSteady = current == m_lastUplink;
+    m_lastUplink = current;
+    if (current.isEmpty()) {
+        m_startUplink.clear(); // routes are lost with the network, so its return counts as a change
+    } else if (isSteady && current != m_startUplink) {
+        qDebug() << "The network has changed while the reconnect waits for the server";
+        reconnectToVpn();
+    }
+}
+
 void VpnConnection::reconnectToVpn() {
     if (m_vpnProtocol.isNull())
         return;
 
     if (isBusy()) {
         // The network has changed while a handler of the protocol waits: the signal comes only once, so look again.
-        if (m_operation == Operation::None && !m_pendingAction && m_connectionState == Vpn::ConnectionState::Connected) {
+        if (m_operation == Operation::None && !m_pendingAction && canReconnect()) {
             QTimer::singleShot(pendingRetryMsec, this, &VpnConnection::reconnectToVpn);
         }
         return;
     }
 
-    if (m_connectionState != Vpn::ConnectionState::Connected) {
+    if (!canReconnect()) {
         qWarning() << QString("Reconnect triggered on %1 during inappropriate state: %2; ignoring slot")
                               .arg(QMetaEnum::fromType<Vpn::ConnectionState>().valueToKey(m_connectionState));
         return;
     }
+
+    bool isBeside = false;
+    // The question runs the event loop, so requests that arrive meanwhile have to wait.
+    run(Operation::StateChange, [this, &isBeside] { isBeside = isAmneziaVpnConnected(); });
+    if (m_pendingAction || m_vpnProtocol.isNull() || !canReconnect()) {
+        return;
+    }
+    if (isBeside) {
+        qWarning() << "Reconnect skipped: AmneziaVPN is connected";
+        m_hasSkippedReconnect = true;
+        onAmneziaVpnState(true);
+        return;
+    }
+    setBesideAmneziaVpn(false);
+    m_refusal = ErrorCode::NoError;
 
     qDebug() << "Reconnect triggered. Reconnecting to the server";
 
     run(Operation::Reconnect, [this] { doReconnect(); });
 }
 
+void VpnConnection::startProtocol()
+{
+    const ErrorCode error = m_vpnProtocol->start();
+    if (error == ErrorCode::NoError) {
+        return;
+    }
+    // The page reads its message from the protocol, and some protocols only return the reason.
+    if (m_vpnProtocol->lastError() != error) {
+        m_vpnProtocol->setLastError(error);
+    }
+    if (m_connectionState != Vpn::ConnectionState::Error) {
+        setConnectionState(Vpn::ConnectionState::Error);
+    }
+    onProtocolError(error);
+}
+
 void VpnConnection::doReconnect()
 {
     m_hasFailed = false;
+    const bool wasWaiting = isReconnectWaiting();
     setConnectionState(Vpn::ConnectionState::Reconnecting);
     m_vpnProtocol->stopForReconnect();
+    if (wasWaiting) {
+        // The protocol was not "Connected", so its stop reports nothing, but the routes are there.
+        onConnectionStateChanged(Vpn::ConnectionState::Disconnected);
+    }
+    m_startUplink = uplink();
+    m_lastUplink = m_startUplink;
+    m_uplinkTimer.start();
     if (m_pendingAction || m_hasFailed) {
         return;
     }
-    if (ErrorCode err = m_vpnProtocol->start(); err != ErrorCode::NoError) {
-        setConnectionState(Vpn::ConnectionState::Error);
-        onProtocolError(err);
+    startProtocol();
+}
+
+bool VpnConnection::isAmneziaVpnConnected() const
+{
+#ifdef Q_OS_WIN
+    return IpcClient::withInterface([](QSharedPointer<IpcInterfaceReplica> iface) -> bool {
+        QRemoteObjectPendingReply<bool> reply = iface->isAmneziaVpnConnected();
+        return reply.waitForFinished(2000) && reply.returnValue();
+    });
+#else
+    return false;
+#endif
+}
+
+bool VpnConnection::isKillSwitchEnabled() const
+{
+    return m_appSettingsRepository && m_appSettingsRepository->isKillSwitchEnabled();
+}
+
+void VpnConnection::refuseConnection(ErrorCode reason)
+{
+    m_refusal = reason;
+    setConnectionState(Vpn::ConnectionState::Error);
+}
+
+void VpnConnection::requestAmneziaVpnState()
+{
+#ifdef Q_OS_WIN
+    IpcClient::withInterface([this](QSharedPointer<IpcInterfaceReplica> iface) {
+        auto *watcher = new QRemoteObjectPendingCallWatcher(iface->isAmneziaVpnConnected(), this);
+        connect(watcher, &QRemoteObjectPendingCallWatcher::finished, this, [this](QRemoteObjectPendingCallWatcher *call) {
+            if (call->error() == QRemoteObjectPendingCall::NoError) {
+                onAmneziaVpnState(call->returnValue().toBool());
+            }
+            call->deleteLater();
+        });
+    });
+#endif
+}
+
+void VpnConnection::updateAmneziaVpnWatch()
+{
+    if (m_connectionState == Vpn::ConnectionState::Disconnected && !m_trafficBlocked) {
+        setBesideAmneziaVpn(false);
+    }
+#ifdef Q_OS_WIN
+    // Also while a start or a reconnect waits for its server.
+    const bool isNeeded = m_connectionState == Vpn::ConnectionState::Connected
+            || m_connectionState == Vpn::ConnectionState::Connecting
+            || m_connectionState == Vpn::ConnectionState::Reconnecting || m_trafficBlocked;
+    if (isNeeded != m_amneziaVpnTimer.isActive()) {
+        isNeeded ? m_amneziaVpnTimer.start() : m_amneziaVpnTimer.stop();
+    }
+#endif
+}
+
+void VpnConnection::setBesideAmneziaVpn(bool isBeside)
+{
+    if (!isBeside) {
+        m_hasSkippedReconnect = false;
+    }
+    if (m_isBesideAmneziaVpn != isBeside) {
+        m_isBesideAmneziaVpn = isBeside;
+        emit besideAmneziaVpnChanged(isBeside);
+    }
+}
+
+void VpnConnection::onAmneziaVpnState(bool isConnected)
+{
+    const bool isUp = m_connectionState == Vpn::ConnectionState::Connected || isReconnectWaiting();
+    const bool isStarting = m_connectionState == Vpn::ConnectionState::Connecting && !m_trafficBlocked && m_vpnProtocol
+            && m_vpnProtocol->isWaitingForServer();
+    // The timer asks again, so a busy moment is simply passed over.
+    if (isBusy() || m_vpnProtocol.isNull() || (!isUp && !isStarting && !m_trafficBlocked)) {
+        return;
+    }
+
+    if (!isConnected) {
+        const bool isReconnectDue = m_hasSkippedReconnect;
+        setBesideAmneziaVpn(false);
+        if (isReconnectDue) {
+            reconnectToVpn();
+        }
+        return;
+    }
+
+    // A first connection protects nothing yet while it waits for its server, so the kill switch does not matter there.
+    if (isStarting || (isUp && !isKillSwitchEnabled())) {
+        run(Operation::Disconnect, [this, isStarting] {
+            doDisconnect();
+            if (!m_pendingAction) {
+                refuseConnection(isStarting ? ErrorCode::AmneziaVpnConnected : ErrorCode::DisconnectedForAmneziaVpn);
+            }
+        });
+        return;
+    }
+
+    // Ending the connection would open the internet, which the kill switch promises not to do.
+    const bool isNew = !m_isBesideAmneziaVpn;
+    setBesideAmneziaVpn(true);
+    if (isNew && isUp) {
+        emit keptBesideAmneziaVpn();
     }
 }
 
@@ -779,6 +1018,7 @@ void VpnConnection::setTrafficBlocked(bool blocked)
 {
     if (m_trafficBlocked != blocked) {
         m_trafficBlocked = blocked;
+        updateAmneziaVpnWatch();
         emit trafficBlockedChanged(blocked);
     }
 }
@@ -790,6 +1030,32 @@ void VpnConnection::setConnectionState(Vpn::ConnectionState state) {
     } else {
         applyConnectionState(state);
     }
+}
+
+// The routes of "Connected" are needed from here on: without them the sites of split tunnelling would go around the VPN
+// while the reconnect waits for the server.
+void VpnConnection::onTrafficRouted()
+{
+    const auto setRoutes = [this] {
+        onConnectionStateChanged(Vpn::ConnectionState::Connected);
+        m_isTrafficRouted = true;
+    };
+    if (m_operation == Operation::None) {
+        run(Operation::StateChange, setRoutes);
+    } else {
+        setRoutes();
+    }
+}
+
+// Names of sites could not be looked up through the tunnel before its server answered.
+void VpnConnection::refreshSiteRoutes()
+{
+#ifdef AMNEZIA_DESKTOP
+    if (m_vpnProtocol && m_appSettingsRepository && m_appSettingsRepository->isSitesSplitTunnelingEnabled()) {
+        const RouteMode mode = m_appSettingsRepository->routeMode();
+        addSitesRoutes(mode == RouteMode::VpnOnlyForwardSites ? m_vpnProtocol->vpnGateway() : m_vpnProtocol->routeGateway(), mode);
+    }
+#endif
 }
 
 void VpnConnection::applyConnectionState(Vpn::ConnectionState state)
@@ -806,7 +1072,12 @@ void VpnConnection::applyConnectionState(Vpn::ConnectionState state)
     }
     const quint64 number = m_stateNumber;
 
-    onConnectionStateChanged(state);
+    const bool isRouted = std::exchange(m_isTrafficRouted, false);
+    if (isRouted && state == Vpn::ConnectionState::Connected) {
+        refreshSiteRoutes();
+    } else {
+        onConnectionStateChanged(state);
+    }
 
     // A newer state may have arrived meanwhile. An error stays the last word: the page shows its message.
     if (isHidden || (number != m_stateNumber && state != Vpn::Error))
@@ -820,5 +1091,6 @@ void VpnConnection::applyConnectionState(Vpn::ConnectionState state)
         return;
 
     m_connectionState = state;
+    updateAmneziaVpnWatch();
     emit connectionStateChanged(state);
 }

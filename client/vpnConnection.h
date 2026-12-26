@@ -65,6 +65,10 @@ signals:
     void connectionStateChanged(Vpn::ConnectionState state);
     void vpnProtocolError(amnezia::ErrorCode error);
     void trafficBlockedChanged(bool blocked);
+    // CoCo: AmneziaVPN is connected too, while this connection is up or its traffic is blocked.
+    void besideAmneziaVpnChanged(bool isBeside);
+    // CoCo: the same, once, when it happens to a connection that is kept because of the kill switch.
+    void keptBesideAmneziaVpn();
 
     void serviceIsNotReady();
 
@@ -74,6 +78,16 @@ protected slots:
 
 protected:
     QSharedPointer<VpnProtocol> m_vpnProtocol;
+    void setTrafficBlocked(bool blocked);
+    void onTrafficRouted();
+    void onServerChange();
+    // CoCo: AmneziaVPN shares network adapters with this app, so only one of the two may be connected.
+    virtual bool isAmneziaVpnConnected() const;
+    virtual bool isKillSwitchEnabled() const;
+    void onAmneziaVpnState(bool isConnected);
+    // CoCo: the network adapter and gateway this computer uses without the VPN, empty when there is none.
+    virtual QString uplink() const;
+    void checkUplink();
 
 private:
     SecureServersRepository* m_serversRepository;
@@ -105,7 +119,11 @@ private:
    std::function<void()> m_pendingAction;
    quint64 m_stateNumber = 0;
    bool m_hasFailed = false; // an error was reported since the reconnect began
+   // The user changed the servers since the last connect, so a lost connection is not restored by itself.
+   bool m_hasServerChange = false;
    bool isBusy() const;
+   bool canReconnect() const;
+   bool isReconnectWaiting() const;
    void request(Operation operation, const std::function<void()> &action);
    void run(Operation operation, const std::function<void()> &action);
    void runPending();
@@ -113,13 +131,31 @@ private:
    void doConnect(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration);
    void doDisconnect();
    void doReconnect();
+   void startProtocol();
+   void refreshSiteRoutes();
+   bool m_isTrafficRouted = false; // onTrafficRouted() has done the work of "Connected" already
+
+   // While a reconnect waits for its server, the network may change without a signal, or have changed during the start.
+   QTimer m_uplinkTimer;
+   QString m_startUplink; // the one the protocol was started with
+   QString m_lastUplink; // the one seen last
 
    void applyConnectionState(Vpn::ConnectionState state);
    void showState(Vpn::ConnectionState state);
    void onProtocolError(amnezia::ErrorCode error);
 
    bool m_trafficBlocked = false;
-   void setTrafficBlocked(bool blocked);
+
+   ErrorCode m_refusal = ErrorCode::NoError; // why no connection was tried; the protocol does not know it
+   void refuseConnection(ErrorCode reason);
+
+   // Asks again and again whether AmneziaVPN has connected meanwhile: Windows does not report it.
+   QTimer m_amneziaVpnTimer;
+   bool m_isBesideAmneziaVpn = false;
+   bool m_hasSkippedReconnect = false;
+   void requestAmneziaVpnState();
+   void updateAmneziaVpnWatch();
+   void setBesideAmneziaVpn(bool isBeside);
 
    QString m_lastHostName;
    QString m_lastHostAddress;

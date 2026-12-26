@@ -68,6 +68,8 @@ signals:
     void openConnectionRequested(const QString &serverId, DockerContainer container, const QJsonObject &vpnConfiguration);
     void closeConnectionRequested();
     void trafficBlockedChanged(bool blocked);
+    void besideAmneziaVpnChanged(bool isBeside);
+    void keptBesideAmneziaVpn();
     void killSwitchModeChangedRequested(bool enabled);
 
 #ifdef Q_OS_ANDROID

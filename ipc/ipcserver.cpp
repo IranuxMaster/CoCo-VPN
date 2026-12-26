@@ -20,6 +20,8 @@
 
 #ifdef Q_OS_WIN
     #include "tapcontroller_win.h"
+    #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
+    #include "../client/platforms/windows/daemon/windowsdaemon.h"
 #endif
 
 
@@ -216,6 +218,9 @@ void IpcServer::setLogsEnabled(bool enabled)
 
     if (enabled) {
         Logger::init(true);
+        if (onLogsEnabled) {
+            onLogsEnabled();
+        }
     } else {
         Logger::deInit();
     }
@@ -257,6 +262,24 @@ bool IpcServer::addKillSwitchAllowedRange(QStringList ranges)
 #endif
 
     return KillSwitch::instance()->addAllowedRange(ranges);
+}
+
+bool IpcServer::allowDnsTunnel(const QString &resolverIp)
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::allowDnsTunnel";
+#endif
+
+    return KillSwitch::instance()->allowDnsTunnel(resolverIp);
+}
+
+bool IpcServer::blockForReconnect()
+{
+#ifdef MZ_DEBUG
+    qDebug() << "IpcServer::blockForReconnect";
+#endif
+
+    return KillSwitch::instance()->blockForReconnect();
 }
 
 bool IpcServer::disableAllTraffic()
@@ -320,4 +343,22 @@ bool IpcServer::xrayStop()
 #endif
 
     return Xray::getInstance().stopXray();
+}
+
+bool IpcServer::isAmneziaVpnConnected()
+{
+#ifdef Q_OS_WIN
+    return AmneziaVpnWatch::isConnected();
+#else
+    return false;
+#endif
+}
+
+int IpcServer::appSplitTunnelState()
+{
+#ifdef Q_OS_WIN
+    return WindowsDaemon::instance()->appSplitTunnelState();
+#else
+    return 0;
+#endif
 }

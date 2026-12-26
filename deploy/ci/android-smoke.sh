@@ -63,6 +63,13 @@ wait_for_boot() {
 # The process id of the app itself, not of its VPN service processes.
 app_pid() { adb shell pidof "$PACKAGE" | tr -d '\r' || true; }
 
+# The number of lines of the app's libraries that hold a text, stored with one or with two bytes per character.
+library_lines() {
+    local one=${1//./\\.} two
+    two=$(printf '%s' "$1" | sed 's/\./\\./g; s/[^\]/&\\x00/g; s/\\x00$//')
+    unzip -p "$APK" 'lib/*.so' | LC_ALL=C grep -acP "$one|$two" || true
+}
+
 # The app is still the same process, in front, and has not crashed.
 check_app() {
     [ "$(app_pid)" = "$PID" ] || fail "The app stopped or restarted"
@@ -101,7 +108,11 @@ wait_for_text() {
     for _ in $(seq 10); do
         sleep 3
         adb exec-out screencap -p > "$EVIDENCE/$name.png"
-        tesseract "$EVIDENCE/$name.png" - -l fas+eng > "$EVIDENCE/$name.txt" 2> /dev/null
+        # Read twice: with English allowed, a short Persian word can come out as Latin letters.
+        : > "$EVIDENCE/$name.txt"
+        for language in fas fas+eng; do
+            tesseract "$EVIDENCE/$name.png" - -l "$language" >> "$EVIDENCE/$name.txt" 2> /dev/null
+        done
         missing=
         for word in "$@"; do grep -q "$word" "$EVIDENCE/$name.txt" || missing="$missing $word"; done
         [ -n "$missing" ] || break
@@ -110,6 +121,11 @@ wait_for_text() {
     preview "$name"
     [ -z "$missing" ] || fail "Not readable on $name:$missing"
 }
+
+echo "Amnezia's gateway is not in the app"
+# The settings key beside the address in the source shows that the search works.
+[ "$(library_lines Conf/gatewayEndpoint)" -gt 0 ] || fail "Text cannot be found in the app's libraries"
+[ "$(library_lines gw.amnezia.org)" -eq 0 ] || fail "The app holds the address of Amnezia's gateway"
 
 echo "Persian system language"
 wait_for_boot

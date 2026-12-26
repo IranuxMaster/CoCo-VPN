@@ -25,6 +25,15 @@ ConnectionUiController::ConnectionUiController(ConnectionController* connectionC
         emit trafficBlockedChanged();
     });
 
+    connect(m_connectionController, &ConnectionController::besideAmneziaVpnChanged, this, [this](bool isBeside) {
+        m_isBesideAmneziaVpn = isBeside;
+        emit besideAmneziaVpnChanged();
+    });
+
+    connect(m_connectionController, &ConnectionController::keptBesideAmneziaVpn, this, [this]() {
+        emit keptBesideAmneziaVpn(tr("AmneziaVPN has connected too. Two VPNs do not work properly at the same time. CoCo VPN stayed connected, so that your internet is not left unprotected. Disconnect one of the two."));
+    });
+
     connect(this, &ConnectionUiController::connectButtonClicked, this, &ConnectionUiController::toggleConnection, Qt::QueuedConnection);
 
     m_state = Vpn::ConnectionState::Disconnected;
@@ -126,6 +135,11 @@ QString ConnectionUiController::connectionStateText() const
     return m_connectionStateText;
 }
 
+bool ConnectionUiController::isBesideAmneziaVpn() const
+{
+    return m_isBesideAmneziaVpn;
+}
+
 bool ConnectionUiController::isTrafficBlocked() const
 {
     return m_isTrafficBlocked;
@@ -160,7 +174,7 @@ void ConnectionUiController::toggleConnection()
 
 void ConnectionUiController::notifyConnectionBlocked(ErrorCode errorCode)
 {
-    if (errorCode == ErrorCode::LegacyApiV1NotSupportedError) {
+    if (errorCode == ErrorCode::LegacyApiV1NotSupportedError || errorCode == ErrorCode::AmneziaApiDisabledError) {
         emit unsupportedConnectDrawerRequested();
         return;
     }

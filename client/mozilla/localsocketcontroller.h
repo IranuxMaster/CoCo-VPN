@@ -27,6 +27,7 @@ class LocalSocketController final : public ControllerImpl {
   void activate(const QJsonObject& rawConfig) override;
 
   void deactivate(bool reconnecting = false) override;
+  void failActivation() override;
 
   void checkStatus() override;
 

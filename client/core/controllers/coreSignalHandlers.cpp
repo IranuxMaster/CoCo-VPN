@@ -94,6 +94,8 @@ void CoreSignalHandlers::initErrorMessagesHandler()
         emit m_coreController->m_pageController->showErrorMessage(errorCode);
         m_coreController->m_connectionController->setConnectionState(Vpn::ConnectionState::Disconnected);
     });
+    connect(m_coreController->m_connectionUiController, &ConnectionUiController::keptBesideAmneziaVpn, m_coreController->m_pageController,
+            qOverload<const QString &>(&PageController::showErrorMessage));
 
     connect(m_coreController->m_subscriptionUiController, &SubscriptionUiController::errorOccurred, m_coreController->m_pageController,
             qOverload<ErrorCode>(&PageController::showErrorMessage));
@@ -306,6 +308,10 @@ void CoreSignalHandlers::initAllowedDnsModelUpdateHandler()
 
 void CoreSignalHandlers::initAppSplitTunnelingModelUpdateHandler()
 {
+    connect(m_coreController->m_connectionController, &ConnectionController::connectionStateChanged,
+            m_coreController->m_appSplitTunnelingUiController, &AppSplitTunnelingUiController::onConnectionStateChanged);
+    connect(m_coreController->m_appSplitTunnelingUiController, &AppSplitTunnelingUiController::unavailableNoticeRaised,
+            m_coreController->m_pageController, qOverload<const QString &>(&PageController::showErrorMessage));
     connect(m_coreController->m_appSettingsRepository, &SecureAppSettingsRepository::appsChanged, m_coreController->m_appSplitTunnelingUiController, &AppSplitTunnelingUiController::updateModel);
     connect(m_coreController->m_appSettingsRepository, &SecureAppSettingsRepository::appsSplitTunnelingEnabledChanged, m_coreController->m_appSplitTunnelingUiController, &AppSplitTunnelingUiController::updateModel);
     connect(m_coreController->m_appSettingsRepository, &SecureAppSettingsRepository::appsRouteModeChanged, m_coreController->m_appSplitTunnelingUiController, &AppSplitTunnelingUiController::updateModel);
@@ -411,9 +417,11 @@ void CoreSignalHandlers::initAndroidConnectionHandler()
     });
     connect(AndroidController::instance(), &AndroidController::importConfigFromOutside, this, [this](QString data) {
         emit m_coreController->m_pageController->goToPageHome();
-        m_coreController->m_importController->extractConfigFromData(data);
+        const bool isExtracted = m_coreController->m_importController->extractConfigFromData(data);
         data.clear();
-        emit m_coreController->m_pageController->goToPageViewConfig();
+        if (isExtracted) { // CoCo: otherwise the reason is shown, and the page would be empty
+            emit m_coreController->m_pageController->goToPageViewConfig();
+        }
     });
 #endif
 }
@@ -448,6 +456,10 @@ void CoreSignalHandlers::initNotificationHandler()
 
     connect(m_coreController->m_connectionController, &ConnectionController::connectionStateChanged, m_coreController->m_notificationHandler,
             &NotificationHandler::setConnectionState);
+    connect(m_coreController->m_connectionController, &ConnectionController::trafficBlockedChanged, m_coreController->m_notificationHandler,
+            &NotificationHandler::setTrafficBlocked);
+    connect(m_coreController->m_connectionUiController, &ConnectionUiController::keptBesideAmneziaVpn, m_coreController->m_notificationHandler,
+            &NotificationHandler::notifyBesideAmneziaVpn);
 
     connect(m_coreController->m_notificationHandler, &NotificationHandler::raiseRequested, m_coreController->m_pageController, &PageController::raiseMainWindow);
     connect(m_coreController->m_notificationHandler, &NotificationHandler::connectRequested, m_coreController->m_connectionUiController,

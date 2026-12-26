@@ -6,8 +6,8 @@ wins: fix this document in the same change.
 ## 1. What the product is
 
 CoCo VPN is a cross-platform VPN client (Windows, macOS, Linux, Android, iOS) that is a fork of the
-open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client), version 5.0.3.1
-(`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
+open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client), version 5.0.3.1.
+Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
 1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
    (AmneziaWG, two variants), XRay (VLESS REALITY), IKEv2 on Windows, Shadowsocks over XRay).
@@ -29,9 +29,9 @@ the CoCo brand, and a Windows-only CI build. The primary test platform is Window
 | `client/main.cpp`, `amneziaApplication.*` | Process entry, single-instance check, `QQmlApplicationEngine`, creates `CoreController`. |
 | `client/core/controllers/` | Business controllers (no QML). `coreController.*` is the composition root that builds every repository, controller and model and registers them as QML context properties. |
 | `client/core/controllers/selfhosted/` | Self-hosted server management: `installController` (install / remove containers over SSH), `exportController` (create client configs), `importController` (parse configs, keys, links), `usersController` (the server's `clientsTable`). |
-| `client/core/controllers/api/` | Amnezia commercial service ("Amnezia Premium / Free"): subscriptions, store purchase, services catalog, news. Talks to `gatewayController`. |
+| `client/core/controllers/api/` | Amnezia commercial service ("Amnezia Premium / Free"): subscriptions, store purchase, services catalog, news. Talks to `gatewayController`. Off in CoCo builds (§4). |
 | `client/core/controllers/webpack/` | CoCo's webpack.ir client (`docs/integration/WEBPACK.md`): `webpackApiClient` (`/api/v1` envelope, token refresh), `webpackSession` (device sign-in, PKCE loopback for Google), `webpackDeviceKey` (this device's Ed25519 key), `webpackShop` (plans, wallet, top-up checkout, balance polling), `webpackPurchases` (order with an idempotency key kept until a definite answer, build tracking), `webpackServers` (account servers and their SSH access), `webpackSudoSetup` (one-time passwordless sudo), `webpackIntegration` (owns them all). QML sees them through `WebpackUiController` (`WebpackController`). |
-| `client/core/controllers/gatewayController.*` | Encrypted HTTP client for the Amnezia API gateway (RSA + AES, proxy fallback through S3 lists). |
+| `client/core/controllers/gatewayController.*` | Encrypted HTTP client for the Amnezia API gateway (RSA + AES, proxy fallback through S3 lists). Refuses every request in CoCo builds (§4). |
 | `client/core/configurators/` | Build a client config per protocol (`awgConfigurator`, `xrayConfigurator`, ...). |
 | `client/core/installers/` | Per-container install steps (`awgInstaller`, `xrayInstaller`, `sftpInstaller`, ...). |
 | `client/core/protocols/` | Runtime VPN protocol drivers on the device (`VpnProtocol` subclasses). |
@@ -54,7 +54,7 @@ the CoCo brand, and a Windows-only CI build. The primary test platform is Window
 | `common/` | Code shared by client and service (logger, crypto utils). |
 | `recipes/`, `conanfile.py`, `cmake/` | Conan 2 recipes for native dependencies (OpenVPN, OpenSSL, libssh, awg-*, xray bindings, tun2socks, wintun, ...), CMake platform settings, packaging (CPack, signing). |
 | `deploy/` | `build.sh` / `build.bat` (the only supported build entry points), installer scripts (Qt IFW, WiX), OS service files. |
-| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on pull requests and pushes to `main`), `linux-tests.yml` (Qt tests against a test server on the runner, scripts in `deploy/ci/`), `deploy.yml` / `tag-*.yml` (inherited from upstream, multi-platform, started by hand only; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
+| `.github/workflows/` | `windows-build.yml` (CoCo's working build, on pull requests and pushes to `main`), `linux-tests.yml` (Qt tests against a test server on the runner, scripts in `deploy/ci/`), `release.yml` (runs those on a tag and makes a draft release, `docs/ai/RELEASE.md`), `deploy.yml` (inherited from upstream, multi-platform, started by hand only; see KNOWN_ISSUES), `graphify.yml`, `ai-docs.yml`. |
 | `docs/` | This documentation set (`docs/ai/`, `docs/integration/`, `ROADMAP.md`) and upstream PlantUML workflows. |
 
 ## 3. Runtime model
@@ -71,7 +71,6 @@ flowchart LR
     SVC --> OS[(TUN, routes, firewall,<br/>kill switch, DNS)]
   end
   CC -->|SSH libssh| VPS[(User VPS<br/>Docker containers per protocol)]
-  CC -->|HTTPS, encrypted| AGW[(Amnezia API gateway<br/>gw.amnezia.org)]
   CC -->|HTTPS /api/v1| WP[(webpack.ir<br/>plans, wallet, orders, servers)]
 ```
 
@@ -89,6 +88,22 @@ flowchart LR
   (routes, TUN, firewall, kill switch, DNS, starting XRay) is a slot on `IpcInterface`
   (`ipc/ipc_interface.rep`) implemented in `ipc/ipcserver.cpp` inside the service. WireGuard and AWG
   on desktop go through the Mozilla-derived daemon (`client/daemon/`, `platforms/*/daemon/`).
+- **"Connected" over XRay and the DNS tunnel (CoCo, desktop).** XRay accepts connections on its local port by itself,
+  so `XrayProtocol` asks through that port (`core/protocols/serverAnswerCheck`) and says "Connected" only after bytes
+  have come back: an ordinary TLS greeting to the site named in the profile and to the connection's DNS servers, and an
+  ordinary DNS question to those servers, at most three at once. The check has a local port of its own with its own
+  password and a routing rule that ties it to the profile's server (`ServerAnswerCheck::routeToServer`); if the profile
+  does not say clearly which outbound that is, there is no check. `DnsttProtocol` waits for the handshake of
+  `dnstt-client` instead. A first connection does this before it changes routes and has a limit (30 s, DNS tunnel
+  60 s); a reconnect sets up the tunnel first (`trafficRouted`) and then waits without a limit, with pauses that
+  grow to about 30 s, while
+  `VpnConnection::checkUplink` starts it again when the computer's network has changed. With the strict kill switch the
+  server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
+  tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
+  `disableKillSwitch`.
+- On Windows a reconnect of XRay or the DNS tunnel with the ordinary kill switch on starts with `blockForReconnect`: the
+  service lets only itself (and `dnstt-client`) through until `enablePeerTraffic` has added the rules of the new tunnel. A
+  failed start, a stop by the user and a limit of 30 seconds in the service (`KillSwitch`) end the block as well.
 - **DNS tunnel (CoCo, `DockerContainer::Dnstt`).** Server: container `amnezia-dnstt` = dnstt-server on UDP 53
   (published on the default-route address only) in front of a loopback VLESS inbound; it reuses
   `XrayProtocolConfig` (with a `dnstt` block), `XrayConfigurator` and `XrayInstaller` (subclass
@@ -128,7 +143,7 @@ flowchart LR
 | Share templates (CoCo) | `PageSettingsShareTemplates.qml` and `PageShare.qml` -> `ExportUiController` (`upsertShareTemplate`, `renderAccountsWithTemplates`, `openHtmlPreview`); the parts come from `client/ui/share/*.html`; tags are replaced in one pass. |
 | Buy a server (CoCo, webpack.ir) | `PageSetupWizardConfigSource.qml` -> `PageWebpackShop.qml` -> `WebpackController` = `WebpackUiController` -> `webpack::Shop` (plans, wallet; for a shortfall a checkout opened in the system browser and the balance polled) -> `webpack::Purchases::placeOrder` (wallet payment with this device's key and a CoCo-made login) -> order and `/access` polled until installed -> `PageWebpackServers.qml` Config -> `webpackSudoSetup` (host key pinned, `webpack_grant_sudo.sh`) -> `InstallUiController::setProcessedServerCredentials` -> `PageSetupWizardEasy` (the normal install). |
 | Import | Text key, file, QR or `vpn://` link -> `ImportController` (QML) = `ImportUiController` -> `core/.../importController` (also parses vless/vmess/ss/trojan through `utils/serialization`). |
-| Amnezia Premium / Free | `PageSetupWizardApiServicesList.qml` and the `PageSettingsApi*` pages -> `SubscriptionUiController` / `ServicesCatalogUiController` -> `core/controllers/api/*` -> `GatewayController` -> `gw.amnezia.org` (default in `secureAppSettingsRepository.cpp`). Update checks use the same gateway (`updateController.cpp`). |
+| Amnezia Premium / Free (off) | `CLIENT_ENABLE_AMNEZIA_API` is 0 in `client/cmake/branding/common.cmake`, read through `core/utils/amneziaApiPolicy.h`. Then no gateway address or key is compiled in, `GatewayController` refuses every request before it looks up a host, imports of Amnezia subscriptions are refused, and a saved subscription is an ordinary list entry without protocols that cannot connect and can be removed. Android's `AmneziaVpnService.kt` also refuses a saved subscription configuration. With 1, the upstream path: `PageSetupWizardApiServicesList.qml` and the `PageSettingsApi*` pages -> `SubscriptionUiController` / `ServicesCatalogUiController` -> `core/controllers/api/*` -> `GatewayController`. Update checks use the same gateway (`updateController.cpp`). |
 
 ## 5. Build
 
@@ -138,10 +153,10 @@ first run (slow). Requirements: CMake 3.25+, Qt 6.10 with `qtremoteobjects qt5co
 Conan 2.28, a compiler for the target (MSVC 2022 on Windows), Go for some recipes, and
 `git submodule update --init --recursive` (qtkeychain, SortFilterProxyModel, qtgamepad,
 amneziawg-apple). The Windows CI build (`.github/workflows/windows-build.yml`) is the reference:
-`deploy\build.bat --installer ifw` produces `deploy/build/CoCoVPN_*_windows_x64.exe`. Build-time
-secrets (`PROD_AGW_PUBLIC_KEY`, `*_S3_ENDPOINT`, `DEV_AGW_ENDPOINT`, `FREE_V2_ENDPOINT`,
-`PREM_V1_ENDPOINT`) are compiled in as defines (`client/CMakeLists.txt`); empty values only disable
-the Amnezia gateway features.
+`deploy\build.bat --installer ifw` produces `deploy/build/CoCoVPN_*_windows_x64.exe`. Amnezia's
+build-time values (`PROD_AGW_PUBLIC_KEY`, `*_S3_ENDPOINT`, `DEV_AGW_ENDPOINT`, `FREE_V2_ENDPOINT`,
+`PREM_V1_ENDPOINT`) are defined empty in CoCo builds, whatever the environment holds
+(`client/CMakeLists.txt`, `CLIENT_ENABLE_AMNEZIA_API`).
 
 The app's internal names are still Amnezia's (`PROJECT AmneziaVPN`, `AmneziaApplication`,
 `amnezia::` namespace, `AmneziaVPN-service`, translation file names). The brand is set in

@@ -60,23 +60,32 @@ QString errorString(ErrorCode code) {
     case(ErrorCode::SshScpFailureError): errorMessage = QObject::tr("SCP error: Generic failure"); break;
 
     // Local errors
-    case (ErrorCode::OpenVpnConfigMissing): errorMessage = QObject::tr("OpenVPN config missing"); break;
-    case (ErrorCode::OpenVpnManagementServerError): errorMessage = QObject::tr("OpenVPN management server error"); break;
+    case (ErrorCode::OpenVpnConfigMissing): errorMessage = QObject::tr("The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one"); break;
+    case (ErrorCode::OpenVpnManagementServerError): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
 
     // Distro errors
     case (ErrorCode::OpenVpnExecutableMissing): errorMessage = QObject::tr("OpenVPN executable missing"); break;
-    case (ErrorCode::AmneziaServiceConnectionFailed): errorMessage = QObject::tr("VPN helper service error"); break;
+    case (ErrorCode::AmneziaServiceConnectionFailed): errorMessage = QObject::tr("The app cannot reach its background service. Restart the computer and connect again. If this happens again, reinstall CoCo VPN"); break;
     case (ErrorCode::OpenSslFailed): errorMessage = QObject::tr("OpenSSL failed"); break;
-    case (ErrorCode::DnsttClientExecutableMissing): errorMessage = QObject::tr("DNS tunnel client is missing from this installation"); break;
+    case (ErrorCode::DnsttClientExecutableMissing): errorMessage = QObject::tr("A file of the DNS tunnel is missing. Reinstall CoCo VPN, and check that your antivirus did not remove it"); break;
     case (ErrorCode::DnsttClientFailed): errorMessage = QObject::tr("DNS tunnel could not start. Check the DNS records of the tunnel domain, or try another DNS resolver"); break;
     case (ErrorCode::DnsttResolverUnreachable): errorMessage = QObject::tr("DNS tunnel: no usable DNS resolver. Add one in the protocol settings"); break;
 
     // VPN errors
+    case (ErrorCode::XrayExecutableCrashed): errorMessage = QObject::tr("XRay could not be started. Connect again. If this happens again, import the config of this server again or use another connection method"); break;
+    case (ErrorCode::Tun2SockExecutableCrashed): errorMessage = QObject::tr("The network adapter of the VPN stopped working. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
+    case (ErrorCode::ConnectionConfigInvalid): errorMessage = QObject::tr("The saved settings of this server are incomplete or damaged. Import its config again, or ask for a new one"); break;
+    case (ErrorCode::TunnelNetworkSetupFailed): errorMessage = QObject::tr("The network settings of the VPN could not be applied. Close other VPN apps and connect again. If this happens again, restart the computer"); break;
+    case (ErrorCode::ServerAddressNotFound): errorMessage = QObject::tr("The address of the server was not found. Check your internet connection, or try another network"); break;
     case (ErrorCode::OpenVpnAdaptersInUseError): errorMessage = QObject::tr("Can't connect: another VPN connection is active"); break;
     case (ErrorCode::OpenVpnTapAdapterError): errorMessage = QObject::tr("Can't setup OpenVPN TAP network adapter"); break;
     case (ErrorCode::AddressPoolError): errorMessage = QObject::tr("VPN pool error: no available addresses"); break;
     case (ErrorCode::TunnelActivationFailed): errorMessage = QObject::tr("The VPN tunnel could not be started. Check the server settings and try again"); break;
-    case (ErrorCode::TunnelActivationFailedTrafficBlocked): errorMessage = QObject::tr("The VPN connection failed. KillSwitch is blocking the internet until you connect again or disconnect"); break;
+    case (ErrorCode::TunnelActivationFailedTrafficBlocked): errorMessage = QObject::tr("The VPN connection was lost or failed. KillSwitch is blocking the internet until you connect again or disconnect. To use another server, disconnect first"); break;
+    case (ErrorCode::TunnelNoAnswer): errorMessage = QObject::tr("The server did not answer. It may be blocked on this network. Try another connection method or another server"); break;
+    case (ErrorCode::TunnelNoAnswerTrafficBlocked): errorMessage = QObject::tr("The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server"); break;
+    case (ErrorCode::AmneziaVpnConnected): errorMessage = QObject::tr("AmneziaVPN is connected, and only one of the two apps can be connected at a time. Disconnect AmneziaVPN, then connect again"); break;
+    case (ErrorCode::DisconnectedForAmneziaVpn): errorMessage = QObject::tr("AmneziaVPN connected. Two VPNs do not work at the same time, so CoCo VPN disconnected"); break;
 
     case (ErrorCode::ImportInvalidConfigError): errorMessage = QObject::tr("The config does not contain any containers and credentials for connecting to the server"); break;
     case (ErrorCode::ImportBackupFileUseRestoreInstead): errorMessage = QObject::tr("Backup files cannot be imported here. Use 'Restore from backup' instead."); break;
@@ -86,6 +95,7 @@ QString errorString(ErrorCode code) {
     case (ErrorCode::RestoreBackupUnsupportedConfigsSkipped): errorMessage = QObject::tr("Some configurations from the backup were not restored because they require a newer version of the application"); break;
     case (ErrorCode::LegacyContainerNotSupportedError): errorMessage = QObject::tr("This protocol is no longer supported. Please select another protocol or remove this container from the server settings."); break;
     case (ErrorCode::ImportOpenVpnNotSupportedError): errorMessage = QObject::tr("This version of CoCo VPN does not support OpenVPN on this device. Ask for a profile with another protocol, such as AmneziaWG or XRay."); break;
+    case (ErrorCode::AmneziaApiDisabledError): errorMessage = QObject::tr("CoCo VPN does not work with Amnezia subscriptions. Use a server of your own or a key made with CoCo VPN."); break;
     case (ErrorCode::ImportOpenConfigError): errorMessage = QObject::tr("Unable to open config file"); break;
     case (ErrorCode::NoInstalledContainersError): errorMessage = QObject::tr("VPN Protocols is not installed.\n Please install VPN container at first"); break;
 
