@@ -25,8 +25,9 @@ WebsiteLinksOffTest 6
 ConfigFormatVersionTest 8
 XrayProtocolTest 42
 BlockedConnectTest 30
-StrictOptionOffTest 7
+StrictOptionOffTest 8
 KillSwitchQuestionTest 17
+RestoreKillSwitchTest 12
 AllowedDnsRestoreTest 7
 AllowedDnsPageTest 4
 ReconnectTest 59
