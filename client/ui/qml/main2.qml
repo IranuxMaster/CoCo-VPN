@@ -509,11 +509,13 @@ Window  {
         showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction)
     }
 
-    function showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction) {
+    function showQuestionDrawer(headerText, descriptionText, yesButtonText, noButtonText, yesButtonFunction, noButtonFunction,
+                                isYesButtonDefault = false) {
         questionDrawer.headerText = headerText
         questionDrawer.descriptionText = descriptionText
         questionDrawer.yesButtonText = yesButtonText
         questionDrawer.noButtonText = noButtonText
+        questionDrawer.isYesButtonDefault = isYesButtonDefault
 
         questionDrawer.yesButtonFunction = function() {
             questionDrawer.closeTriggered()

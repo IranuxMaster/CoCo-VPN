@@ -452,6 +452,16 @@ if(NOT ANDROID)
     target_link_libraries(test_strict_option_off PRIVATE Qt6::Test test_ipc_source)
     add_test(NAME StrictOptionOffTest COMMAND test_strict_option_off)
 
+    # CoCo: the question before the kill switch is turned off, in the real app window; without a background service
+    qt_add_executable(test_kill_switch_question testKillSwitchQuestion.cpp
+        ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
+    qt_add_lrelease(LRELEASE_TARGET test_kill_switch_question_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_kill_switch_question_qm)
+    qt_add_resources(test_kill_switch_question test_kill_switch_question_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_kill_switch_question_qm})
+    target_link_libraries(test_kill_switch_question PRIVATE Qt6::Test test_common)
+    add_test(NAME KillSwitchQuestionTest COMMAND test_kill_switch_question)
+
     # CoCo: what the user is told when a WireGuard server does not answer, with a fake background service
     add_executable(test_no_answer testNoAnswer.cpp)
     target_link_libraries(test_no_answer PRIVATE Qt6::Test test_common)

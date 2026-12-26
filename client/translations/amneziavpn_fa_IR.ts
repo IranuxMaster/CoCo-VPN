@@ -4420,6 +4420,26 @@ Create one from the current settings.</source>
 <context>
     <name>PageSettingsKillSwitch</name>
     <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="16"/>
+        <source>While KillSwitch is off, your internet provider can see the names of the sites you open, even when the VPN is connected.</source>
+        <translation>وقتی «قطع اضطراری اینترنت» خاموش است، شرکت اینترنت شما می‌تواند نام سایت‌هایی را که باز می‌کنید ببیند، حتی وقتی ⁦VPN⁩ وصل است.</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="28"/>
+        <source>Turn KillSwitch off?</source>
+        <translation>قطع اضطراری اینترنت خاموش شود؟</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="28"/>
+        <source>Keep it on</source>
+        <translation>روشن بماند</translation>
+    </message>
+    <message>
+        <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="18"/>
+        <source>Turn off</source>
+        <translation>خاموش شود</translation>
+    </message>
+    <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="40"/>
         <source>KillSwitch</source>
         <translation>قطع اضطراری اینترنت</translation>
