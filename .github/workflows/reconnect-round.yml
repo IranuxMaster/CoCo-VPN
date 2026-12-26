@@ -3,14 +3,14 @@ name: Reconnect round
 
 on:
   push:
-    branches: [claude/measure-closed]
+    branches: [claude/measure-path]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: closed-round
+  group: path-round
   cancel-in-progress: false
 
 env:
@@ -28,8 +28,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { method: dnstt, kill_switch: 'on', part: closed, installer: '17893716154' }
-          - { method: dnstt, kill_switch: 'on', part: reopened, installer: '17893716154' }
+          - { method: xray, kill_switch: 'on', part: reopened, allow: '-AllowServer', helper: allow, installer: '17890725491' }
+          - { method: xray, kill_switch: 'on', part: reopened, allow: '-AllowServer', helper: allow-long, installer: '17890725491' }
     env:
       INSTALLER_ARTIFACT: ${{ matrix.installer }}
     steps:
@@ -50,7 +50,7 @@ jobs:
           (cd asker && go build -o "$temp/asker.exe" .)
           if [ "${{ matrix.method }}" = xray ]; then
             (cd xray-target && go build -o "$temp/xray-target.exe" .)
-            (cd allow && go build -mod=readonly -o "$temp/allow.exe" .)
+            (cd ${{ matrix.helper }} && go build -mod=readonly -o "$temp/allow.exe" .)
             curl -sSfL "$XRAY_URL" -o "$temp/xray.zip"
             echo "$XRAY_SHA256  $temp/xray.zip" | sha256sum -c -
             7z x -bso0 "$temp/xray.zip" "-o$temp/xray-server"
@@ -69,7 +69,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: pictures-${{ matrix.method }}-${{ matrix.part }}
+          name: pictures-${{ matrix.method }}-${{ matrix.part }}-${{ matrix.helper }}
           path: ${{ runner.temp }}/round/*.jpg
           if-no-files-found: warn
           retention-days: 7

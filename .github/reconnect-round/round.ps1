@@ -223,7 +223,8 @@ $app = $null; $wsl = $null; $watchdog = $null; $asker = $null; $servers = @()
 try {
     if ($Method -eq 'xray') {
         $id = [guid]::NewGuid().ToString()
-        $xrayDir = Join-Path $env:RUNNER_TEMP 'xray-server'
+        # The folder with a short name in its path, as in the other rounds.
+        $xrayDir = Join-Path $env:TEMP 'xray-server'; Copy-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'xray-server') $xrayDir; Mark "folder $xrayDir"
         @{ log = @{ loglevel = 'none'; access = 'none'; error = 'none' }
            inbounds = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
            outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$xrayDir\server.json"
