@@ -78,6 +78,7 @@ function Watch-ServiceReturn([scriptblock]$getAnswers, [string]$program, [int]$s
     Note "  MEASURE answers from the internet while the service was gone: $($while -join ', '); after its return: $($after -join ', ')"
     Note "  MEASURE seconds after the return: last answer $(($lastAnswer | ForEach-Object { if ($null -eq $_) { 'none' } else { $_ } }) -join ', '); the old $program ended $(if ($null -eq $ended) { 'not at all' } else { "at $ended" }) (of $($old.Count))"
     $late = $null
+    $block = $null
     if ($killSwitch) {
         $block = Get-ServiceBlock
         Test-ServiceBlockTime $case $block
@@ -87,7 +88,7 @@ function Watch-ServiceReturn([scriptblock]$getAnswers, [string]$program, [int]$s
             Note "  MEASURE answers later than a second after the block: $($late -join ', ')"
         }
     }
-    return [pscustomobject]@{ Answers = @($after); AfterBlock = $late; HasEnded = $null -ne $ended; WasThere = $old.Count -gt 0 }
+    return [pscustomobject]@{ Answers = @($after); AfterBlock = $late; Block = $block; HasEnded = $null -ne $ended; WasThere = $old.Count -gt 0 }
 }
 
 # OpenVPN with all traffic in the tunnel, to the server of Test-OpenVpn, which runs. The app is in Persian. The server lets

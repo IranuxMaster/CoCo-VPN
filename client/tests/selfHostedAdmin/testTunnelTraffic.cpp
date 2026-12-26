@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -563,6 +564,78 @@ private slots:
         files["crl.pem"] = list180Days;
         QCOMPARE(openVpnAnswerAfterDays(179, files, first), "Peer Connection Initiated");
         QCOMPARE(openVpnAnswerAfterDays(181, files, first), "CRL has expired");
+    }
+
+    void renewsAnOldOpenVpnRevocationListWithTheAccountList()
+    {
+        // The server of the tests before this one, which has removed an account
+        const DockerContainer container = DockerContainer::OpenVpn;
+        const QDateTime caEnd = openVpnServerEndDate("x509 -in ca.crt -noout -enddate");
+        QVERIFY(caEnd > QDateTime::currentDateTimeUtc().addYears(5));
+        const QString gateway = dockerText({ "network", "inspect", "bridge", "-f", "{{(index .IPAM.Config 0).Gateway}}" });
+        QVERIFY(runDocker({ "run", "-d", "--privileged", "--name", clientName, "--entrypoint", "tail",
+                            ContainerUtils::containerToString(container), "-f", "/dev/null" }));
+        const auto exported = exportConfig(container);
+        QCOMPARE(exported.errorCode, ErrorCode::NoError);
+        const QString account = configForClient(exported.config, gateway);
+
+        QSignalSpy accounts(m_coreController->m_usersController, &UsersController::clientsUpdated);
+        const auto readAccounts = [&] {
+            accounts.clear();
+            return m_coreController->m_usersController->updateClients(m_serverId, container) == ErrorCode::NoError
+                    && accounts.size() == 1 && !accounts.first().first().toJsonArray().isEmpty();
+        };
+        const auto removedAccounts = [] {
+            QByteArray output;
+            inOpenVpnServer("openssl crl -in crl.pem -noout -text | grep 'Serial Number:' | sort", &output);
+            return output;
+        };
+        const QByteArray removed = removedAccounts();
+        QVERIFY2(!removed.isEmpty(), "The list should hold the account that the test before this one removed");
+
+        // The list of a server set up by an older version, and one that has ended
+        QVERIFY(inOpenVpnServer("easyrsa gen-crl && cat pki/crl.pem > crl.pem"));
+        QVERIFY(openVpnServerEndDate() < QDateTime::currentDateTimeUtc().addDays(181));
+        QVERIFY(readAccounts());
+        QVERIFY2(openVpnServerEndDate() >= caEnd, "Reading the accounts should renew the list");
+        QCOMPARE(removedAccounts(), removed);
+
+        QVERIFY(inOpenVpnServer("printf '[ca]\\ndefault_ca=d\\n[d]\\ndatabase=pki/index.txt\\ndefault_md=sha256\\n"
+                                "private_key=pki/private/ca.key\\ncertificate=pki/ca.crt\\n' > /tmp/ended.cnf && "
+                                "openssl ca -config /tmp/ended.cnf -gencrl -crlsec 1 -out crl.pem && sleep 2"));
+        QVERIFY2(openVpnServerAnswer(account) == "refused", "The control: a list that has ended should shut everyone out");
+        QVERIFY(readAccounts());
+        QCOMPARE(openVpnServerAnswer(account), "accepted");
+        QCOMPARE(removedAccounts(), removed);
+
+        // A list file that is missing or cannot be read
+        for (const char *damage : { "rm crl.pem", "echo broken > crl.pem" }) {
+            QVERIFY(inOpenVpnServer(damage));
+            QVERIFY(!openVpnServerEndDate().isValid());
+            // A running server goes on with the list it has when the file is gone. A broken file shuts everyone out.
+            QCOMPARE(openVpnServerAnswer(account), QString(damage).startsWith("rm") ? "accepted" : "refused");
+            QVERIFY(readAccounts());
+            QVERIFY2(openVpnServerEndDate() >= caEnd, "Reading the accounts should bring the list back");
+            QCOMPARE(openVpnServerAnswer(account), "accepted");
+            QCOMPARE(removedAccounts(), removed);
+        }
+
+        // A list that is valid for years stays as it is.
+        QByteArray before, after;
+        QVERIFY(inOpenVpnServer("sha256sum crl.pem pki/crl.pem", &before));
+        QVERIFY(readAccounts());
+        QVERIFY(inOpenVpnServer("sha256sum crl.pem pki/crl.pem", &after));
+        QCOMPARE(after, before);
+
+        // A list that cannot be renewed: the accounts are shown all the same, and the server keeps what it has.
+        QVERIFY(inOpenVpnServer("easyrsa gen-crl && cat pki/crl.pem > crl.pem && sha256sum crl.pem > /tmp/list.sum && "
+                                "mv pki/private/ca.key /tmp/ca.key"));
+        const bool isRead = readAccounts();
+        QVERIFY(inOpenVpnServer("mv /tmp/ca.key pki/private/ca.key"));
+        QVERIFY(isRead);
+        QVERIFY(inOpenVpnServer("sha256sum -c /tmp/list.sum"));
+        QVERIFY(readAccounts());
+        QVERIFY(openVpnServerEndDate() >= caEnd);
     }
 
     void dropsOnlyPacketsWithIpOptions()

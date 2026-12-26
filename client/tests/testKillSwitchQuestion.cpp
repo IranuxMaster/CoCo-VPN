@@ -1,3 +1,4 @@
+#include <QCloseEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -321,6 +322,32 @@ private slots:
             QVERIFY(page());
             QVERIFY(m_connection->isTrafficBlocked());
         }
+    }
+
+    // On Windows the close event of the same request came after forceQuit and hid the window with the question in it.
+    // osSignalHandler.cpp keeps the request from Qt now. Should such an event come all the same, nothing closes, and the
+    // question is there when the user opens the window.
+    void aCloseEventAfterTheQuestionClosesNothing()
+    {
+        QSignalSpy close(m_connection, &ConnectionUiController::closeApplicationRequested);
+        setBlocked(true);
+
+        QMetaObject::invokeMethod(amnApp, "forceQuit", Qt::QueuedConnection);
+        QCoreApplication::postEvent(m_window, new QCloseEvent);
+        QTRY_VERIFY(!m_window->isVisible());
+        QTest::qWait(settleMs);
+        QVERIFY(!m_window->isVisible());
+        QCOMPARE(close.count(), 0);
+        QVERIFY(m_connection->isTrafficBlocked());
+
+        emit controller<PageController>("PageController")->raiseMainWindow(); // a click on the tray icon
+        QTRY_VERIFY(m_window->isVisible() && isAsked());
+        QTest::qWait(settleMs);
+        QVERIFY(isAsked());
+        giveAnswer("Escape");
+        QTRY_VERIFY(!isAsked());
+        QCOMPARE(close.count(), 0);
+        QVERIFY(m_connection->isTrafficBlocked());
     }
 
     void closingAsksNothingOtherwise()

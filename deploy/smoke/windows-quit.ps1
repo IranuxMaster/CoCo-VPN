@@ -7,15 +7,41 @@ $quitTexts = @{
     'fa_IR' = @{ Quit = 'خروج CoCo VPN'; Close = 'بستن'; Stay = 'می‌مانم'; Open = 'بستن و باز کردن اینترنت'; Notice = 'قطع اتصال و باز کردن اینترنت' }
 }
 
+# The taskbar and the part behind its arrow
+$trayWindows = 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow'
+
 function Add-WindowType {
     Add-MouseType
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Add-Type -AssemblyName WindowsBase, UIAutomationClient, UIAutomationTypes
     if (-not ('Smoke.Window' -as [type])) {
         Add-Type -Namespace Smoke -Name Window -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr window);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern System.IntPtr GetForegroundWindow();
 [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+struct ThreadInfo { public int Size, Flags; public System.IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret; public int Left, Top, Right, Bottom; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
+public static bool IsActiveInThread(System.IntPtr window) {
+    uint process; var info = new ThreadInfo(); info.Size = System.Runtime.InteropServices.Marshal.SizeOf(info);
+    return GetGUIThreadInfo(GetWindowThreadProcessId(window, out process), ref info) && info.Active == window;
+}
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern System.IntPtr FindWindowExW(System.IntPtr parent, System.IntPtr after, string type, string title);
+[System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(System.IntPtr window, out Area area);
+[System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(System.IntPtr window, int what, out int value, int size);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Area { public int Left, Top, Right, Bottom; }
+// A window of Windows' own surface (notifications are such windows) that is shown at this place. UI Automation does not
+// find a notification by its place: it names the window behind it.
+public static System.IntPtr FindSurfaceAt(int x, int y, out Area area) {
+    var window = System.IntPtr.Zero; int hidden;
+    while ((window = FindWindowExW(System.IntPtr.Zero, window, "Windows.UI.Core.CoreWindow", null)) != System.IntPtr.Zero) {
+        if (!IsWindowVisible(window) || !GetWindowRect(window, out area)) continue;
+        if (DwmGetWindowAttribute(window, 14, out hidden, 4) == 0 && hidden != 0) continue; // DWMWA_CLOAKED
+        if (x >= area.Left && x < area.Right && y >= area.Top && y < area.Bottom) return window;
+    }
+    area = new Area(); return System.IntPtr.Zero;
+}
 public static uint GetFrontProcess() { uint process; GetWindowThreadProcessId(GetForegroundWindow(), out process); return process; }
 '@
     }
@@ -38,10 +64,42 @@ function Find-OnTaskbar([scriptblock]$filter) {
     $everything = [System.Windows.Automation.Condition]::TrueCondition
     $middle = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width / 2
     foreach ($bar in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $everything)) {
-        if ($bar.Current.ClassName -notin 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') { continue }
+        if ($bar.Current.ClassName -notin $trayWindows) { continue }
         $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, $everything) | Where-Object $filter |
             ForEach-Object { $_.Current.BoundingRectangle } | Where-Object { $_.Width -gt 0 -and $_.X -gt $middle }
     }
+}
+
+# Windows shows a notification above the part behind the arrow, and a right click meant for an icon opens its menu, which
+# keeps it there. This waits until the notification has gone, and presses its cross when it stays. The part behind the arrow
+# may have closed meanwhile, so the answer is no when it had to wait, and the caller looks for the icons again.
+function Wait-Reachable($area) {
+    $x = [int]($area.X + $area.Width / 2); $y = [int]($area.Y + $area.Height / 2)
+    $place = New-Object Smoke.Window+Area
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    for ($i = 0; $watch.Elapsed.TotalSeconds -lt 12; $i++) {
+        $window = [Smoke.Window]::FindSurfaceAt($x, $y, [ref]$place)
+        if ($window -eq [IntPtr]::Zero) {
+            if ($i -eq 0) { return $true }
+            Note "  it has gone after $([int]$watch.Elapsed.TotalSeconds) s"
+            return $false
+        }
+        try {
+            $element = [System.Windows.Automation.AutomationElement]::FromHandle($window)
+            if ($i -eq 0) {
+                Note "  over the icon is '$($element.Current.Name)' at $($place.Left),$($place.Top) to $($place.Right),$($place.Bottom)"
+                [System.Windows.Forms.SendKeys]::SendWait('{ESC}') # its menu, from a click that came too early
+            }
+            if ($i -ge 7) {
+                $isCross = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::AutomationIdProperty), 'DismissButton'
+                $cross = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isCross)
+                if ($cross) { Note '  pressing its cross'; Invoke-RealClick $cross.Current.BoundingRectangle } else { Note '  its cross was not found' }
+            }
+        } catch { Write-Host "  the notification: $($_.Exception.Message)" } # it can go while it is read
+        $null = [Smoke.Mouse]::SetCursorPos(500, 5) # a notification stays while the mouse is on it
+        Start-Sleep -Seconds 1
+    }
+    return $false
 }
 
 # Opens the app's tray menu with a right click on its icon and returns where the entry $text is. The icon has no name for
@@ -52,16 +110,17 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
     $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
     $next = 0
     $watch = [System.Diagnostics.Stopwatch]::StartNew() # the machine may be offline meanwhile
-    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 20; $try++) {
+    for ($try = 0; $watch.Elapsed.TotalSeconds -lt 30; $try++) {
         $icons = @(Find-OnTaskbar $isIcon)
         if ($icons.Count -eq 0) {
             $arrow = @(Find-OnTaskbar { $_.Current.Name -match 'hidden icons' })
             if ($arrow.Count) { Invoke-RealClick $arrow[0] }
             Start-Sleep -Seconds 2
             $icons = @(Find-OnTaskbar $isIcon)
-            if ($icons.Count -eq 0) { continue }
+            if ($icons.Count -eq 0) { Note "  try $($try + 1): no icon to click"; continue }
         }
         if ($next -ge $icons.Count) { $next = 0 }
+        if (-not (Wait-Reachable $icons[$next])) { Note "  try $($try + 1): no click, because the icon was covered"; continue }
         Invoke-RealClick $icons[$next] -Right
         for ($i = 0; $i -lt 4; $i++) {
             Start-Sleep -Milliseconds 300
@@ -73,6 +132,7 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
                 }
             }
         }
+        Note "  try $($try + 1): no menu after the right click on icon $($next + 1) of $($icons.Count)"
         # An icon that is gone now has left its place to the next one.
         if (@(Find-OnTaskbar $isIcon).Count -ge $icons.Count) { $next++ }
     }
@@ -84,6 +144,8 @@ function Open-TrayMenu([System.Diagnostics.Process]$app, [string]$text) {
 # Hides the window as its close button does, and takes Quit in the tray menu. The window has to come to the front by itself.
 function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$language, [string]$case, [string]$picture) {
     $texts = $quitTexts[$language]
+    # Only with the window in front does the app take this message for its own close button.
+    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) { Invoke-WindowEdge $window }
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Start-Sleep -Seconds 2
     Check (-not $app.HasExited -and -not [Smoke.Window]::IsWindowVisible($window)) "${case}: the window is hidden and the app runs on"
@@ -104,11 +166,44 @@ function Invoke-TrayQuit([System.Diagnostics.Process]$app, [IntPtr]$window, [str
     return $isAsked
 }
 
+# The empty end of the taskbar takes the front from every window.
+function Invoke-EmptyTaskbar {
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    Invoke-RealClick ([pscustomobject]@{ X = 30; Y = $screen.WorkingArea.Bottom + 10; Width = 4; Height = 4 })
+    Start-Sleep -Seconds 1
+}
+
+# A click on the empty edge of the window, as a user goes to it.
+function Invoke-WindowEdge([IntPtr]$window) {
+    $corner = New-Object Smoke.Mouse+Point
+    $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$corner)
+    Invoke-RealClick ([pscustomobject]@{ X = $corner.X + 4; Y = 60; Width = 4; Height = 4 })
+    Start-Sleep -Seconds 1
+}
+
+# The user has used the window and then went to another one. Not covered: a window that was never in front since the start.
+function Set-Behind([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case) {
+    Invoke-WindowEdge $window
+    Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: a click brings the app's window to the front"
+    Invoke-EmptyTaskbar
+    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id -and -not [Smoke.Window]::IsActiveInThread($window)) "${case}: then another window is in front"
+}
+
+# Where the app shows this button, or nothing.
+function Find-AppButton([System.Diagnostics.Process]$app, [string]$text) {
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    $byName = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $text
+    foreach ($window in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
+        $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $byName)
+        if ($button -and -not $button.Current.IsOffscreen) { return $button.Current.BoundingRectangle }
+    }
+}
+
 # Another program asks the window to close while it is not in front, as "Close window" in the taskbar does. The app must ask,
 # too. Windows may keep the window behind the one in front, and the question comes when the user goes to the window.
 function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window, [string]$case, [string]$answer) {
     $texts = $quitTexts['en_US']
-    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front"
+    Set-Behind $app $window $case
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Start-Sleep -Seconds 2
     # Before anything else here touches the window.
@@ -120,29 +215,29 @@ function Test-CloseFromOutside([System.Diagnostics.Process]$app, [IntPtr]$window
     Note "  MEASURE after a close from outside: window visible $([Smoke.Window]::IsWindowVisible($window)), in front $isFront, question shown $isAsked, keyboard on '$($texts.Stay)' $([bool]$hasFocus)"
     Check (-not $app.HasExited -and [Smoke.Window]::IsWindowVisible($window)) "${case}: closed from outside, the app stays and shows its window"
     if ($app.HasExited) { return $false }
-    # A click on the empty edge of the window, as a user goes to it. Only when it is not in front: the click would close the question.
-    if ([Smoke.Window]::GetFrontProcess() -ne $app.Id) {
-        $corner = New-Object Smoke.Mouse+Point
-        $null = [Smoke.Mouse]::ClientToScreen($window, [ref]$corner)
-        Invoke-RealClick ([pscustomobject]@{ X = $corner.X + 4; Y = 60; Width = 4; Height = 4 })
-        Start-Sleep -Seconds 1
+    # When Windows keeps it behind, the user goes to it with the mouse: to an answer if the question is there, because a click
+    # beside the question closes it. That click has to reach the answer.
+    $isClicked = $isAsked -and -not $isFront
+    if ($isClicked) {
+        $area = Find-AppButton $app $texts[$answer]
+        if ($area) { Invoke-RealClick $area }
+        Check ($null -ne $area) "${case}: closed from outside, the app asks, and '$($texts[$answer])' can be clicked"
+    } else {
+        if (-not $isFront) { Invoke-WindowEdge $window }
+        Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
+        Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
+        Check (Invoke-AppButton $app $texts[$answer]) "${case}: '$($texts[$answer])' can be pressed"
     }
-    Check ([Smoke.Window]::GetFrontProcess() -eq $app.Id) "${case}: the app's window is in front"
-    Check ((Test-AppText $app $texts.Stay) -and (Test-AppText $app $texts.Open)) "${case}: closed from outside, the app asks"
-    Check (Invoke-AppButton $app $texts[$answer]) "${case}: '$($texts[$answer])' can be pressed"
     Start-Sleep -Seconds 1
+    if ($answer -eq 'Stay') { Check (-not $app.HasExited -and [Smoke.Window]::GetFrontProcess() -eq $app.Id -and -not (Find-AppButton $app $texts.Stay)) "${case}: after '$($texts.Stay)' the app is in front without the question" }
     return $answer -eq 'Stay' -and -not $app.HasExited
 }
 
-# The same while the internet is open: the app ends, as before. The click on the empty end of the taskbar takes the front
-# from its window.
+# The same while the internet is open: the app ends, as before.
 function Test-CloseWhileOpen([System.Diagnostics.Process]$app, [string]$case) {
     Add-WindowType
     $window = Get-AppWindow $app
-    $screen = [System.Windows.Forms.Screen]::PrimaryScreen
-    Invoke-RealClick ([pscustomobject]@{ X = 30; Y = $screen.WorkingArea.Bottom + 10; Width = 4; Height = 4 })
-    Start-Sleep -Seconds 1
-    Check ([Smoke.Window]::GetFrontProcess() -ne $app.Id) "${case}: another window is in front of the open app"
+    Set-Behind $app $window "$case, with the internet open"
     $null = [Smoke.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     Check ($app.WaitForExit(15000)) "${case}: closed from outside with the internet open, the app ends"
 }
