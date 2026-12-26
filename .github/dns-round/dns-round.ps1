@@ -461,7 +461,7 @@ while ((Get-Date) -lt `$end) {
     $cardAfter = (Get-NetIPInterface -InterfaceIndex $route.InterfaceIndex | Sort-Object AddressFamily | ForEach-Object { "$($_.AutomaticMetric)/$($_.InterfaceMetric)" }) -join ' '
     Check ($cardAfter -eq $cardBefore) "the network card's metric is as before: $cardAfter"
     if ($Case -in 'all', 'same', 'other') {
-        Start-Sleep -Seconds 90   # the machine talks to GitHub, about once a minute
+        Start-Sleep -Seconds 45   # as before
         # For information: a second connection, and the network gone for some seconds in it.
         Start-Recording 'second'
         $asker = Start-Asker 'second' -Names
