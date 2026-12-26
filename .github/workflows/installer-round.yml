@@ -22,10 +22,11 @@ jobs:
       - name: Round
         shell: pwsh
         timeout-minutes: 18
-        run: '& .\.github\installer-round\measure.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" *> "$env:RUNNER_TEMP\all.txt"'
+        run: '& .\.github\installer-round\measure-cancel.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" *> "$env:RUNNER_TEMP\all.txt"'
       - name: Report
         if: always()
         shell: bash
         run: |
-          openssl cms -encrypt -binary -aes256 -outform PEM -in "$(cygpath -m "$RUNNER_TEMP")/all.txt" .github/installer-round/report.pem
+          cd "$(cygpath "$RUNNER_TEMP")"; mkdir -p round; cp all.txt round/; tar czf all.tgz round; cd - > /dev/null
+          openssl cms -encrypt -binary -aes256 -outform PEM -in "$(cygpath -m "$RUNNER_TEMP")/all.tgz" .github/installer-round/report.pem
           echo measured
