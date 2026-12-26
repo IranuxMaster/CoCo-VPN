@@ -174,6 +174,7 @@ void OpenVpnProtocol::readOpenVpnConfiguration(const QJsonObject &configuration)
         QString config = jConfig.value(configKey::config).toString();
 #ifdef Q_OS_WIN
         config = OpenVpnFixedAddress::addTo(config);
+        config = OpenVpnFixedAddress::askTunnelFirst(config, m_configData);
 #endif
         m_configFile.open();
         m_configFile.write(config.toUtf8());

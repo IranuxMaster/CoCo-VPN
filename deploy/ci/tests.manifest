@@ -28,7 +28,7 @@ StrictOptionOffTest 7
 ReconnectTest 56
 NoAnswerTest 8
 OpenVpnAnswerLimitTest 23
-OpenVpnFixedAddressTest 14
+OpenVpnFixedAddressTest 27
 RetryForTest 7
 OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
