@@ -417,6 +417,20 @@ if(NOT ANDROID)
     target_link_libraries(test_dnstt_protocol PRIVATE Qt6::Test test_common)
     add_test(NAME DnsttProtocolTest COMMAND test_dnstt_protocol)
 
+    # CoCo: whether the server behind XRay's local port answers, with a stand-in for that port
+    add_executable(test_server_answer_check testServerAnswerCheck.cpp)
+    target_link_libraries(test_server_answer_check PRIVATE Qt6::Test test_common)
+    add_test(NAME ServerAnswerCheckTest COMMAND test_server_answer_check)
+
+    # CoCo: XrayProtocol with a stand-in for the background service and for XRay's local port
+    add_executable(test_xray_protocol testXrayProtocol.cpp)
+    qt_add_repc_sources(test_xray_protocol
+        ../../ipc/ipc_interface.rep
+        ../../ipc/ipc_process_interface.rep
+    )
+    target_link_libraries(test_xray_protocol PRIVATE Qt6::Test test_common)
+    add_test(NAME XrayProtocolTest COMMAND test_xray_protocol)
+
     # CoCo: automatic reconnect (VpnConnection), with a fake protocol
     add_executable(test_reconnect testReconnect.cpp)
     target_link_libraries(test_reconnect PRIVATE Qt6::Test test_common)
@@ -445,6 +459,11 @@ if(NOT ANDROID)
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
+
+    # CoCo: a double click on the connect button is one press
+    add_executable(test_press_guard testPressGuard.cpp)
+    target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
+    add_test(NAME PressGuardTest COMMAND test_press_guard)
 
     # CoCo: Amnezia's services are off (client/core/utils/amneziaApiPolicy.h)
     add_executable(test_amnezia_api_off testAmneziaApiOff.cpp)
