@@ -6587,6 +6587,11 @@ Features:
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The server has not answered for a while. It may be blocked on this network. CoCo VPN keeps trying, and until then the apps that use the VPN have no internet. To stop, disconnect, then try another connection method or another server</source>
+        <translation>سرور مدتی است پاسخ نداده. شاید در این شبکه مسدود شده باشد. CoCo VPN همچنان تلاش می‌کند و تا آن وقت برنامه‌هایی که از VPN استفاده می‌کنند اینترنت ندارند. اگر نمی‌خواهید منتظر بمانید، اتصال را قطع کنید و بعد روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>AmneziaVPN is connected, and only one of the two apps can be connected at a time. Disconnect AmneziaVPN, then connect again</source>
         <translation>⁦AmneziaVPN⁩ وصل است و از این دو برنامه هر بار فقط یکی می‌تواند وصل باشد. اتصال ⁦AmneziaVPN⁩ را قطع کنید و بعد دوباره وصل شوید</translation>
     </message>
