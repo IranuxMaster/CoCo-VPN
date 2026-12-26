@@ -396,6 +396,11 @@ private slots:
         // Asked over a new SSH connection. The first install adds the rule, the later ones must not add another.
         QCOMPARE(firewallRuleCount(), 1);
 
+        if (container == DockerContainer::OpenVpn) {
+            QVERIFY2(openVpnServerEndDate() >= openVpnServerEndDate("x509 -in ca.crt -noout -enddate"),
+                     "After the installation the revocation list should be valid as long as the server's CA");
+        }
+
         const auto exported = exportConfig(container);
         QCOMPARE(exported.errorCode, ErrorCode::NoError);
         QVERIFY(!exported.config.isEmpty());
@@ -460,7 +465,7 @@ private slots:
             return content;
         };
 
-        // The list the installation made, then the one that easy-rsa makes when nobody names a number of days
+        // The list as the app leaves it, then the one that easy-rsa makes when nobody names a number of days
         const QByteArray listNow = list();
         QVERIFY2(openVpnServerEndDate() >= caEnd, "The list should be valid as long as the server's CA");
         QVERIFY(inOpenVpnServer("easyrsa gen-crl && cat pki/crl.pem > crl.pem"));
