@@ -3,14 +3,14 @@ name: DNS measure batch
 
 on:
   push:
-    branches: [claude/measure-batch]
+    branches: [claude/measure-lost]
 
 permissions:
   contents: write # its encrypted report, on a branch of its own
   actions: read
 
 concurrency:
-  group: dns-tcp
+  group: dns-lost
   cancel-in-progress: true
 
 env:
@@ -28,11 +28,11 @@ jobs:
       max-parallel: 15
       matrix:
         include:
-          - { method: wireguard, card: 25, case: same }
-          - { method: awg, card: 25, case: same }
-          - { method: xray, card: 25, case: same }
-          - { method: dnstt, card: 25, case: same }
           - { method: openvpn, card: 25, case: same }
+          - { method: openvpn, card: 25, case: same, allowed: 9.9.9.9 }
+          - { method: openvpn, card: 25, case: same, own: 'true' }
+          - { method: dnstt, card: 25, case: same }
+          - { method: dnstt, card: 25, case: other }
     env:
       INSTALLER_ARTIFACT: '17897627465'
     steps:
@@ -72,4 +72,16 @@ jobs:
         env:
           REPORT_TOKEN: ${{ github.token }}
         run: |
+          $env:RUNNER_TRACKING_ID = ''
+          $null = Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', '.github\dns-round\clock.ps1', '-Name', "clock-${{ matrix.method }}-${{ matrix.case }}${{ matrix.own && '-own' }}${{ matrix.allowed && '-allowed' }}-$env:GITHUB_RUN_ID"
           & .\.github\dns-round\dns-round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -CardMetric ${{ matrix.card }} -Case ${{ matrix.case }} -ProfileAsOwnServer:$${{ matrix.own || 'false' }} -AllowedDns '${{ matrix.allowed }}'
+      # Also when GitHub has ended the round.
+      - name: What is left of it
+        if: cancelled() || failure()
+        shell: pwsh
+        env:
+          REPORT_TOKEN: ${{ github.token }}
+        run: |
+          Set-Content "$env:TEMP\left.txt" (@(Get-ChildItem "$env:RUNNER_TEMP\round" -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }) + @(Get-ChildItem $env:ProgramData -Recurse -Filter 'CoCoVPN-service*.log' -ErrorAction SilentlyContinue | ForEach-Object { '## service'; Get-Content -LiteralPath $_.FullName }))
+          Compress-Archive "$env:TEMP\left.txt" "$env:TEMP\left.zip" -Force
+          & 'C:\Program Files\Git\usr\bin\openssl.exe' cms -encrypt -binary -aes256 -outform PEM -in "$env:TEMP\left.zip" .github\dns-round\report.pem

@@ -379,11 +379,13 @@ try {
     # GitHub gives up a machine that is offline for about two and a half minutes.
     Set-Content "$env:TEMP\watchdog.ps1" @"
 `$watch = [Diagnostics.Stopwatch]::StartNew(); `$online = 0
-while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 130) {
+while (`$watch.Elapsed.TotalSeconds -lt 330 -and `$watch.Elapsed.TotalSeconds - `$online -lt 85) {
     try { if ((Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 3 -NoProxy).Content -match 'Microsoft Connect Test') { `$online = `$watch.Elapsed.TotalSeconds } } catch { }
     Start-Sleep -Seconds 2
 }
 Add-Content -LiteralPath '$times' "`$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) FAIL the watchdog ends the connection, offline for `$([int](`$watch.Elapsed.TotalSeconds - `$online)) s"
+Get-NetAdapter -IncludeHidden | Where-Object { `$_.Status -ne 'Not Present' } | ForEach-Object { Add-Content -LiteralPath '$OutputDirectory\watchdog.txt' "adapter `$(`$_.Name) `$(`$_.Status)" }
+Get-NetRoute -AddressFamily IPv4 | ForEach-Object { Add-Content -LiteralPath '$OutputDirectory\watchdog.txt' "route `$(`$_.DestinationPrefix) `$(`$_.InterfaceAlias) `$(`$_.NextHop) `$(`$_.RouteMetric)" }
 Get-Process | Where-Object { `$_.Name -match 'CoCo|tun2|openvpn|dnstt|asker' } | ForEach-Object { Add-Content -LiteralPath '$OutputDirectory\watchdog.txt' "`$(`$_.Name) `$(`$_.Id) responding `$(`$_.Responding)" }
 Get-Process -Name '$appName', '$serviceName', 'tun2socks', 'openvpn' -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-NetAdapter | Where-Object Status -eq 'Disabled' | Enable-NetAdapter -Confirm:`$false
