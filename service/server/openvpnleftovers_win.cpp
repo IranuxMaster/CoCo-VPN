@@ -13,6 +13,7 @@
 #include <QSet>
 #include <QStringList>
 
+#include <algorithm>
 #include <optional>
 
 #include "../client/platforms/windows/daemon/amneziavpnwatch.h"
@@ -59,10 +60,10 @@ namespace
         return QHostAddress(destinationOf(route)).toString() + '/' + QString::number(route.DestinationPrefix.PrefixLength);
     }
 
-    // The routes that Windows sets again after a restart. No documented function tells them apart, and the registry list
-    // "PersistentRoutes" lacks those made with "route -p ... if" or New-NetRoute. netsh knows all.
-    // Returns its answer, or nothing when it gave none.
-    std::optional<QString> permanentRoutes()
+    // netsh's list of the routes in use ("active") or of those that Windows sets again after a restart ("persistent"). No
+    // documented function tells them apart, and the registry list "PersistentRoutes" lacks those made with
+    // "route -p ... if" or New-NetRoute. Nothing when netsh gave no answer.
+    std::optional<QString> routeList(const QString &store)
     {
         wchar_t folder[MAX_PATH];
         const UINT length = GetSystemDirectoryW(folder, MAX_PATH);
@@ -71,7 +72,7 @@ namespace
         }
         QProcess netsh;
         netsh.start(QString::fromWCharArray(folder) + "\\netsh.exe",
-                    { "interface", "ipv4", "show", "route", "store=persistent" });
+                    { "interface", "ipv4", "show", "route", "store=" + store });
         if (!netsh.waitForFinished(5000) || netsh.exitStatus() != QProcess::NormalExit || netsh.exitCode() != 0) {
             netsh.kill();
             netsh.waitForFinished(1000);
@@ -140,21 +141,29 @@ namespace
             return isInUse;
         }
 
-        const std::optional<QString> permanent = permanentRoutes();
+        const std::optional<QString> active = routeList("active");
+        const std::optional<QString> permanent = active ? routeList("persistent") : std::nullopt;
+        const auto answerFor = [&](const MIB_IPFORWARD_ROW2 &route) {
+            return permanent ? PermanentRoutes::ask(*active, *permanent, prefixOf(route)) : PermanentRoutes::Answer::Unknown;
+        };
+        // One route that netsh does not name is enough to trust none of its answers.
+        const bool isAnswered = std::none_of(routes.cbegin(), routes.cend(), [&](const MIB_IPFORWARD_ROW2 &route) {
+            return answerFor(route) == PermanentRoutes::Answer::Unknown;
+        });
         for (const MIB_IPFORWARD_ROW2 &route : routes) {
-            if (!permanent) {
+            if (!isAnswered) {
                 qWarning().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
-                                     << "not removed, netsh did not say whether it is permanent";
+                                     << "not removed, netsh did not say which routes are permanent";
                 continue;
             }
-            if (PermanentRoutes::names(*permanent, prefixOf(route))) {
+            if (answerFor(route) == PermanentRoutes::Answer::Permanent) {
                 continue;
             }
             const DWORD result = DeleteIpForwardEntry2(&route);
             qDebug().noquote() << "OpenVpnLeftovers: old route" << (isToServer(route) ? "to the server" : prefixOf(route))
                                << (result == NO_ERROR ? "removed" : "not removed, error " + QString::number(result));
         }
-        return isInUse && permanent;
+        return isInUse && isAnswered;
     }
 }
 

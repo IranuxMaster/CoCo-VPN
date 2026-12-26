@@ -1,4 +1,4 @@
-// Which routes count as permanent in the answer of "netsh interface ipv4 show route store=persistent" (permanentroutes.h).
+// Which routes count as permanent by the lists of "netsh interface ipv4 show route" (permanentroutes.h).
 #include <QTest>
 
 #include "permanentroutes.h"
@@ -39,6 +39,22 @@ private slots:
         QFETCH(QString, answer);
         QFETCH(QString, prefix);
         QTEST(PermanentRoutes::names(answer, prefix), "expected");
+    }
+
+    // An empty permanent list is an answer only when the active one names the route in our form.
+    void emptyPermanentList()
+    {
+        const QString active = "No       Manual    1    0.0.0.0/1                  12  10.8.0.1\r\n";
+        QCOMPARE(PermanentRoutes::ask(active, "\r\n", "0.0.0.0/1"), PermanentRoutes::Answer::NotPermanent);
+        QCOMPARE(PermanentRoutes::ask(active, active, "0.0.0.0/1"), PermanentRoutes::Answer::Permanent);
+    }
+
+    void prefixInAnotherForm()
+    {
+        const QString other = "No       Manual    1    0.0.0.0 128.0.0.0          12  10.8.0.1\r\n";
+        QCOMPARE(PermanentRoutes::ask(other, "\r\n", "0.0.0.0/1"), PermanentRoutes::Answer::Unknown);
+        QCOMPARE(PermanentRoutes::ask(other, other, "0.0.0.0/1"), PermanentRoutes::Answer::Unknown);
+        QCOMPARE(PermanentRoutes::ask("", "", "0.0.0.0/1"), PermanentRoutes::Answer::Unknown);
     }
 };
 
