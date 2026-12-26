@@ -32,6 +32,7 @@ struct World
     std::atomic<int> inbounds { 0 };
     std::atomic<bool> isXrayBroken { false };
     std::atomic<bool> isAdapterMissing { false }; // tun2socks never answers
+    std::atomic<bool> isAdapterSilent { false }; // tun2socks runs, but says nothing
     std::atomic<bool> isAdapterBroken { false }; // tun2socks ends at once
     std::atomic<int> logLines { 0 }; // that tun2socks writes at once after its start
     std::atomic<int> logReads { 0 };
@@ -56,6 +57,7 @@ struct World
         isServerThere = true;
         isAnsweredAround = false;
         logLines = logReads = 0;
+        isAdapterSilent = false;
         isXrayBroken = isAdapterMissing = isAdapterBroken = isAdapterBusy = false;
         QMutexLocker lock(&m_mutex);
         m_calls.clear();
@@ -75,6 +77,9 @@ public:
     {
         m_world.note("tun2socks");
         QTimer::singleShot(20, this, [this]() {
+            if (m_world.isAdapterSilent) {
+                return;
+            }
             if (m_world.isAdapterBroken || m_world.isAdapterBusy) {
                 emit readyReadStandardError();
                 emit readyReadStandardError();
@@ -427,6 +432,26 @@ private slots:
         QCOMPARE(logged.filter("[tun2socks]"),
                  QStringList({ "[tun2socks]: \"first line\"", "[tun2socks]: \"second line\"", "[tun2socks]: \"the reason\"" }));
         QVERIFY(logged.filter("a connection").isEmpty());
+    }
+
+    void anAdapterThatNeverComes()
+    {
+        m_world.isAdapterSilent = true;
+        XrayProtocol xray(configuration("site.example"));
+        xray.setAdapterTimeout(1000);
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_COMPARE_WITH_TIMEOUT(xray.connectionState(), Vpn::ConnectionState::Error, 10000);
+        QCOMPARE(xray.lastError(), ErrorCode::Tun2SockExecutableCrashed);
+        QCOMPARE(m_world.count("tun2socks"), 1);
+        QVERIFY(!m_world.isXrayRunning());
+
+        // The limit of one start does not end the next one.
+        m_world.isAdapterSilent = false;
+        QCOMPARE(xray.start(), ErrorCode::NoError);
+        QTRY_VERIFY_WITH_TIMEOUT(xray.isConnected(), 20000);
+        QTest::qWait(1500);
+        QVERIFY(xray.isConnected());
+        xray.stop();
     }
 
     void anAdapterThatStartsAtTheSecondTry()

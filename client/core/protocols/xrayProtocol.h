@@ -30,6 +30,8 @@ public:
 
     // For the DNS tunnel, which knows by itself whether its server answers.
     void skipServerCheck();
+    // How long tun2socks may take to make the network adapter. The first time Windows installs its driver.
+    void setAdapterTimeout(int limitMs);
 
 private:
     void cleanUp();
@@ -62,6 +64,8 @@ private:
     QSharedPointer<IpcProcessInterfaceReplica> m_tun2socksProcess;
     int m_tun2socksRetryCount = 0;
     std::optional<std::pair<int, QProcess::ExitStatus>> m_tun2socksExit;
+    bool m_isTun2SocksReady = false;
+    int m_adapterTimeoutMs = 60000;
     bool m_isLogReadRunning = false;
     bool m_isLogReadDue = false;
     QString m_logEnd; // of tun2socks, a line that is not complete yet

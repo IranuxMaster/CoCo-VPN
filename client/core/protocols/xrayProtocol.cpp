@@ -317,6 +317,7 @@ ErrorCode XrayProtocol::startTun2Socks()
     m_isLogReadDue = false;
     m_logEnd.clear();
     m_tun2socksExit.reset();
+    m_isTun2SocksReady = false;
     m_tun2socksProcess = IpcClient::CreatePrivilegedProcess();
     if (!m_tun2socksProcess || !m_tun2socksProcess->waitForSource()) {
         return ErrorCode::AmneziaServiceConnectionFailed;
@@ -348,8 +349,23 @@ ErrorCode XrayProtocol::startTun2Socks()
             },
             Qt::QueuedConnection);
 
+    // It may hang before it has made the network adapter, and would leave the app at "Connecting..." for good.
+    QTimer::singleShot(m_adapterTimeoutMs, this, [this, number]() {
+        if (number != m_tunnelNumber || m_isTun2SocksReady || m_tun2socksExit) {
+            return;
+        }
+        qCritical() << "Tun2socks has not made the network adapter";
+        stop();
+        setLastError(ErrorCode::Tun2SockExecutableCrashed);
+    });
+
     m_tun2socksProcess->start();
     return ErrorCode::NoError;
+}
+
+void XrayProtocol::setAdapterTimeout(int limitMs)
+{
+    m_adapterTimeoutMs = limitMs;
 }
 
 // tun2socks writes a line for each connection. Waiting here for the reply would run the event loop, in which the next
@@ -412,6 +428,7 @@ bool XrayProtocol::logTun2Socks(const QString &text)
 
 void XrayProtocol::onTun2SocksReady()
 {
+    m_isTun2SocksReady = true;
     const quint64 number = m_tunnelNumber;
     const ErrorCode res = setupRouting();
     if (number != m_tunnelNumber) {
