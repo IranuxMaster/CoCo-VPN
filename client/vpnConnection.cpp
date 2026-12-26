@@ -461,10 +461,10 @@ void VpnConnection::doConnect(const QString &serverId, DockerContainer container
 #ifdef AMNEZIA_DESKTOP
     if (m_vpnProtocol) {
         // A retry from the blocked state must not open the firewall first. Only the WireGuard service knows the block.
-        if (m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
-            && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))) {
-            m_vpnProtocol->keepTrafficBlocked();
-        } else {
+        const bool isKept = m_trafficBlocked && m_appSettingsRepository->isKillSwitchEnabled()
+                && (container == DockerContainer::WireGuard || ContainerUtils::isAwgContainer(container))
+                && m_vpnProtocol->keepTrafficBlocked();
+        if (!isKept) {
             setTrafficBlocked(false);
         }
         disconnect(m_vpnProtocol.data(), &VpnProtocol::protocolError, this, &VpnConnection::onProtocolError);
