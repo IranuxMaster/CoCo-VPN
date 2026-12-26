@@ -1,5 +1,5 @@
 # For windows-repeat.yml: what the first part of windows-smoke.ps1 leaves behind for the later ones, without that part itself.
-param([Parameter(Mandatory)] [string]$OutputDirectory, [ValidateSet('', 'A', 'B')] [string]$Settings = '')
+param([Parameter(Mandatory)] [string]$OutputDirectory, [ValidateSet('', 'A', 'B', 'C', 'D')] [string]$Settings = '')
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 Set-Content -LiteralPath (Join-Path $OutputDirectory 'smoke.txt') -Value "Repeated parts, $(Get-Date -Format s)" -Encoding utf8
@@ -30,11 +30,16 @@ if ($env:STATUS_TOKEN -and -not (Test-Path -LiteralPath $folder)) {
 }
 $done = @('app')
 if ($Settings) {
-    # Only the last part runs. A: the settings that the parts before leave. B: the usual ones.
+    # Only the last part runs. A: the settings that the parts before leave. B: the usual ones. C: the usual ones beside AmneziaVPN's service.
+    # D: those of A, installing again and uninstalling while connected (repeat-connected.ps1).
     $done += 'beside', 'beside-app', 'upgrade'
     $conf = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
     $null = New-Item -Path $conf -Force
-    if ($Settings -eq 'A') {
+    if ($Settings -eq 'C' -and -not (Get-Service -Name 'AmneziaVPN-service' -ErrorAction SilentlyContinue)) {
+        # Never started: CoCo only sees that the service is there.
+        $null = New-Service -Name 'AmneziaVPN-service' -BinaryPathName "$env:SystemRoot\System32\svchost.exe" -StartupType Disabled
+    }
+    if ($Settings -in 'A', 'D') {
         $json = '[{"appName":"curl.exe","appPath":"C:/Windows/System32/curl.exe","packageName":""}]'
         $stored = "@Variant($([char]0)$([char]0)$([char]0)$([char]0x90)$([char]0)$([char]0)$([char]0)$([char]$json.Length)$json)"
         $null = New-ItemProperty -LiteralPath $conf -Name 'ExceptApps' -PropertyType Binary -Value ([Text.Encoding]::Unicode.GetBytes($stored)) -Force

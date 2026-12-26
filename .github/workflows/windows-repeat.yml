@@ -1,7 +1,7 @@
 name: Windows smoke test, its last parts repeated
 
-# For measuring only, not for main: the last part of the smoke test, five times on each machine, with the installer that main has
-# built. A: with the settings that the parts before leave. B: with the usual ones.
+# For measuring only, not for main: the last part of the smoke test, several times on each machine, with the installer that main
+# has built. The sets of settings A to D are in deploy/smoke/repeat-prepare.ps1.
 on:
   pull_request:
     paths: ['.github/workflows/windows-repeat.yml']
@@ -22,12 +22,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        settings: [A, B]
-        copy: [1, 2, 3, 4, 5, 6, 7]
+        include:
+          - { settings: A, copy: 1, passes: 5 }
+          - { settings: A, copy: 2, passes: 5 }
+          - { settings: A, copy: 3, passes: 5 }
+          - { settings: A, copy: 4, passes: 5 }
+          - { settings: A, copy: 5, passes: 5 }
+          - { settings: A, copy: 6, passes: 5 }
+          - { settings: B, copy: 1, passes: 8 }
+          - { settings: B, copy: 2, passes: 8 }
+          - { settings: B, copy: 3, passes: 8 }
+          - { settings: B, copy: 4, passes: 8 }
+          - { settings: C, copy: 1, passes: 8 }
+          - { settings: C, copy: 2, passes: 8 }
+          - { settings: C, copy: 3, passes: 8 }
+          - { settings: D, copy: 1, passes: 8 }
+          - { settings: D, copy: 2, passes: 8 }
+          - { settings: D, copy: 3, passes: 8 }
     name: Repeat (${{ matrix.settings }}, ${{ matrix.copy }})
     env:
       # On every second machine the log is filled up about once a minute, so that GitHub stores it up to there.
       FILL_LOG: ${{ contains(fromJSON('[2, 4, 6]'), matrix.copy) && '1' || '' }}
+      REPEAT_SETTINGS: ${{ matrix.settings }}
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -42,7 +58,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Pass 1, a clean start
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
         timeout-minutes: 10
         shell: pwsh
         env:
@@ -51,86 +67,140 @@ jobs:
           STATUS_NAME: repeat ${{ matrix.settings }} ${{ matrix.copy }}
         run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Settings ${{ matrix.settings }}'
 
-      - name: Pass 1, install and uninstall while blocked
-        if: ${{ !cancelled() }}
+      - name: Pass 1, the last part
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
         timeout-minutes: 35
         shell: pwsh
         run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Part blocked -SecondsOffline 85'
 
       - name: Pass 1, where it stood
-        if: always()
+        if: ${{ !cancelled() && matrix.passes >= 1 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-1" -Finish'
 
       - name: Pass 2, a clean start
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.passes >= 2 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Settings ${{ matrix.settings }}'
 
-      - name: Pass 2, install and uninstall while blocked
-        if: ${{ !cancelled() }}
+      - name: Pass 2, the last part
+        if: ${{ !cancelled() && matrix.passes >= 2 }}
         timeout-minutes: 35
         shell: pwsh
         run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Part blocked -SecondsOffline 85'
 
       - name: Pass 2, where it stood
-        if: always()
+        if: ${{ !cancelled() && matrix.passes >= 2 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-2" -Finish'
 
       - name: Pass 3, a clean start
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.passes >= 3 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Settings ${{ matrix.settings }}'
 
-      - name: Pass 3, install and uninstall while blocked
-        if: ${{ !cancelled() }}
+      - name: Pass 3, the last part
+        if: ${{ !cancelled() && matrix.passes >= 3 }}
         timeout-minutes: 35
         shell: pwsh
         run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Part blocked -SecondsOffline 85'
 
       - name: Pass 3, where it stood
-        if: always()
+        if: ${{ !cancelled() && matrix.passes >= 3 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-3" -Finish'
 
       - name: Pass 4, a clean start
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.passes >= 4 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Settings ${{ matrix.settings }}'
 
-      - name: Pass 4, install and uninstall while blocked
-        if: ${{ !cancelled() }}
+      - name: Pass 4, the last part
+        if: ${{ !cancelled() && matrix.passes >= 4 }}
         timeout-minutes: 35
         shell: pwsh
         run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Part blocked -SecondsOffline 85'
 
       - name: Pass 4, where it stood
-        if: always()
+        if: ${{ !cancelled() && matrix.passes >= 4 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-4" -Finish'
 
       - name: Pass 5, a clean start
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.passes >= 5 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Settings ${{ matrix.settings }}'
 
-      - name: Pass 5, install and uninstall while blocked
-        if: ${{ !cancelled() }}
+      - name: Pass 5, the last part
+        if: ${{ !cancelled() && matrix.passes >= 5 }}
         timeout-minutes: 35
         shell: pwsh
         run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Part blocked -SecondsOffline 85'
 
       - name: Pass 5, where it stood
-        if: always()
+        if: ${{ !cancelled() && matrix.passes >= 5 }}
         timeout-minutes: 10
         shell: pwsh
         run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-5" -Finish'
+
+      - name: Pass 6, a clean start
+        if: ${{ !cancelled() && matrix.passes >= 6 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 6, the last part
+        if: ${{ !cancelled() && matrix.passes >= 6 }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 6, where it stood
+        if: ${{ !cancelled() && matrix.passes >= 6 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-6" -Finish'
+
+      - name: Pass 7, a clean start
+        if: ${{ !cancelled() && matrix.passes >= 7 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 7, the last part
+        if: ${{ !cancelled() && matrix.passes >= 7 }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 7, where it stood
+        if: ${{ !cancelled() && matrix.passes >= 7 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-7" -Finish'
+
+      - name: Pass 8, a clean start
+        if: ${{ !cancelled() && matrix.passes >= 8 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\repeat-prepare.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Settings ${{ matrix.settings }}'
+
+      - name: Pass 8, the last part
+        if: ${{ !cancelled() && matrix.passes >= 8 }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Part blocked -SecondsOffline 85'
+
+      - name: Pass 8, where it stood
+        if: ${{ !cancelled() && matrix.passes >= 8 }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\pass-8" -Finish'
