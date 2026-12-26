@@ -30,6 +30,13 @@ jobs:
       matrix:
         method: [xray, dnstt]
         kill_switch: ['on', 'off', 'strict']
+        part: [reconnect]
+        include:
+          - { method: xray, kill_switch: 'on', part: ends }
+          - { method: xray, kill_switch: 'strict', part: ends }
+          - { method: dnstt, kill_switch: 'on', part: ends }
+          - { method: xray, kill_switch: 'on', part: again }
+          - { method: xray, kill_switch: 'strict', part: again }
     steps:
       - uses: actions/checkout@v4
       - name: Get the installer
@@ -61,4 +68,4 @@ jobs:
       - name: Round
         shell: pwsh
         run: |
-          & .\.github\reconnect-round\round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}'
+          & .\.github\reconnect-round\round.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\round" -Method ${{ matrix.method }} -KillSwitch '${{ matrix.kill_switch }}' -Part ${{ matrix.part }}

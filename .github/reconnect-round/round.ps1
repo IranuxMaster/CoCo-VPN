@@ -1,6 +1,7 @@
 # A reconnect in the installed app, while another program keeps asking for a page.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke',
-    [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch)
+    [Parameter(Mandatory)] [ValidateSet('xray', 'dnstt')] [string]$Method, [Parameter(Mandatory)] [ValidateSet('on', 'off', 'strict')] [string]$KillSwitch,
+    [Parameter(Mandatory)] [ValidateSet('reconnect', 'ends', 'again')] [string]$Part)
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -10,7 +11,7 @@ function Hide([string]$text) {
     $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>'
     return $text -replace '(?i)\b(?:[0-9a-f]{1,4}:){2,}[0-9a-f:]*', '<ip6>' -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
 }
-function Note([string]$line) { Write-Host ('[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line)) }
+function Note([string]$line) { if ($Part -eq 'again' -and $line -notmatch '^(PASS|FAIL|RESULT)') { Mark $line; return }; Write-Host ('[{0,6:n1}] {1}' -f $clock.Elapsed.TotalSeconds, (Hide $line)) }
 function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" } else { Note "FAIL $what"; $failures.Add($what) } }
 . (Join-Path $PSScriptRoot '..\..\deploy\smoke\windows-tunnel.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -20,6 +21,7 @@ $invokePattern = [System.Windows.Automation.InvokePattern]::Pattern
 $serviceName = 'CoCoVPN-service'; $appName = 'CoCoVPN'; $appExe = Join-Path $InstallRoot 'CoCoVPN.exe'
 $appKey = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'; $serviceKey = 'HKLM:\Software\CoCoVPN\CoCoVPN'
 $states = 'Connect', 'Connecting...', 'Connected', 'Disconnecting...', 'Reconnecting...', 'Preparing...'
+$unblock = 'Disconnect and unblock the internet'   # the button of the app's notice
 $token = [guid]::NewGuid().ToString('n')
 
 $times = Join-Path $OutputDirectory 'times.txt'
@@ -69,6 +71,34 @@ function Get-BlockCount {
         ForEach-Object { Select-String -LiteralPath $_.FullName -SimpleMatch 'All traffic is blocked' }).Count
 }
 
+function Press($button) { Mark 'press'; $button.GetCurrentPattern($invokePattern).Invoke() }
+# Waits until one of the app's visible texts contains $text, or with -Not until none does.
+function Wait-AppText($app, [string]$text, [int]$seconds, [switch]$Not) {
+    $ofApp = New-Object System.Windows.Automation.PropertyCondition ($AE::ProcessIdProperty), $app.Id
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        $seen = [bool]@($AE::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp) | ForEach-Object {
+            $_.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) } |
+            Where-Object { $_.Current.Name -and $_.Current.Name.Contains($text) -and -not $_.Current.IsOffscreen })
+        if ($seen -ne $Not) { return $true }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+# Ends the program that carries the tunnel, again when it is started again, until the app has given up.
+function Stop-Tunnel {
+    Mark 'tunnel program ended'
+    $deadline = (Get-Date).AddSeconds(40)
+    while ($button.Current.Name -ne 'Connect' -and (Get-Date) -lt $deadline) {
+        Get-Process -Name $(if ($wsl) { 'dnstt-client' } else { 'tun2socks' }) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 100
+    }
+    Mark "after that the button says $($button.Current.Name)"
+    return Get-Now
+}
+function Stop-Server { Mark 'server stopped'; if ($wsl) { & wsl.exe -d tunnelpeer -u root killall dnstt-server peer 2>&1 | Out-Null } else { $servers[1].Kill(); $servers[1].WaitForExit() } }
+function Start-XrayServer { Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -WindowStyle Hidden }
+
 # --- the other program
 function Start-Asker([string]$name) {
     $file = Join-Path $OutputDirectory "asker-$name.txt"
@@ -103,10 +133,11 @@ try {
            outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$xrayDir\server.json"
         New-NetFirewallRule -DisplayName 'CoCo VPN test server' -Direction Inbound -Protocol TCP -LocalPort 18443 -Action Allow | Out-Null
         $servers += Start-Process "$env:RUNNER_TEMP\xray-target.exe" -ArgumentList '-port', '18080', '-token', $token -PassThru -WindowStyle Hidden
-        $servers += Start-Process "$xrayDir\xray.exe" -ArgumentList 'run', '-c', "`"$xrayDir\server.json`"" -PassThru -WindowStyle Hidden
+        $servers += Start-XrayServer
         Start-Sleep -Seconds 2
         Check (-not ($servers | Where-Object HasExited)) 'the test server runs'
-        $data = "vless://$id@${localIp}:18443?type=tcp&security=none&encryption=none#QuickXray"
+        $hostPart = if ($Part -eq 'again') { ($localIp -replace '\.', '-') + '.sslip.io' } else { $localIp }
+        $data = "vless://$id@${hostPart}:18443?type=tcp&security=none&encryption=none#QuickXray"
     } else {
         & wsl.exe --import tunnelpeer "$env:RUNNER_TEMP\tunnelpeer" "$env:RUNNER_TEMP\rootfs.tar.gz" --version 2 | Out-Null
         Check ($LASTEXITCODE -eq 0) 'the machine for the test server exists'
@@ -148,36 +179,39 @@ try {
     $asker = Start-Asker 'before'; Mark 'before'; Start-Sleep -Seconds 4; $asker.Process.Kill()
     $app = Start-App @('--import', $data, '--connect', '0')
     $button = Find-Button $app $states 60
-    Check ((Watch-Button $button 'Connected' 60) -gt 0) 'the app is connected'
+    $isConnected = (Watch-Button $button 'Connected' 60) -gt 0
+    if ($Part -eq 'again') { Mark "first connection $isConnected" } else { Check $isConnected 'the app is connected' }
     Start-Sleep -Seconds 3
 
-    foreach ($round in 1..$(if ($KillSwitch -eq 'strict') { 2 } else { 3 })) {
-        $asker = Start-Asker $round
-        $from = Get-Now
-        Start-Sleep -Seconds 3
-        $answers = Get-Answers $asker $from (Get-Now)
-        Check ($answers.Tunnel -gt 0) "reconnect ${round}: the other program gets its page through the tunnel before it"
-        $blocks = Get-BlockCount
-        Mark "notice $round"
-        $sent = Invoke-PowerWindow -Resume
-        Check ($sent -eq 'windows: 1, sent: True True') "reconnect ${round}: the notice was sent"
-        $started = Watch-Button $button 'Connected' 25 -Not
-        $ended = Watch-Button $button 'Connected' 60
-        Check ($started -gt 0 -and $ended -gt 0) "reconnect ${round}: the app reconnected"
-        Start-Sleep -Seconds 4
-        $to = Get-Now
-        $during = Get-Answers $asker $started $ended; $after = Get-Answers $asker $ended $to; $whole = Get-Answers $asker $from $to
-        Note "  reconnecting for $([Math]::Round(($ended - $started) / 1000, 1)) s; asked $($during.Asked) times meanwhile, $($after.Asked) times after it"
-        if ($KillSwitch -ne 'off') {
-            Check ($during.Asked -gt 0 -and $whole.Other.Count -eq 0) "reconnect ${round}: only the tunnel answered the other program, before, during and after"
+    if ($Part -eq 'reconnect') {
+        foreach ($round in 1..$(if ($KillSwitch -eq 'strict') { 2 } else { 3 })) {
+            $asker = Start-Asker $round
+            $from = Get-Now
+            Start-Sleep -Seconds 3
+            $answers = Get-Answers $asker $from (Get-Now)
+            Check ($answers.Tunnel -gt 0) "reconnect ${round}: the other program gets its page through the tunnel before it"
+            $blocks = Get-BlockCount
+            Mark "notice $round"
+            $sent = Invoke-PowerWindow -Resume
+            Check ($sent -eq 'windows: 1, sent: True True') "reconnect ${round}: the notice was sent"
+            $started = Watch-Button $button 'Connected' 25 -Not
+            $ended = Watch-Button $button 'Connected' 60
+            Check ($started -gt 0 -and $ended -gt 0) "reconnect ${round}: the app reconnected"
+            Start-Sleep -Seconds 4
+            $to = Get-Now
+            $during = Get-Answers $asker $started $ended; $after = Get-Answers $asker $ended $to; $whole = Get-Answers $asker $from $to
+            Note "  reconnecting for $([Math]::Round(($ended - $started) / 1000, 1)) s; asked $($during.Asked) times meanwhile, $($after.Asked) times after it"
+            if ($KillSwitch -ne 'off') {
+                Check ($during.Asked -gt 0 -and $whole.Other.Count -eq 0) "reconnect ${round}: only the tunnel answered the other program, before, during and after"
+            }
+            Check ($after.Tunnel -gt 0) "reconnect ${round}: the other program gets its page through the tunnel again"
+            $new = (Get-BlockCount) - $blocks
+            Check ($new -eq $(if ($KillSwitch -eq 'on') { 1 } else { 0 })) "reconnect ${round}: the service's log has the line about its block $new times"
+            $asker.Process.Kill()
         }
-        Check ($after.Tunnel -gt 0) "reconnect ${round}: the other program gets its page through the tunnel again"
-        $new = (Get-BlockCount) - $blocks
-        Check ($new -eq $(if ($KillSwitch -eq 'on') { 1 } else { 0 })) "reconnect ${round}: the service's log has the line about its block $new times"
-        $asker.Process.Kill()
     }
 
-    if ($KillSwitch -eq 'on') {
+    if ($Part -eq 'reconnect' -and $KillSwitch -eq 'on') {
         # The app is ended as soon as the block is there.
         $asker = Start-Asker 'ended'
         $from = Get-Now
@@ -199,23 +233,71 @@ try {
         Check ((Watch-Button $button 'Connected' 60) -gt 0) 'after that the app connects again'
     }
 
-    if ($KillSwitch -ne 'off') {
-        # Two more ends of a connection. No condition: what happens then is written to the report only.
-        $asker = Start-Asker 'ends'
+    if ($Part -eq 'ends') {
+        $isStrict = $KillSwitch -eq 'strict'
+        $asker = Start-Asker 'ends'; $from = Get-Now
         Start-Sleep -Seconds 2
-        Mark 'tunnel program ended'
-        Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue | Stop-Process -Force
-        $null = Watch-Button $button 'Connected' 15 -Not
-        Start-Sleep -Seconds 8
-        if ($button.Current.Name -ne 'Connect') { Mark 'pressed to disconnect'; $button.GetCurrentPattern($invokePattern).Invoke(); $null = Watch-Button $button 'Connect' 30 }
-        Mark 'server stopped'
-        if ($wsl) { & wsl.exe -d tunnelpeer -u root killall dnstt-server peer 2>&1 | Out-Null } else { $servers[1].Kill() }
-        Mark 'pressed to connect'
-        $button.GetCurrentPattern($invokePattern).Invoke()
-        $null = Watch-Button $button 'Connect' 10 -Not
-        $null = Watch-Button $button 'Connect' 50
-        Start-Sleep -Seconds 5
-        Mark "end, button $($button.Current.Name)"
+        $null = Stop-Tunnel
+        Start-Sleep -Seconds $(if ($wsl -or $isStrict) { 10 } else { 60 })
+        if (-not $isStrict) { Check (Wait-AppText $app $unblock 3) 'tunnel ended: the app shows its notice with the button to disconnect' }
+        Check ((Get-Answers $asker $from (Get-Now)).Other.Count -eq 0) 'tunnel ended: nobody outside the tunnel answers the other program'
+
+        $pressed = Get-Now; Press $button
+        $connected = Watch-Button $button 'Connected' 60
+        Check ($connected -gt 0) 'connect again: the app is connected'
+        Start-Sleep -Seconds 4
+        Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -eq 0) 'connect again: only the tunnel answers the other program'
+        Check ((Get-Answers $asker $connected (Get-Now)).Tunnel -gt 0) 'connect again: the other program gets its page through the tunnel'
+        if (-not $isStrict) { Check (Wait-AppText $app $unblock 5 -Not) 'connect again: the notice is gone' }
+
+        if (-not $wsl) {
+            $null = Stop-Tunnel
+            Stop-Server
+            $pressed = Get-Now; Press $button
+            Check (Wait-AppText $app 'did not answer' 60) "server stopped: the app says that the server did not answer (after $([int](((Get-Now) - $pressed) / 1000)) s)"
+            $null = Watch-Button $button 'Connect' 10
+            Start-Sleep -Seconds 5
+            if (-not $isStrict) { Check (Wait-AppText $app $unblock 3) 'server stopped: the app shows its notice' }
+            Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -eq 0) 'server stopped: nobody outside the tunnel answers the other program'
+            if (-not $isStrict) {
+                $leave = Find-Button $app @($unblock) 5; $pressed = Get-Now; Press $leave
+                Check (Wait-Internet $internetIp 15) 'disconnected: the internet is back'
+                Start-Sleep -Seconds 3
+                Check ((Get-Answers $asker $pressed (Get-Now)).Other.Count -gt 0) 'disconnected: the other program gets its page'
+            }
+            $servers += Start-XrayServer; Start-Sleep -Seconds 2
+            Press $button
+            Check ((Watch-Button $button 'Connected' 60) -gt 0) 'server running again: the app is connected'
+        }
+        if (-not $isStrict) {
+            $null = Stop-Tunnel; Start-Sleep -Seconds 3
+            $app.Kill(); $app.WaitForExit(); $killed = Get-Now; Mark 'app ended'
+            $first = $null
+            for ($i = 0; $i -lt 40 -and -not $first; $i++) { Start-Sleep -Milliseconds 500; $first = (Get-Answers $asker $killed (Get-Now)).Other | Select-Object -First 1 }
+            Check ($null -ne $first) "app ended: the internet is back by itself (after $(if ($first) { [Math]::Round(($first.Time - $killed) / 1000, 1) } else { 'more than 20' }) s)"
+            $app = Start-App @(); $button = Find-Button $app $states 60
+        }
+        $asker.Process.Kill()
+    }
+
+    if ($Part -eq 'again') {
+        # No conditions: every time and state goes to the report.
+        $asker = Start-Asker 'again'
+        Start-Sleep -Seconds 2
+        Clear-DnsClientCache; $null = Invoke-PowerWindow -Resume
+        $null = Watch-Button $button 'Connected' 25 -Not; Mark "reconnected $(Watch-Button $button 'Connected' 60)"
+        Start-Sleep -Seconds 3
+        Stop-Server; Clear-DnsClientCache; $null = Invoke-PowerWindow -Resume
+        $null = Watch-Button $button 'Connected' 25 -Not; $null = Watch-Button $button 'Connect' 60
+        Mark "notice shown $(Wait-AppText $app $unblock 3)"
+        $servers += Start-XrayServer; Start-Sleep -Seconds 2; Clear-DnsClientCache
+        if ($button.Current.Name -ne 'Connected') { Press $button }
+        Mark "connected after the server came back $(Watch-Button $button 'Connected' 60)"
+        Start-Sleep -Seconds 3
+        if ($button.Current.Name -eq 'Connected') { Press $button; $null = Watch-Button $button 'Connect' 30 }
+        Start-Sleep -Seconds 3; Clear-DnsClientCache; Press $button
+        Mark "connected after a disconnect $(Watch-Button $button 'Connected' 60)"
+        Start-Sleep -Seconds 3
         $asker.Process.Kill()
     }
 
@@ -235,7 +317,8 @@ try {
     if ($wsl) { & wsl.exe --terminate tunnelpeer | Out-Null }
     # Every single time and answer, for the people who run this. Encrypted: the log is public and holds only the checks.
     Get-ChildItem $env:ProgramData -Recurse -Filter "$serviceName*.log" -ErrorAction SilentlyContinue | ForEach-Object {
-        Get-Content -LiteralPath $_.FullName | Select-String 'blocked|allow|reconnect|kill|firewall' | Set-Content "$OutputDirectory\service.txt" }
+        Get-Content -LiteralPath $_.FullName | Select-String 'blocked|allow|reconnect|kill|firewall|wake' | Set-Content "$OutputDirectory\service.txt" }
+    Get-Content -LiteralPath (Join-Path $env:APPDATA 'CoCoVPN\CoCoVPN\log\CoCoVPN.log') -ErrorAction SilentlyContinue | Select-String 'Xray|Reconnect|Failed|closed|answer|Connection' | Set-Content "$OutputDirectory\app.txt"
     $all = Get-ChildItem $OutputDirectory -Filter *.txt | ForEach-Object { "## $($_.Name)"; Get-Content -LiteralPath $_.FullName }
     Set-Content -LiteralPath "$env:TEMP\all.log" -Value $all
     Compress-Archive -LiteralPath "$env:TEMP\all.log" -DestinationPath "$env:TEMP\all.zip" -Force
