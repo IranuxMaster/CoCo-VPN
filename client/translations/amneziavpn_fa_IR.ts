@@ -4335,8 +4335,8 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsConnection.qml" line="143"/>
-        <source>Blocks network connections without VPN</source>
-        <translation>وقتی ⁦VPN⁩ قطع است، دسترسی به اینترنت را مسدود می‌کند.</translation>
+        <source>Blocks the internet if the VPN connection drops</source>
+        <translation>اگر اتصال ⁦VPN⁩ ناخواسته قطع شود، اینترنت را می‌بندد</translation>
     </message>
 </context>
 <context>
@@ -4416,13 +4416,13 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="41"/>
-        <source>Enable to ensure network traffic goes through a secure VPN tunnel, preventing accidental exposure of your IP and DNS queries if the connection drops</source>
-        <translation>فعال کنید تا ترافیک شبکه از تانل امن ⁦VPN⁩ بگذرد و در صورت قطع اتصال، ⁦IP⁩ و درخواست‌های ⁦DNS⁩ شما به‌طور تصادفی افشا نشود</translation>
+        <source>Blocks the internet if the VPN connection drops, so that your real IP address is not seen.</source>
+        <translation>اگر اتصال ⁦VPN⁩ ناخواسته قطع شود، اینترنت را می‌بندد تا نشانی ⁦IP⁩ واقعی شما دیده نشود.</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="52"/>
         <source>KillSwitch settings cannot be changed during an active connection</source>
-        <translation>در زمان اتصال فعال نمی‌توان تنظیمات ⁦KillSwitch⁩ را تغییر داد</translation>
+        <translation>در زمان اتصال فعال نمی‌توان تنظیمات «قطع اضطراری اینترنت» را تغییر داد</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="68"/>
@@ -4431,8 +4431,8 @@ Create one from the current settings.</source>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="69"/>
-        <source>Internet access is blocked if the VPN disconnects unexpectedly</source>
-        <translation>اگر ⁦VPN⁩ به‌طور غیرمنتظره قطع شود، دسترسی به اینترنت مسدود می‌شود</translation>
+        <source>Internet access is blocked if the VPN disconnects unexpectedly, but not when you disconnect it yourself</source>
+        <translation>اگر ⁦VPN⁩ ناخواسته قطع شود، دسترسی به اینترنت مسدود می‌شود؛ وقتی خودتان آن را قطع کنید، اینترنت باز می‌ماند</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="92"/>
@@ -4472,7 +4472,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitch.qml" line="124"/>
         <source>DNS servers listed here will remain accessible when KillSwitch is active.</source>
-        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن ⁦KillSwitch⁩ در دسترس می‌مانند.</translation>
+        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند.</translation>
     </message>
 </context>
 <context>
@@ -4485,7 +4485,7 @@ Create one from the current settings.</source>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="45"/>
         <source>DNS servers listed here will remain accessible when KillSwitch is active</source>
-        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن ⁦KillSwitch⁩ در دسترس می‌مانند</translation>
+        <translation>سرورهای ⁦DNS⁩ فهرست‌شده در اینجا هنگام فعال بودن «قطع اضطراری اینترنت» در دسترس می‌مانند</translation>
     </message>
     <message>
         <location filename="../ui/qml/Pages2/PageSettingsKillSwitchExceptions.qml" line="105"/>
@@ -7570,7 +7570,7 @@ Remove it from the app?</source>
     <message>
         <location filename="../ui/qml/main2.qml" line="0"/>
         <source>Connect anyway</source>
-        <translation>با این حال وصل شو</translation>
+        <translation>با این حال وصل شوید</translation>
     </message>
 </context>
 <context>
