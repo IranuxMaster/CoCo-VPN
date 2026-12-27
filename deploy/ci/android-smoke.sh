@@ -463,7 +463,8 @@ wait_for_internet() {
     return 1
 }
 
-# connect_and_leave NAME: starts the app afresh, presses its connect button and goes to Android's home screen.
+# connect_and_leave NAME [BUTTON]: starts the app afresh, presses its connect button, then BUTTON of the question the app
+# asks, and goes to Android's home screen.
 connect_and_leave() {
     adb shell am force-stop "$PACKAGE"
     adb shell am start -W -n "$ACTIVITY" > "$EVIDENCE/start.txt"
@@ -472,6 +473,20 @@ connect_and_leave() {
     # shellcheck disable=SC2086
     adb shell input tap $RING
     sleep 5
+    if [ -n "${2:-}" ]; then
+        local place=
+        for _ in $(seq 5); do
+            adb shell uiautomator dump /sdcard/ui.xml > /dev/null || continue
+            adb pull /sdcard/ui.xml "$EVIDENCE/$1-question.xml" > /dev/null || continue
+            if place=$(python3 -I "$HERE/android_nodes.py" "$EVIDENCE/$1-question.xml" "$2"); then break; fi
+            sleep 3
+        done
+        preview "$1, the question"
+        [ -n "$place" ] || fail "The app does not ask its question on $1"
+        # shellcheck disable=SC2086
+        adb shell input tap $place
+        sleep 5
+    fi
     adb shell input keyevent KEYCODE_HOME
     sleep 5
     if internet; then fail "The app did not start to connect"; fi
@@ -583,6 +598,19 @@ sleep 40
 adb shell dumpsys notification --noredact > "$EVIDENCE/notifications.txt"
 grep -q 'سرور پاسخ نداد' "$EVIDENCE/notifications.txt" || fail "No notification says that the server did not answer"
 wait_for_internet || fail "The internet is not back after the notification"
+
+echo "Keeps trying when the person has left the app and does not allow notifications"
+adb shell am force-stop "$PACKAGE"
+adb shell pm revoke "$PACKAGE" android.permission.POST_NOTIFICATIONS
+connect_and_leave no-notifications 'خیر'
+# Longer than the limit
+sleep 40
+if internet; then fail "The app gave up although it could not tell the person"; fi
+adb logcat -d -s AmneziaVpnService:W > "$FIXTURE/restart.txt"
+grep -q 'The server does not answer, keep trying' "$FIXTURE/restart.txt" || fail "The app did not notice that the server is silent"
+adb shell am force-stop "$PACKAGE"
+wait_for_internet || fail "The internet is not back after the app was closed"
+adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS
 
 echo "Keeps trying when Android starts the service again, and one press ends it"
 connect_and_leave service-restart

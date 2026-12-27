@@ -608,7 +608,9 @@ open class AmneziaVpnService : VpnService() {
     private fun onNoAnswer(number: Int) {
         mainScope.launch {
             if (number != connectionNumber || protocolState.value !in setOf(CONNECTING, RECONNECTING)) return@launch
-            if (isAutomaticStart || protocolState.value == RECONNECTING) {
+            // Without the app on the screen and without notifications nobody would learn that the VPN is off.
+            val canTellPerson = isActivityConnected || serviceNotification.isNotificationEnabled()
+            if (isAutomaticStart || protocolState.value == RECONNECTING || !canTellPerson) {
                 // The VPN stays on and keeps trying; the app shows a message.
                 Log.w(TAG, "The server does not answer, keep trying")
                 clientMessengers.send(ServiceEvent.NO_ANSWER)
