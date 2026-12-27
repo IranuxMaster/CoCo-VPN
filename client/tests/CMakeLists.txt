@@ -556,6 +556,15 @@ if(NOT ANDROID)
     target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
     add_test(NAME LogThreadsTest COMMAND test_log_threads)
 
+    # CoCo: texts that two threads ask for at the same time are both translated
+    qt_add_executable(test_translator_threads testTranslatorThreads.cpp)
+    qt_add_lrelease(LRELEASE_TARGET test_translator_threads_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_translator_threads_qm)
+    qt_add_resources(test_translator_threads test_translator_threads_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_translator_threads_qm})
+    target_link_libraries(test_translator_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME TranslatorThreadsTest COMMAND test_translator_threads)
+
     # CoCo: a double click on the connect button is one press
     add_executable(test_press_guard testPressGuard.cpp)
     target_link_libraries(test_press_guard PRIVATE Qt6::Test test_common)
