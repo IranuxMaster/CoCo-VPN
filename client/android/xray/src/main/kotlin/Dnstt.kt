@@ -32,6 +32,7 @@ import org.amnezia.vpn.protocol.ProtocolState.CONNECTED
 import org.amnezia.vpn.protocol.ProtocolState.RECONNECTING
 import org.amnezia.vpn.protocol.Statistics
 import org.amnezia.vpn.protocol.VpnStartException
+import org.amnezia.vpn.util.LoadLibraryException
 import org.amnezia.vpn.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,7 +121,7 @@ class Dnstt : Protocol() {
 
         val executable = File(context.applicationInfo.nativeLibraryDir, CLIENT_LIBRARY)
         if (!executable.canExecute()) {
-            throw VpnStartException("DNS tunnel client is missing from this build: ${executable.path}")
+            throw LoadLibraryException("DNS tunnel client is missing from this build: ${executable.path}")
         }
 
         val newTunnel = Tunnel(executable, publicKey, domain, block.optJSONArray("resolvers"), freeLocalPort())
