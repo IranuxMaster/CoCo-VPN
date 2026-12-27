@@ -43,7 +43,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Start the round
-        run: '& .\deploy\smoke\windows-stations.ps1 -Start -GuestOnly:$${{ matrix.copy % 4 == 0 }}'
+        run: '& .\deploy\smoke\windows-stations.ps1 -Start -GuestOnly:(${{ matrix.copy }} % 4 -eq 0)'
 
       - name: '1 WSL and server'
         if: ${{ !cancelled() }}
@@ -89,4 +89,4 @@ jobs:
 
       - name: '11 Result'
         if: ${{ !cancelled() }}
-        run: '& .\deploy\smoke\windows-stations.ps1 -Finish -GuestOnly:$${{ matrix.copy % 4 == 0 }}'
+        run: '& .\deploy\smoke\windows-stations.ps1 -Finish -GuestOnly:(${{ matrix.copy }} % 4 -eq 0)'
