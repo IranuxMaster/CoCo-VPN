@@ -2,7 +2,9 @@
 #include <QJsonObject>
 #include <QUuid>
 #include <QSignalSpy>
+#include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QDebug>
 #include <QTest>
 #include <QUdpSocket>
@@ -394,7 +396,15 @@ private slots:
 
     // XRay takes its port for TCP and UDP, and the check before the install looks at TCP only. So Docker is the one that
     // finds the UDP port taken, and the user has to read that instead of an error from a later step.
+    void namesTheBusyPortWhenDockerFindsIt_data() {
+        QTest::addColumn<bool>("container");
+        // Docker has another text for each.
+        QTest::newRow("another program") << false;
+        QTest::newRow("another container") << true;
+    }
+
     void namesTheBusyPortWhenDockerFindsIt() {
+        QFETCH(bool, container);
         ServerCredentials credentials = getCredentialsFromEnv();
 
         if (credentials.hostName.isEmpty() || credentials.userName.isEmpty() || credentials.secretData.isEmpty()) {
@@ -403,8 +413,19 @@ private slots:
         verifySshConnection(credentials);
 
         const int port = 18443;
+        const QString otherContainer = "coco-ci-other";
+        const auto removeOther = qScopeGuard([&] {
+            if (container) {
+                QProcess::execute("docker", { "rm", "-f", otherContainer });
+            }
+        });
         QUdpSocket other;
-        QVERIFY2(other.bind(QHostAddress::AnyIPv4, port), other.errorString().toUtf8().constData());
+        if (container) {
+            QCOMPARE(QProcess::execute("docker", { "run", "-d", "--name", otherContainer, "-p", QString("%1:%1/udp").arg(port),
+                                                   "alpine:3.15", "sleep", "600" }), 0);
+        } else {
+            QVERIFY2(other.bind(QHostAddress::AnyIPv4, port), other.errorString().toUtf8().constData());
+        }
 
         // init() does not remove the servers of the cases before this one.
         const int serversBefore = m_coreController->m_serversRepository->serversCount();
@@ -416,7 +437,11 @@ private slots:
         QCOMPARE(m_coreController->m_serversRepository->serversCount(), serversBefore);
 
         // The same again once the port is free.
-        other.close();
+        if (container) {
+            QCOMPARE(QProcess::execute("docker", { "stop", "-t", "1", otherContainer }), 0);
+        } else {
+            other.close();
+        }
         error = m_coreController->m_installController->installServer(credentials, DockerContainer::Xray, port,
                                                                      TransportProto::Tcp, wasInstalled);
         QCOMPARE(error, ErrorCode::NoError);
