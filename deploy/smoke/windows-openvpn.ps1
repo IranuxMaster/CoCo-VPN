@@ -106,23 +106,26 @@ function Test-Connected {
 }
 
 # For measuring: the page had answered, and the download right after it did not come. Tries again every second for 30 s and
-# says when it comes, which way Windows takes, and what the server counts.
+# says when it comes, which way Windows takes, and what the server counts. When it has come back, the round goes on to its
+# later checks, and is red all the same.
 function Show-Recovery([string]$when, [int]$first, [System.Diagnostics.Stopwatch]$since) {
     $came = $null
     $trying = 0
+    $again = 0
     while ($since.Elapsed.TotalSeconds -lt 32 -and $trying -lt 3) {
         $round = [System.Diagnostics.Stopwatch]::StartNew()
         $way = @(Find-NetRoute -RemoteIPAddress $page -ErrorAction SilentlyContinue)
         $count = if ($way) { Get-NetAdapterStatistics -Name $way[0].InterfaceAlias -ErrorAction SilentlyContinue }
-        & curl.exe --silent --noproxy '*' --connect-timeout 2 --max-time 5 --output NUL "http://$page/"
+        $isWhole = Test-Download $page
         $code = $LASTEXITCODE
-        if ($code -eq 0) { $trying++; if ($null -eq $came) { $came = $since.Elapsed.TotalSeconds } }
-        Note "  ${when}, $($since.Elapsed.TotalSeconds.ToString('n1')) s: curl $code, from $($way[0].IPAddress) by '$($way[0].InterfaceAlias)', packets out $($count.SentUnicastPackets), in $($count.ReceivedUnicastPackets)"
+        if ($isWhole) { $trying++; if ($null -eq $came) { $came = $since.Elapsed.TotalSeconds } } elseif ($null -ne $came) { $again++ }
+        Note "  ${when}, $($since.Elapsed.TotalSeconds.ToString('n1')) s: curl $code, from $($way[0].IPAddress) by '$($way[0].InterfaceAlias)', adapter $($count.SentBytes) bytes out, $($count.ReceivedBytes) in"
         Start-Sleep -Milliseconds ([Math]::Max(0, 1000 - $round.ElapsedMilliseconds))
     }
     $seen = Get-GuestSeen
     Note "  ${when}: the server counted $($seen.Tunnel) packets through the tunnel, $($seen.Direct) directly"
-    Note "  RECOVERY ${when}: first download curl $first, $(if ($null -eq $came) { 'did not come back within 30 s' } else { "back after $($came.ToString('n1')) s" })"
+    Note "  RECOVERY ${when}: first download curl $first, $(if ($null -eq $came) { 'did not come back within 30 s' } else { "back after $($came.ToString('n1')) s, then failed again $again times" })"
+    $script:isBack = $null -ne $came
 }
 
 # Waits until the page comes through the tunnel, and says how long each step took: the adapter has its address, Windows
@@ -149,6 +152,7 @@ function Wait-Page([string]$when, [int]$seconds) {
     $pageAt = $asking | Wait-Job -Timeout 10 | Receive-Job
     $asking | Remove-Job -Force
     Note ('  {0}: address after {1:n1} s, checked by Windows after {2:n1} s, "Connected" after {3:n1} s, page after {4:n1} s' -f $when, $at.Address, $at.Checked, $at.Connected, $pageAt)
+    $script:isBack = $false
     if (-not $at.Connected) { return $false }
     $since = [System.Diagnostics.Stopwatch]::StartNew()
     if (Test-Download $page) { return $true }
@@ -265,7 +269,7 @@ try {
     $isLoaded = Wait-Page 'from the start of the app' 40
     Show-Routes
     Check $isLoaded 'connected: 2 MB came whole from the page in the tunnel'
-    if (-not $isLoaded) { throw 'the round needs a connection' }
+    if (-not $isLoaded -and -not $isBack) { throw 'the round needs a connection' }
     Test-ProfileCopy 'connected' 1
     $before = (Get-GuestSeen).Direct
     Check (Test-Upload $page 5) 'connected: 2 MB went whole to it'
@@ -344,7 +348,7 @@ try {
             Check (Invoke-AppButton $app 'Connect') "ended by force ${i}: the button to connect"
             $isLoaded = Wait-Page "connection after the forced end $i" 40
             Check $isLoaded "ended by force ${i}: the page comes whole through the next connection"
-            if (-not $isLoaded) { throw 'the round needs a connection' }
+            if (-not $isLoaded -and -not $isBack) { throw 'the round needs a connection' }
             Test-ProfileCopy "connected after the forced end $i" 1
             # The service has removed the old routes, and only those
             $tunnel = (Get-TunnelAddress).InterfaceIndex
