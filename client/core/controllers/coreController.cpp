@@ -1,7 +1,6 @@
 #include "coreController.h"
 
 #include <QDirIterator>
-#include <QTranslator>
 #include <QTimer>
 
 #include "core/utils/selfhosted/sshSession.h"
@@ -11,6 +10,7 @@
 #include "logger.h"
 #include "secureQSettings.h"
 #include "core/utils/appUiConfig.h"
+#include "core/utils/waitingTranslator.h"
 
 #if defined(Q_OS_ANDROID)
     #include "core/utils/installedAppsImageProvider.h"
@@ -39,7 +39,7 @@ CoreController::CoreController(const QSharedPointer<VpnConnection> &vpnConnectio
     }
     initLogging();
 
-    m_translator = new QTranslator(this);
+    m_translator = new WaitingTranslator(this);
     if (m_appSettingsRepository) {
         updateTranslator(m_appSettingsRepository->getAppLanguage());
     }

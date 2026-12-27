@@ -866,8 +866,25 @@ function New-OpenVpnIdentity([string]$name) {
     }
 }
 
-# Not the one that the service starts for a moment to read the version. One whose command line cannot be read counts.
-function Get-OpenVpnCount { @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'" | Where-Object { $_.CommandLine -notlike '*--version*' }).Count }
+# Not the one that the service starts for a moment to read the version. Windows cannot read the command line of a program
+# that is just starting or ending, so it looks again for up to 2 s; one that stays unreadable counts.
+function Get-OpenVpnCount {
+    $unreadable = @{}
+    for ($i = 0; $i -lt 20; $i++) {
+        $programs = @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'")
+        $unread = @($programs | Where-Object { -not $_.CommandLine })
+        $unread | ForEach-Object { $unreadable[$_.ProcessId] = $true }
+        if ($unread.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    foreach ($id in $unreadable.Keys) {
+        $program = $programs | Where-Object ProcessId -eq $id
+        $end = if (-not $program) { 'it has ended' } elseif (-not $program.CommandLine) { 'still not, it counts' }
+            elseif ($program.CommandLine -like '*--version*') { 'it reads the version' } else { 'it is a connection' }
+        Note "  the command line of an openvpn.exe could not be read at first; after looking again $i times: $end"
+    }
+    return @($programs | Where-Object { $_.CommandLine -notlike '*--version*' }).Count
+}
 
 # The service's own copies of the configuration: one while OpenVPN runs, none afterwards.
 function Get-OpenVpnCopyCount { @(Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'run') -File -Force -ErrorAction SilentlyContinue).Count }
