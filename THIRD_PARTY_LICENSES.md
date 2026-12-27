@@ -128,7 +128,7 @@ Each component is distributed under its own license as linked below.
 
 ## Wintun
 
-- Source: https://www.wintun.net/
+- Source: https://www.wintun.net/ (version 0.14.1, ready-made)
 - License: Prebuilt Binaries License
 - License Text: https://github.com/WireGuard/wintun/blob/master/prebuilt-binaries-license.txt
 
@@ -136,7 +136,7 @@ Each component is distributed under its own license as linked below.
 
 ## Mullvad Split Tunnel Driver
 
-- Source: https://github.com/mullvad/win-split-tunnel
+- Source: https://github.com/mullvad/win-split-tunnel (version 1.2.5.0, ready-made)
 - License: GNU General Public License v3.0 (GPL-3.0) and Mozilla Public License Version 2.0
 - License Text: https://github.com/mullvad/win-split-tunnel/blob/master/LICENSE-GPL.md https://github.com/mullvad/win-split-tunnel/blob/master/LICENSE-MPL.txt
 
@@ -152,7 +152,7 @@ Each component is distributed under its own license as linked below.
 
 ## TAP-Windows Driver
 
-- Source: https://github.com/OpenVPN/tap-windows6
+- Source: https://github.com/OpenVPN/tap-windows6 (version 9.27.0, ready-made)
 - License: tap-windows6 license
 - License Text: https://github.com/OpenVPN/tap-windows6/blob/master/COPYING
 
@@ -221,6 +221,183 @@ Each component is distributed under its own license as linked below.
 - Source: https://github.com/Loyalsoldier/v2ray-rules-dat
 - License: GNU General Public License v3.0 (GPL-3.0)
 - License Text: https://github.com/Loyalsoldier/v2ray-rules-dat/blob/master/LICENSE
+
+---
+
+## Parts that are not Go code
+
+What CoCo ships on Windows and Android besides Go code, with the exact versions. The full licence texts, also those of
+the code of others inside Qt, are in `deploy/licenses/OTHER-LICENSES.txt`; that file and `LICENSE` are part of the
+installer and the APK. Only the terms of the Microsoft files are not in it. Where a version is in the recipes, `deploy/licenses/other_licenses.py` checks that it is the same.
+
+CoCo's source code is this repository at the tag of the release; our changes to third-party parts are in the build
+recipes and patch files under `recipes/`.
+
+<!-- other-parts: begin -->
+<!-- list f70682adcf9b154c -->
+| Part | Licence | In | Source |
+|---|---|---|---|
+| Qt 6.10.1 | LGPL-3.0 and GPL-3.0 | Windows, Android | https://code.qt.io/cgit/qt/qt5.git/tag/?h=v6.10.1 |
+| Qt Gamepad | GPL-3.0 | Android | https://github.com/amnezia-vpn/qtgamepad/tree/f72b3e0c6229d1622b6bc7f6a5ec5ccff83460eb |
+| QtKeychain | BSD-3-Clause | Windows, Android | https://github.com/frankosterfeld/qtkeychain/tree/7460df6a978669290de5b56c2d98b199b61c3f88 |
+| SortFilterProxyModel | MIT | Windows, Android | https://github.com/mitchcurtis/SortFilterProxyModel/tree/f2881493e42bd7b7d5b7abe804dad084dd610b71 |
+| QJsonStruct | MIT | Windows, Android | https://github.com/Qv2ray/QJsonStruct |
+| QR Code generator | MIT | Windows, Android | https://github.com/nayuki/QR-Code-generator |
+| qAutoStart | MIT | Windows, Android | `client/ui/utils/qAutoStart.cpp` |
+| Qt Service | BSD-3-Clause | Windows | `service/src/` |
+| Code from Qv2ray | GPL-3.0 | Windows, Android | `client/core/utils/serialization/` |
+| Code from Mozilla VPN | MPL-2.0 | Windows, Android | `client/mozilla/`, `client/daemon/`, `client/platforms/` |
+| FlagKit | MIT | Windows, Android | https://github.com/madebybowtie/FlagKit |
+| Shabnam 5.0.1 | OFL-1.1, Bitstream Vera, Apache-2.0 | Windows, Android | https://github.com/rastikerdar/shabnam-font |
+| PT Root UI 2.001 | OFL-1.1 | Windows, Android | `client/fonts/pt-root-ui_vf.ttf` |
+| OpenSSL 3.6.2 | Apache-2.0 | Windows, Android | https://github.com/openssl/openssl/tree/openssl-3.6.2 |
+| libssh 0.11.5 | LGPL-2.1 | Windows, Android | https://git.libssh.org/projects/libssh.git/tag/?h=libssh-0.11.5 |
+| zlib 1.3.2 | Zlib | Windows, Android | https://github.com/madler/zlib/tree/v1.3.2 |
+| OpenVPN 2.7.0 | GPL-2.0 with exceptions | Windows | https://github.com/OpenVPN/openvpn/tree/v2.7.0 |
+| LZ4 1.10.0 | BSD-2-Clause | Windows | https://github.com/lz4/lz4/tree/v1.10.0 |
+| LZO 2.10 | GPL-2.0-or-later | Windows | https://www.oberhumer.com/opensource/lzo/download/lzo-2.10.tar.gz |
+| TAP-Windows driver 9.27.0 | GPL-2.0, parts MIT | Windows | https://github.com/OpenVPN/tap-windows6/tree/9.27.0 (the ready-made `dist.win10.zip` of that release) |
+| Mullvad split tunnel driver 1.2.5.0 | GPL-3.0 and MPL-2.0 | Windows | https://github.com/mullvad/win-split-tunnel/tree/v1.2.5.0 (ready-made, from https://github.com/mullvad/mullvadvpn-app-binaries/tree/ff0e3746c89a04314377cffeb52faaa976413a69) |
+| Wintun 0.14.1 | Prebuilt Binaries License | Windows | https://git.zx2c4.com/wintun/tag/?h=0.14.1 (the ready-made `wintun-0.14.1.zip` of https://www.wintun.net/) |
+| v2ray-rules-dat 202603162227 | GPL-3.0 | Windows, Android | https://github.com/Loyalsoldier/v2ray-rules-dat/tree/202603162227 |
+| MinGW-w64 runtime 12 | ZPL-2.1, MIT, BSD and public domain | Windows | https://github.com/mingw-w64/mingw-w64/tree/v12.0.0 |
+| GCC runtime libraries 15.1.0 | GPL-3.0 with the GCC Runtime Library Exception | Windows | https://github.com/gcc-mirror/gcc/tree/releases/gcc-15.1.0 |
+| Mesa 11.2.2 (`opengl32sw.dll`, from the Qt package) | MIT and others | Windows | https://gitlab.freedesktop.org/mesa/mesa |
+| DirectX Shader Compiler (`dxcompiler.dll`) | NCSA and others | Windows | https://github.com/microsoft/DirectXShaderCompiler |
+| Microsoft files (Visual C++ runtime, `d3dcompiler_47.dll`, `dxil.dll`) | Microsoft's own terms | Windows | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files |
+| AmneziaWG tools for Android | GPL-2.0 | Android | https://github.com/amnezia-vpn/amneziawg-tools/tree/ee0f0a9aa34ff0a0da4b3433b9512781cfe02843 |
+| OpenVPN 3 for Android | AGPL-3.0 | Android | https://github.com/amnezia-vpn/openvpn-pt-android/tree/8f5821696b7d8d0ae6c6509306bccfb2c15fe6f6 and https://github.com/amnezia-vpn/openvpn3/tree/51a9b951df04fe515ac0623c7c84dbba23898b61 |
+| Asio (in OpenVPN 3) | BSL-1.0 | Android | https://github.com/chriskohlhoff/asio/tree/1f8d154829b902dbc45a651587c6c6df948358e8 |
+| LZ4 (in OpenVPN 3) | BSD-2-Clause | Android | https://github.com/lz4/lz4/tree/d44371841a2f1728a3f36839fd4b7e872d0927d3 |
+| LZO (in OpenVPN 3) | GPL-2.0-or-later | Android | https://github.com/amnezia-vpn/lzo/tree/5754571c8968245f77cf180da872f8f52fe52a40 |
+| OpenSSL 3.0.5 (in OpenVPN 3) | Apache-2.0 | Android | https://github.com/schwabe/platform_external_openssl/tree/5a6a7d0c955b168ccaecbd16d5a8ae4d20304ff4 |
+| libyuv (in the Android library camera-core) | BSD-3-Clause | Android | https://chromium.googlesource.com/libyuv/libyuv |
+| Protocol Buffers (in the Android libraries tink-android and datastore-preferences-core) | BSD-3-Clause | Android | https://github.com/protocolbuffers/protobuf |
+| C++ library of the Android NDK (`libc++_shared.so`) | Apache-2.0 with LLVM Exceptions | Android | https://android.googlesource.com/toolchain/llvm-project |
+<!-- other-parts: end -->
+
+---
+
+## Android libraries
+
+The libraries that Gradle adds to the APK. The list is `deploy/licenses/gradle-modules.tsv`; CI compares it with what
+Gradle used. Libraries with Apache-2.0 have their text in `deploy/licenses/OTHER-LICENSES.txt`. The barcode scanner
+(`com.google.mlkit`) comes under its own terms: https://developers.google.com/ml-kit/terms
+
+<!-- gradle-modules: begin -->
+<!-- list f70682adcf9b154c -->
+| Library | Version | Licence |
+|---|---|---|
+| androidx.activity:activity | 1.9.1 | Apache-2.0 |
+| androidx.activity:activity-ktx | 1.9.1 | Apache-2.0 |
+| androidx.annotation:annotation | 1.8.2 | Apache-2.0 |
+| androidx.annotation:annotation-experimental | 1.4.1 | Apache-2.0 |
+| androidx.annotation:annotation-jvm | 1.8.2 | Apache-2.0 |
+| androidx.appcompat:appcompat | 1.6.1 | Apache-2.0 |
+| androidx.appcompat:appcompat-resources | 1.6.1 | Apache-2.0 |
+| androidx.arch.core:core-common | 2.2.0 | Apache-2.0 |
+| androidx.arch.core:core-runtime | 2.2.0 | Apache-2.0 |
+| androidx.biometric:biometric | 1.2.0-alpha05 | Apache-2.0 |
+| androidx.biometric:biometric-ktx | 1.2.0-alpha05 | Apache-2.0 |
+| androidx.camera.featurecombinationquery:featurecombinationquery | 1.5.3 | Apache-2.0 |
+| androidx.camera:camera-camera2 | 1.5.3 | Apache-2.0 |
+| androidx.camera:camera-core | 1.5.3 | Apache-2.0, BSD License |
+| androidx.camera:camera-lifecycle | 1.5.3 | Apache-2.0 |
+| androidx.camera:camera-video | 1.5.3 | Apache-2.0 |
+| androidx.camera:camera-view | 1.5.3 | Apache-2.0 |
+| androidx.collection:collection | 1.1.0 | Apache-2.0 |
+| androidx.collection:collection-ktx | 1.1.0 | Apache-2.0 |
+| androidx.concurrent:concurrent-futures | 1.1.0 | Apache-2.0 |
+| androidx.concurrent:concurrent-futures-ktx | 1.1.0 | Apache-2.0 |
+| androidx.core:core | 1.13.1 | Apache-2.0 |
+| androidx.core:core-ktx | 1.13.1 | Apache-2.0 |
+| androidx.cursoradapter:cursoradapter | 1.0.0 | Apache-2.0 |
+| androidx.customview:customview | 1.0.0 | Apache-2.0 |
+| androidx.databinding:viewbinding | 8.6.1 | Apache-2.0 |
+| androidx.datastore:datastore | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-android | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-core | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-core-android | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-core-okio | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-core-okio-jvm | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-preferences | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-preferences-android | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-preferences-core | 1.1.1 | Apache-2.0 |
+| androidx.datastore:datastore-preferences-core-jvm | 1.1.1 | Apache-2.0 |
+| androidx.drawerlayout:drawerlayout | 1.0.0 | Apache-2.0 |
+| androidx.emoji2:emoji2 | 1.2.0 | Apache-2.0 |
+| androidx.emoji2:emoji2-views-helper | 1.2.0 | Apache-2.0 |
+| androidx.exifinterface:exifinterface | 1.4.2 | Apache-2.0 |
+| androidx.fragment:fragment | 1.8.2 | Apache-2.0 |
+| androidx.fragment:fragment-ktx | 1.8.2 | Apache-2.0 |
+| androidx.interpolator:interpolator | 1.0.0 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-common | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-common-java8 | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-livedata | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-livedata-core | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-livedata-core-ktx | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-process | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-runtime | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-runtime-ktx | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-viewmodel | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-ktx | 2.6.2 | Apache-2.0 |
+| androidx.lifecycle:lifecycle-viewmodel-savedstate | 2.6.2 | Apache-2.0 |
+| androidx.loader:loader | 1.0.0 | Apache-2.0 |
+| androidx.profileinstaller:profileinstaller | 1.3.1 | Apache-2.0 |
+| androidx.resourceinspection:resourceinspection-annotation | 1.0.1 | Apache-2.0 |
+| androidx.savedstate:savedstate | 1.2.1 | Apache-2.0 |
+| androidx.savedstate:savedstate-ktx | 1.2.1 | Apache-2.0 |
+| androidx.security:security-crypto | 1.1.0-alpha06 | Apache-2.0 |
+| androidx.security:security-crypto-ktx | 1.1.0-alpha06 | Apache-2.0 |
+| androidx.startup:startup-runtime | 1.1.1 | Apache-2.0 |
+| androidx.tracing:tracing | 1.2.0 | Apache-2.0 |
+| androidx.tracing:tracing-ktx | 1.2.0 | Apache-2.0 |
+| androidx.vectordrawable:vectordrawable | 1.1.0 | Apache-2.0 |
+| androidx.vectordrawable:vectordrawable-animated | 1.1.0 | Apache-2.0 |
+| androidx.versionedparcelable:versionedparcelable | 1.1.1 | Apache-2.0 |
+| androidx.viewpager:viewpager | 1.0.0 | Apache-2.0 |
+| com.google.android.datatransport:transport-api | 2.2.1 | Apache-2.0 |
+| com.google.android.datatransport:transport-backend-cct | 2.3.3 | Apache-2.0 |
+| com.google.android.datatransport:transport-runtime | 2.2.6 | Apache-2.0 |
+| com.google.android.gms:play-services-base | 18.5.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-basement | 18.4.0 | Android Software Development Kit License |
+| com.google.android.gms:play-services-mlkit-barcode-scanning | 18.3.1 | ML Kit Terms of Service |
+| com.google.android.gms:play-services-tasks | 18.2.0 | Android Software Development Kit License |
+| com.google.android.odml:image | 1.0.0-beta1 | Android Software Development Kit License |
+| com.google.auto.value:auto-value-annotations | 1.6.3 | Apache-2.0 |
+| com.google.code.gson:gson | 2.8.9 | Apache-2.0 |
+| com.google.crypto.tink:tink-android | 1.8.0 | Apache-2.0 |
+| com.google.firebase:firebase-annotations | 16.0.0 | Apache-2.0 |
+| com.google.firebase:firebase-components | 16.1.0 | Apache-2.0 |
+| com.google.firebase:firebase-encoders | 16.1.0 | Apache-2.0 |
+| com.google.firebase:firebase-encoders-json | 17.1.0 | Apache-2.0 |
+| com.google.guava:listenablefuture | 1.0 | Apache-2.0 |
+| com.google.mlkit:barcode-scanning | 17.3.0 | ML Kit Terms of Service |
+| com.google.mlkit:barcode-scanning-common | 17.0.0 | ML Kit Terms of Service |
+| com.google.mlkit:common | 18.11.0 | ML Kit Terms of Service |
+| com.google.mlkit:vision-common | 17.3.0 | ML Kit Terms of Service |
+| com.google.mlkit:vision-interfaces | 16.3.0 | ML Kit Terms of Service |
+| com.squareup.okio:okio | 3.4.0 | Apache-2.0 |
+| com.squareup.okio:okio-jvm | 3.4.0 | Apache-2.0 |
+| javax.inject:javax.inject | 1 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-android-extensions-runtime | 1.9.22 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-parcelize-runtime | 1.9.22 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib | 2.1.0 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-common | 2.1.0 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk7 | 1.8.0 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-jdk8 | 1.8.0 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.8.1 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-bom | 1.8.1 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core | 1.8.1 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm | 1.8.1 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-bom | 1.6.3 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-core | 1.6.3 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-core-jvm | 1.6.3 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-protobuf | 1.6.3 | Apache-2.0 |
+| org.jetbrains.kotlinx:kotlinx-serialization-protobuf-jvm | 1.6.3 | Apache-2.0 |
+| org.jetbrains:annotations | 23.0.0 | Apache-2.0 |
+| org.jspecify:jspecify | 1.0.0 | Apache-2.0 |
+<!-- gradle-modules: end -->
 
 ---
 
