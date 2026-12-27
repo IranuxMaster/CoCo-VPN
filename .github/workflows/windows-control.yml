@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: windows-control-recovery-${{ github.ref }}
+  group: windows-control-later-checks-${{ github.ref }}
   cancel-in-progress: true
 
 env:
