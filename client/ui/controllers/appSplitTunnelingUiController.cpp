@@ -87,8 +87,8 @@ QString AppSplitTunnelingUiController::unavailableNotice() const
                 : tr("Choosing apps does not work right now, because another VPN app on this computer (AmneziaVPN or Mullvad) is using this part of Windows. When you connect, all apps go through the VPN. To use this option, remove that app.");
     case AppSplitTunnelingController::State::Unavailable: break;
     }
-    return m_isConnected ? tr("Choosing apps does not work right now. You are connected and all apps go through the VPN.")
-                         : tr("Choosing apps does not work right now. When you connect, all apps go through the VPN.");
+    return m_isConnected ? tr("Choosing apps is not available in this version. You are connected and all apps go through the VPN.")
+                         : tr("Choosing apps is not available in this version. When you connect, all apps go through the VPN.");
 }
 
 void AppSplitTunnelingUiController::refreshState()

@@ -110,13 +110,13 @@
     </message>
     <message>
         <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
-        <source>Choosing apps does not work right now. You are connected and all apps go through the VPN.</source>
-        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+        <source>Choosing apps is not available in this version. You are connected and all apps go through the VPN.</source>
+        <translation>انتخاب مسیر اتصال برنامه‌ها در این نسخه در دسترس نیست. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
     </message>
     <message>
         <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
-        <source>Choosing apps does not work right now. When you connect, all apps go through the VPN.</source>
-        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+        <source>Choosing apps is not available in this version. When you connect, all apps go through the VPN.</source>
+        <translation>انتخاب مسیر اتصال برنامه‌ها در این نسخه در دسترس نیست. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
     </message>
 </context>
 <context>
