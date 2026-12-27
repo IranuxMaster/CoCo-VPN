@@ -21,10 +21,9 @@ public:
 
     void setArguments(const QStringList &arguments) override;
     void setInputChannelMode(QProcess::InputChannelMode mode) override;
-    void setNativeArguments(const QString &arguments) override;
+    bool setOpenVpnConfig(const QString &config, int managementPort) override;
     void setProcessChannelMode(QProcess::ProcessChannelMode mode) override;
     void setProgram(int programId) override;
-    void setWorkingDirectory(const QString &dir) override;
 
     QByteArray readAll() override;
     QByteArray readAllStandardError() override;
@@ -38,6 +37,11 @@ public:
 signals:
 
 private:
+    void removeConfigFile();
+
+    QByteArray m_config; // accepted, for the next start
+    int m_managementPort = 0;
+    QString m_configFile;
     amnezia::PermittedProcess m_program = amnezia::PermittedProcess::Invalid;
     QSharedPointer<QProcess> m_process;
 };

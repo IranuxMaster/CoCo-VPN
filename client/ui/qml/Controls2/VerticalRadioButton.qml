@@ -69,6 +69,7 @@ RadioButton {
     indicator: Rectangle {
         id: background
 
+        anchors.left: parent.left // on the right in Persian, beside the text
         anchors.verticalCenter: parent.verticalCenter
 
         border.color: root.focus ? root.borderFocusedColor : AmneziaStyle.color.transparent

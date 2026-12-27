@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
+#include <QScopedPointer>
 #include <QSharedPointer>
 #include <QStringList>
 #include <QVector>
@@ -14,6 +15,7 @@
 #include "../../client/mozilla/networkwatcher.h"
 
 #ifdef Q_OS_WIN
+#include "windows/daemon/pipeguard.h"
 #include "windows/daemon/windowsdaemon.h"
 #endif
 
@@ -36,10 +38,19 @@ class LocalServer : public QObject
 public:
     explicit LocalServer(QObject* parent = nullptr);
     ~LocalServer();
+
+private:
+    void start();
+#ifdef Q_OS_WIN
+    QScopedPointer<PipeGuard> m_pipeGuard;
+#endif
+
+public:
     QSharedPointer<QLocalServer> m_server;
     IpcServer m_ipcServer;
     QRemoteObjectHost m_serverNode;
     bool m_isRemotingEnabled = false;
+    int m_clients = 0;
 
     NetworkWatcher m_networkWatcher;
 #ifdef Q_OS_LINUX

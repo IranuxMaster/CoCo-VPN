@@ -30,6 +30,7 @@ class WindowsDaemon final : public Daemon {
   void failActivation() override;
   bool isTrafficBlocked() const override;
   void clientsGone() override;
+  bool endLeftTunnel() override;
   int appSplitTunnelState() const override;
 
   void prepareActivation(const InterfaceConfig& config, int inetAdapterIndex = 0) override;

@@ -19,6 +19,9 @@ public:
 
     virtual void initialize() = 0;
 
+    // CoCo: writes to the log what is being watched. The log is switched on long after initialize().
+    virtual void logState() const {}
+
     virtual void start() { m_active = true; }
     virtual void stop() { m_active = false; }
 

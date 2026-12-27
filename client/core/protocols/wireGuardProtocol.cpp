@@ -133,9 +133,10 @@ void WireguardProtocol::stopForReconnect()
     m_impl->deactivate(true);
 }
 
-void WireguardProtocol::keepTrafficBlocked()
+bool WireguardProtocol::keepTrafficBlocked()
 {
     m_keepTrafficBlocked = true;
+    return true;
 }
 
 ErrorCode WireguardProtocol::startMzImpl()

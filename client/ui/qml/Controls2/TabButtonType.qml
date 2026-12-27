@@ -80,6 +80,7 @@ TabButton {
     }
 
     contentItem: Text {
+        textFormat: Text.PlainText
         anchors.fill: background
         height: 24
 

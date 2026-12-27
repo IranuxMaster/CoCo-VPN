@@ -28,6 +28,9 @@
 #include "core/utils/constants/configKeys.h"
 #include "core/utils/constants/protocolConstants.h"
 #include "core/utils/qrCodeUtils.h"
+#ifdef Q_OS_WIN
+    #include "serviceInput.h"
+#endif
 
 using namespace amnezia;
 using namespace ProtocolUtils;
@@ -71,6 +74,16 @@ namespace
         return true;
     }
 
+    ServerCredentials credentialsOf(const QJsonObject &config)
+    {
+        ServerCredentials credentials;
+        credentials.hostName = config.value(configKey::hostName).toString();
+        credentials.port = config.value(configKey::port).toInt();
+        credentials.userName = config.value(configKey::userName).toString();
+        credentials.secretData = config.value(configKey::password).toString();
+        return credentials;
+    }
+
     // CoCo: true when OpenVPN is the only VPN in the profile and this platform does not offer it.
     bool needsUnsupportedOpenVpn(const QJsonObject &config)
     {
@@ -92,6 +105,43 @@ namespace
         }
         return hasOpenVpn;
     }
+
+#ifdef Q_OS_WIN
+    // CoCo: an error when no VPN of the profile can connect: IKEv2, or OpenVPN with options that the service refuses.
+    ErrorCode checkWindowsProfile(const QJsonObject &config, QString *refusedOption = nullptr)
+    {
+        ErrorCode error = ErrorCode::NoError;
+        const QJsonArray containers = config.value(configKey::containers).toArray();
+        for (const QJsonValue &value : containers) {
+            const QJsonObject containerConfig = value.toObject();
+            const auto container = ContainerUtils::containerFromString(containerConfig.value(configKey::container).toString());
+            if (ContainerUtils::containerService(container) != ServiceType::Vpn) {
+                continue;
+            }
+            if (container == DockerContainer::Ipsec) {
+                error = ErrorCode::NotSupportedOnThisPlatform;
+            } else if (container == DockerContainer::OpenVpn) {
+                const QString lastConfig = containerConfig.value(ProtocolUtils::protoToString(Proto::OpenVpn))
+                                                   .toObject()
+                                                   .value(configKey::lastConfig)
+                                                   .toString();
+                const QString profile = QJsonDocument::fromJson(lastConfig.toUtf8()).object().value(configKey::config).toString();
+                const serviceInput::Result result = serviceInput::openVpnConfig(profile);
+                if (result.isAccepted()) {
+                    return ErrorCode::NoError;
+                }
+                qWarning() << "The OpenVPN profile is refused because of" << result.refusedFor;
+                if (refusedOption) {
+                    *refusedOption = result.refusedFor;
+                }
+                error = ErrorCode::OpenVpnConfigNotAllowed;
+            } else {
+                return ErrorCode::NoError;
+            }
+        }
+        return error;
+    }
+#endif
 
     // CoCo: when this platform does not offer the profile's default protocol but offers another VPN in the same
     // profile, make that one the default, so that Connect works right after the import.
@@ -481,6 +531,31 @@ int ImportController::qrChunksTotal() const
     return m_totalQrCodeChunksCount;
 }
 
+QString ImportController::refusedOption(const QJsonObject &config) const
+{
+    QString option;
+#ifdef Q_OS_WIN
+    checkWindowsProfile(config, &option);
+#else
+    Q_UNUSED(config)
+#endif
+    return option;
+}
+
+ErrorCode ImportController::checkPlatformSupport(const QJsonObject &config) const
+{
+    // An admin profile is still useful without a connection: it manages the server.
+    if (!credentialsOf(config).isValid() && needsUnsupportedOpenVpn(config)) {
+        return ErrorCode::ImportOpenVpnNotSupportedError;
+    }
+#ifdef Q_OS_WIN
+    if (!credentialsOf(config).isValid()) {
+        return checkWindowsProfile(config);
+    }
+#endif
+    return ErrorCode::NoError;
+}
+
 void ImportController::importConfig(const QJsonObject &config)
 {
     if (!serverConfigUtils::isConfigFormatVersionSupported(config)) {
@@ -493,17 +568,13 @@ void ImportController::importConfig(const QJsonObject &config)
         return;
     }
 
-    ServerCredentials credentials;
-    credentials.hostName = config.value(configKey::hostName).toString();
-    credentials.port = config.value(configKey::port).toInt();
-    credentials.userName = config.value(configKey::userName).toString();
-    credentials.secretData = config.value(configKey::password).toString();
-
-    // An admin profile is still useful without a connection: it manages the server.
-    if (!credentials.isValid() && needsUnsupportedOpenVpn(config)) {
-        emit importErrorOccurred(ErrorCode::ImportOpenVpnNotSupportedError, false);
+    const ErrorCode platformError = checkPlatformSupport(config);
+    if (platformError != ErrorCode::NoError) {
+        emit importErrorOccurred(platformError, false);
         return;
     }
+
+    const ServerCredentials credentials = credentialsOf(config);
 
     if (credentials.isValid() || config.contains(configKey::containers)) {
         m_serversRepository->addServer(QString(), withSupportedDefaultContainer(config),
@@ -827,7 +898,8 @@ void ImportController::checkForMaliciousStrings(const QJsonObject &serverConfig,
 
             // https://github.com/OpenVPN/openvpn/blob/master/doc/man-sections/script-options.rst
             QStringList dangerousTags {
-                "up", "tls-verify", "ipchange", "client-connect", "route-up", "route-pre-down", "client-disconnect", "down", "learn-address", "auth-user-pass-verify"
+                "up", "tls-verify", "ipchange", "client-connect", "route-up", "route-pre-down", "client-disconnect", "down", "learn-address", "auth-user-pass-verify",
+                "plugin", "script-security", "config"
             };
 
             QStringList maliciousStrings;
@@ -842,13 +914,14 @@ void ImportController::checkForMaliciousStrings(const QJsonObject &serverConfig,
                 }
             }
 
-            warningText = "This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious "
-                         "scripts, so only add it if you fully trust the provider of this config. ";
+            warningText = tr("This configuration contains an OpenVPN setup. OpenVPN configurations can include malicious "
+                             "scripts, so only add it if you fully trust the provider of this config.");
 
             if (!maliciousStrings.isEmpty()) {
-                warningText += "<br>In the imported configuration, potentially dangerous lines were found:";
+                warningText += "<br>" + tr("In the imported configuration, potentially dangerous lines were found:");
                 for (const auto &string : maliciousStrings) {
-                    warningText += QString("<br><i>%1</i>").arg(string);
+                    // Isolated left to right: the file's lines keep their order inside Persian text.
+                    warningText += QString("<br><i>&#x2066;%1&#x2069;</i>").arg(string.toHtmlEscaped());
                 }
             }
         }

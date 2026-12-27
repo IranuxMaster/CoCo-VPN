@@ -15,6 +15,7 @@
 #include <QIcon>
 #include <QWindow>
 
+#include "core/utils/websiteLinksPolicy.h"
 #include "version.h"
 
 SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
@@ -35,12 +36,12 @@ SystemTrayNotificationHandler::SystemTrayNotificationHandler(QObject* parent) :
     m_trayActionVisitWebSite = m_menu.addAction(QIcon(":/images/tray/link.png"), tr("Visit Website"), [&](){
         QDesktopServices::openUrl(QUrl(websiteUrl));
     });
+    m_trayActionVisitWebSite->setVisible(websiteLinksPolicy::isEnabled);
 
-    // Quit action: disconnect VPN first on macOS NE, else quit directly
     m_trayActionQuit = m_menu.addAction(QIcon(":/images/tray/cancel.png"),
                                        tr("Quit") + " " + QGuiApplication::applicationDisplayName(),
                                        this,
-                                       [&](){ qApp->quit(); });
+                                       [this](){ emit closeApplicationRequested(); });
 
 #ifdef Q_OS_MAC
     // QSystemTrayIcon::setContextMenu crashes on macOS 14+: its menu-tracking

@@ -365,8 +365,22 @@ bool RouterWin::createTun(const QString &dev, const QString &subnet)
     row.PreferredLifetime = 0xffffffff;
     row.DadState = IpDadStatePreferred;
 
-    res = CreateUnicastIpAddressEntry(&row);
-    if (res != NO_ERROR && res != ERROR_OBJECT_ALREADY_EXISTS) {
+    // The address may still be on the adapter of a tunnel that has just ended, for a moment.
+    for (int waitedMs = 0; ; waitedMs += 200) {
+        res = CreateUnicastIpAddressEntry(&row);
+        if (res != ERROR_OBJECT_ALREADY_EXISTS) {
+            break;
+        }
+        MIB_UNICASTIPADDRESS_ROW present = row;
+        if (GetUnicastIpAddressEntry(&present) == NO_ERROR) {
+            return true; // on this adapter already, so no notification will come
+        }
+        if (waitedMs >= 10000) {
+            break;
+        }
+        Sleep(200);
+    }
+    if (res != NO_ERROR) {
         qDebug() << "Failed to create IP address:" << res;
         return false;
     }
@@ -538,6 +552,8 @@ bool RouterWin::StopRoutingIpv6()
 
     if (auto loopback = findLoopbackIface(); loopback.isValid()) {
         QFuture<bool> res = QtConcurrent::mappedReduced(kIpv6Subnets, [loopback](const QString &subnet) -> bool {
+            // It is there already if an app ended while connected, and adding it again would fail.
+            QProcess::execute("netsh", { "interface", "ipv6", "delete", "route", subnet, QString("interface=%1").arg(loopback.index()) });
             int res = QProcess::execute("netsh", { "interface", "ipv6", "add", "route", subnet, QString("interface=%1").arg(loopback.index()), "metric=0", "store=active" });
             return res == 0;
         },
@@ -564,6 +580,10 @@ bool RouterWin::StartRoutingIpv6()
         [](bool &result, bool success) {
             result = result && success;
         }, true);
+
+        // Otherwise it could remove a route that the next connection has just added.
+        res.waitForFinished();
+        return res.result();
     }
 
     return false;

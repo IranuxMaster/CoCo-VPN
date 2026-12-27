@@ -19,9 +19,7 @@ namespace amnezia {
 enum PermittedProcess {
     Invalid,
     OpenVPN,
-    Wireguard,
     Tun2Socks,
-    CertUtil,
     PermittedProcessCount
 };
 
@@ -30,10 +28,6 @@ inline QString permittedProcessPath(PermittedProcess pid)
     switch (pid) {
         case PermittedProcess::OpenVPN:
             return Utils::openVpnExecPath();
-        case PermittedProcess::Wireguard:
-            return Utils::wireguardExecPath();
-        case PermittedProcess::CertUtil:
-            return Utils::certUtilPath();
         case PermittedProcess::Tun2Socks:
             return Utils::tun2socksPath();
         default:
@@ -80,8 +74,6 @@ inline QStringList sanitizeArguments(PermittedProcess proc, const QStringList &a
         namedArgs["-device"] = [](const QString& v) { return v.startsWith("tun://"); };
         namedArgs["-proxy"] = [](const QString& v) { return v.startsWith("socks5://"); };
         break;
-    case CertUtil:
-        return args;
     default:
         return {};
     }

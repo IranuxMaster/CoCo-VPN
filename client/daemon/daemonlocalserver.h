@@ -6,7 +6,12 @@
 #define DAEMONLOCALSERVER_H
 
 #include <QLocalServer>
+#include <QScopedPointer>
 #include <QTimer>
+
+#if defined(MZ_WINDOWS)
+#  include "platforms/windows/daemon/pipeguard.h"
+#endif
 
 class DaemonLocalServer final : public QObject {
   Q_DISABLE_COPY_MOVE(DaemonLocalServer)
@@ -19,12 +24,16 @@ class DaemonLocalServer final : public QObject {
 
  private:
   QString daemonPath() const;
+  bool listen(const QString& path);
 
  private:
   // Before the server, whose sockets still report to them when it is destroyed.
   int m_clients = 0;
   QTimer m_clientsGoneTimer;
   QLocalServer m_server;
+#if defined(MZ_WINDOWS)
+  QScopedPointer<PipeGuard> m_pipeGuard;
+#endif
 };
 
 #endif  // DAEMONLOCALSERVER_H

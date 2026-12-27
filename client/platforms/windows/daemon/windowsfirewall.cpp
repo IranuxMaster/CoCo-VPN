@@ -17,6 +17,7 @@
 #include "winsock.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
 #include <QNetworkInterface>
@@ -24,7 +25,9 @@
 #include <QScopeGuard>
 #include <QtEndian>
 
+#include "dnsserverrule.h"
 #include "ipaddress.h"
+#include "core/utils/utilities.h"
 #include "leakdetector.h"
 #include "logger.h"
 #include "platforms/windows/windowsutils.h"
@@ -54,6 +57,22 @@ constexpr uint8_t MAX_WEIGHT = 15;
 
 // CoCo: the name that the rules of blockAll() are kept under.
 constexpr const char* BLOCK_ALL_PEER = "blockall";
+
+// CoCo: without the tunnel's adapter every network may be the tunnel's own.
+QList<DnsServerRule::Address> ownAddresses(int vpnAdapterIndex) {
+  QList<DnsServerRule::Address> result;
+  for (const QNetworkInterface& adapter : QNetworkInterface::allInterfaces()) {
+    if (!adapter.flags().testFlag(QNetworkInterface::IsUp)) {
+      continue;
+    }
+    const bool isTunnel =
+        vpnAdapterIndex <= 0 || adapter.index() == vpnAdapterIndex;
+    for (const QNetworkAddressEntry& entry : adapter.addressEntries()) {
+      result.append({entry.ip(), entry.prefixLength(), isTunnel});
+    }
+  }
+  return result;
+}
 
 bool ensureSublayer(HANDLE wfp, const GUID& key, const wchar_t* name,
                     const wchar_t* description) {
@@ -220,7 +239,8 @@ bool WindowsFirewall::enableInterface(int vpnAdapterIndex) {
   FW_OK(allowTrafficForAppOnAll(getCurrentPath(), MAX_WEIGHT,
                                 "Allow all for CoCoVPN.exe"));
   FW_OK(blockTrafficOnPort(53, MED_WEIGHT, "Block all DNS"));
-  FW_OK(allowLoopbackTraffic(MED_WEIGHT,
+  // CoCo: above "Block Internet", because a new OpenVPN talks to the app over loopback while everything is blocked.
+  FW_OK(allowLoopbackTraffic(vpnAdapterIndex < 0 ? HIGH_WEIGHT : MED_WEIGHT,
                              "Allow Loopback traffic on device %1"));
 
   logger.debug() << "Killswitch on! Rules:" << m_activeRules.length();
@@ -289,7 +309,8 @@ bool WindowsFirewall::allowTrafficRange(const QStringList& ranges) {
 }
 
 
-bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config) {
+bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config,
+                                        int vpnAdapterIndex) {
   // Start the firewall transaction
   auto result = FwpmTransactionBegin(m_sessionHandle, NULL);
   if (result != ERROR_SUCCESS) {
@@ -308,37 +329,36 @@ bool WindowsFirewall::enablePeerTraffic(const InterfaceConfig& config) {
                       "Block Internet", config.m_serverPublicKey)) {
     return false;
   }
-  if (!config.m_primaryDnsServer.isEmpty()) {
-    if (!allowTrafficTo(QHostAddress(config.m_primaryDnsServer), 53, HIGH_WEIGHT,
-                        "Allow DNS-Server", config.m_serverPublicKey)) {
+  // CoCo: the connection's DNS servers are allowed in the tunnel only.
+  logger.info() << "Adapter for the DNS servers:" << vpnAdapterIndex;
+  const auto addresses = ownAddresses(vpnAdapterIndex);
+  const auto allowDns = [&](const QString& dns, const QString& title) {
+    const QHostAddress address(dns);
+    if (DnsServerRule::isReachedWithoutTunnel(address, config, addresses)) {
+      return allowTrafficTo(address, 53, HIGH_WEIGHT, title,
+                            config.m_serverPublicKey);
+    }
+    if (vpnAdapterIndex <= 0) {
+      logger.error() << "No adapter for the DNS server. It stays blocked";
+      return true;
+    }
+    return allowTrafficTo(address, 53, HIGH_WEIGHT, title,
+                          config.m_serverPublicKey, vpnAdapterIndex);
+  };
+  for (const QString& dns :
+       {config.m_primaryDnsServer, config.m_secondaryDnsServer}) {
+    if (dns.isEmpty()) {
+      continue;
+    }
+    if (!allowDns(dns, "Allow DNS-Server")) {
       return false;
     }
     // In some cases, we might configure a 2nd DNS server for IPv6, however
     // this should probably be cleaned up by converting m_dnsServer into
     // a QStringList instead.
-    if (config.m_primaryDnsServer == config.m_serverIpv4Gateway) {
-      if (!allowTrafficTo(QHostAddress(config.m_serverIpv6Gateway), 53,
-                          HIGH_WEIGHT, "Allow extra IPv6 DNS-Server",
-                          config.m_serverPublicKey)) {
-        return false;
-      }
-    }
-  }
-
-  if (!config.m_secondaryDnsServer.isEmpty()) {
-    if (!allowTrafficTo(QHostAddress(config.m_secondaryDnsServer), 53, HIGH_WEIGHT,
-                        "Allow DNS-Server", config.m_serverPublicKey)) {
+    if (dns == config.m_serverIpv4Gateway &&
+        !allowDns(config.m_serverIpv6Gateway, "Allow extra IPv6 DNS-Server")) {
       return false;
-    }
-    // In some cases, we might configure a 2nd DNS server for IPv6, however
-    // this should probably be cleaned up by converting m_dnsServer into
-    // a QStringList instead.
-    if (config.m_secondaryDnsServer == config.m_serverIpv4Gateway) {
-      if (!allowTrafficTo(QHostAddress(config.m_serverIpv6Gateway), 53,
-                          HIGH_WEIGHT, "Allow extra IPv6 DNS-Server",
-                          config.m_serverPublicKey)) {
-        return false;
-      }
     }
   }
 
@@ -464,6 +484,40 @@ void WindowsFirewall::endBlock(bool removeRules) {
     disablePeerTraffic(BLOCK_ALL_PEER);
   }
   m_blockingAll = false;
+}
+
+bool WindowsFirewall::allowDnsTunnelClient() {
+  return allowTrafficForAppOnAll(
+      QDir::toNativeSeparators(Utils::executable("dnstt-client", true)),
+      MAX_WEIGHT, "Allow all for the DNS tunnel client");
+}
+
+bool WindowsFirewall::blockAfterConnection() {
+  const QList<uint64_t> previousRules =
+      m_activeRules + m_peerRules.values();
+  const QList<uint64_t> previousActiveRules = m_activeRules;
+  const QMultiMap<QString, uint64_t> previousPeerRules = m_peerRules;
+  m_activeRules.clear();
+  m_peerRules.clear();
+  if (!enableInterface(-1)) {
+    m_activeRules += previousActiveRules;
+    m_peerRules.unite(previousPeerRules);
+    return false;
+  }
+  m_blockingAll = false;
+
+  int left = 0;
+  for (const uint64_t filterID : previousRules) {
+    const DWORD result = FwpmFilterDeleteById0(m_sessionHandle, filterID);
+    if (result != ERROR_SUCCESS && result != FWP_E_FILTER_NOT_FOUND) {
+      m_activeRules.append(filterID); // for the next time
+      ++left;
+    }
+  }
+  if (left > 0) {
+    logger.error() << "Failed to remove rules of the connection:" << left;
+  }
+  return left == 0;
 }
 
 bool WindowsFirewall::allowAllTraffic() {
@@ -654,7 +708,7 @@ bool WindowsFirewall::allowTrafficTo(const IPAddress& addr, int weight,
 
 bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
                                      int weight, const QString& title,
-                                     const QString& peer) {
+                                     const QString& peer, int adapterIndex) {
   bool isIPv4 = targetIP.protocol() == QAbstractSocket::IPv4Protocol;
   GUID layerOut =
       isIPv4 ? FWPM_LAYER_ALE_AUTH_CONNECT_V4 : FWPM_LAYER_ALE_AUTH_CONNECT_V6;
@@ -666,7 +720,7 @@ bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
   qToBigEndian(ip, &ipBigEndian);
 
   // Allow Traffic to IP with PORT using any protocol
-  FWPM_FILTER_CONDITION0 conds[4];
+  FWPM_FILTER_CONDITION0 conds[5] = {};
   conds[0].fieldKey = FWPM_CONDITION_IP_PROTOCOL;
   conds[0].matchType = FWP_MATCH_EQUAL;
   conds[0].conditionValue.type = FWP_UINT8;
@@ -688,11 +742,19 @@ bool WindowsFirewall::allowTrafficTo(const QHostAddress& targetIP, uint port,
   // will hold v6 Addess bytes if present
   importAddress(targetIP, conds[3].conditionValue, &buffer);
 
+  // CoCo: through this adapter only
+  if (adapterIndex > 0) {
+    conds[4].fieldKey = FWPM_CONDITION_INTERFACE_INDEX;
+    conds[4].matchType = FWP_MATCH_EQUAL;
+    conds[4].conditionValue.type = FWP_UINT32;
+    conds[4].conditionValue.uint32 = adapterIndex;
+  }
+
   // Assemble the Filter base
   FWPM_FILTER0 filter;
   memset(&filter, 0, sizeof(filter));
   filter.filterCondition = conds;
-  filter.numFilterConditions = 4;
+  filter.numFilterConditions = adapterIndex > 0 ? 5 : 4;
   filter.action.type = FWP_ACTION_PERMIT;
   filter.weight.type = FWP_UINT8;
   filter.weight.uint8 = weight;

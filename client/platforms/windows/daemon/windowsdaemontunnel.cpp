@@ -10,8 +10,10 @@
 
 //#include "commandlineparser.h"
 #include "core/utils/constants.h"
+#include "core/utils/tunnelSettings.h"
 #include "leakdetector.h"
 #include "logger.h"
+#include "platforms/windows/daemon/tunnelsettingssection.h"
 #include "platforms/windows/daemon/wireguardutilswindows.h"
 #include "platforms/windows/windowsutils.h"
 
@@ -32,21 +34,24 @@ int WindowsDaemonTunnel::run(QStringList& tokens) {
 
   logger.debug() << "Tunnel daemon service is starting";
 
-  QCoreApplication app();
-
   QCoreApplication::setApplicationName("CoCo VPN Tunnel");
   QCoreApplication::setApplicationVersion(Constants::versionString());
 
   if (tokens.length() != 2) {
-    logger.error() << "Expected 1 parameter only: the config file.";
+    logger.error() << "Expected 1 parameter only: the id of the settings.";
     return 1;
   }
-  QString maybeConfig = tokens.at(1);
+  if (!tunnelSettings::isValidId(tokens.at(1))) {
+    logger.error() << "The id of the settings is not valid";
+    return 1;
+  }
+  const QString config =
+      tunnelSettings::unpack(TunnelSettingsSection::read(tokens.at(1)));
+  if (config.isEmpty()) {
+    logger.error() << "The tunnel settings are not usable";
+    return 1;
+  }
 
-  if (!maybeConfig.startsWith("[Interface]")) {
-    logger.error() << "parameter Does not seem to be a config";
-    return 1;
-  }
   // This process will be used by the wireguard tunnel. No need to call
   // FreeLibrary.
   HMODULE tunnelLib = LoadLibrary(TEXT("tunnel.dll"));
@@ -65,7 +70,7 @@ int WindowsDaemonTunnel::run(QStringList& tokens) {
     return 1;
   }
   auto name = WireguardUtilsWindows::s_interfaceName();
-  if (!tunnelProc(maybeConfig.utf16(), name.utf16())) {
+  if (!tunnelProc(config.utf16(), name.utf16())) {
     logger.error() << "Failed to activate the tunnel service";
     return 1;
   }

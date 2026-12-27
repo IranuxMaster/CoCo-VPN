@@ -13,6 +13,10 @@
 #include "leakdetector.h"
 #include "logger.h"
 
+#if defined(MZ_WINDOWS)
+#  include "platforms/windows/daemon/callercheck.h"
+#endif
+
 #if defined(MZ_MACOS) || defined(MZ_LINUX)
 #  include <sys/stat.h>
 #  include <sys/types.h>
@@ -24,6 +28,9 @@ constexpr const char* VAR_PATH = "/var/run/amneziavpn/daemon.socket";
 
 // CoCo: long enough for the app to replace its connection when the user retries.
 constexpr int CLIENTS_GONE_MSEC = 5000;
+#if defined(MZ_WINDOWS)
+constexpr int PIPE_RETRY_MSEC = 5000;
+#endif
 
 namespace {
 Logger logger("DaemonLocalServer");
@@ -45,8 +52,7 @@ bool DaemonLocalServer::initialize() {
     QFile::remove(path);
   }
 
-  if (!m_server.listen(path)) {
-    logger.error() << "Failed to listen the daemon path";
+  if (!listen(path)) {
     return false;
   }
 
@@ -70,6 +76,13 @@ bool DaemonLocalServer::initialize() {
 
     QLocalSocket* socket = m_server.nextPendingConnection();
     Q_ASSERT(socket);
+#if defined(MZ_WINDOWS)
+    if (!CallerCheck::isAllowed(socket)) {
+      socket->abort();
+      socket->deleteLater();
+      return;
+    }
+#endif
 
     DaemonLocalServerConnection* connection =
         new DaemonLocalServerConnection(&m_server, socket);
@@ -85,6 +98,22 @@ bool DaemonLocalServer::initialize() {
     });
   });
 
+  return true;
+}
+
+bool DaemonLocalServer::listen(const QString& path) {
+#if defined(MZ_WINDOWS)
+  m_pipeGuard.reset(new PipeGuard(path));
+  if (!m_pipeGuard->isHeld()) {
+    // CoCo: another program has the name; try until it is gone.
+    QTimer::singleShot(PIPE_RETRY_MSEC, this, [this, path] { listen(path); });
+    return true;
+  }
+#endif
+  if (!m_server.listen(path)) {
+    logger.error() << "Failed to listen the daemon path";
+    return false;
+  }
   return true;
 }
 
