@@ -588,7 +588,17 @@ echo "Keeps trying when Android starts the service again, and one press ends it"
 connect_and_leave service-restart
 service=$(adb shell pidof "$PACKAGE:amneziaAwgService" | tr -d '\r' || true)
 [ -n "$service" ] || fail "The VPN service ended before the test could stop its process"
-adb shell kill -9 "$service"
+# Android starts the service again only when it notices the end of the process before the end of the VPN's interface, and
+# either can come first. netd reports the interface, so it is held until the end of the process has been noticed.
+netd=$(adb shell pidof netd | tr -d '\r')
+adb shell "kill -STOP $netd; kill -9 $service"
+noticed=
+for _ in $(seq 10); do
+    if [ -n "$(adb logcat -d -b events -s am_proc_died | grep -F ",$service,")" ]; then noticed=yes; break; fi
+    sleep 0.5
+done
+adb shell kill -CONT "$netd"
+[ -n "$noticed" ] || fail "Android did not notice the end of the VPN service's process"
 again=
 for _ in $(seq 30); do
     sleep 2
