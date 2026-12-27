@@ -132,6 +132,14 @@ Test-LastStep
 Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
+# The licence texts must be installed whole, not as a link or a part: the same text as in this repository.
+foreach ($licence in @(@('LICENSE.txt', 'LICENSE'), @('GO-LICENSES.txt', 'deploy/licenses/GO-LICENSES.txt'),
+        @('OTHER-LICENSES.txt', 'deploy/licenses/OTHER-LICENSES.txt'), @('THIRD_PARTY_LICENSES.md', 'THIRD_PARTY_LICENSES.md'))) {
+    $installed = Join-Path $InstallRoot $licence[0]
+    $text = if (Test-Path -LiteralPath $installed) { [IO.File]::ReadAllText($installed).Replace("`r`n", "`n") } else { '' }
+    $expected = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../../$($licence[1])")).Replace("`r`n", "`n")
+    Check ($expected.Length -gt 1000 -and $text -ceq $expected) "$($licence[0]) is installed with its full text ($($text.Length) characters)"
+}
 # The address of Amnezia's gateway must not be in the program. The settings key beside it in the source shows that the
 # search works. Text in a program is stored with one or with two bytes per character.
 $programText = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($appExe))

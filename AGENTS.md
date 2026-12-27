@@ -24,6 +24,7 @@ Then only what the task needs:
 | Version number, making a release | `docs/ai/RELEASE.md` |
 | Connecting to webpack.ir services | `docs/integration/WEBPACK.md` |
 | What comes next | `docs/ROADMAP.md` |
+| What 0.1 offers and what has been seen to work; how a user goes back a version | `docs/FEATURES.md`, `docs/ROLLBACK.md` |
 | Taking a fix from upstream (Amnezia): which paths follow it, how a port is tested, last review | `docs/UPSTREAM.md` |
 | How to plan a change before coding (method and plan format, usable by any agent) | `.claude/agents/planner.md`; saved plans in `docs/plans/` |
 | What changed in CoCo (Persian, for the owner) | `CHANGELOG.md` |

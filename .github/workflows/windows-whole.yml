@@ -10,8 +10,8 @@ permissions:
   actions: read
 
 env:
-  # The Windows run with the installer to be used
-  BUILD_RUN: '52038414404'
+  # The Windows run of main at cc1c5e5e
+  BUILD_RUN: '52053391944'
 
 jobs:
   Whole:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1]
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
     env:
       # The log is filled up about once a minute, so that GitHub stores it up to there.
       FILL_LOG: '60'
@@ -36,6 +36,10 @@ jobs:
           merge-multiple: true
           run-id: ${{ env.BUILD_RUN }}
           github-token: ${{ github.token }}
+
+      - name: The installer's SHA-256
+        shell: pwsh
+        run: (Get-FileHash (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName).Hash.ToLowerInvariant()
 
       - name: Part app
         if: ${{ !cancelled() }}

@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated: 2026-11-14. Suggested order of work; nothing here is implemented unless `CHANGELOG.md`
+Updated: 2026-12-26. Suggested order of work; nothing here is implemented unless `CHANGELOG.md`
 says so. Each item is sized for one branch and one PR. P0 is "before any public release", P1 the
 next product step, P2 later. Owner decisions are listed in §4 and block the items that name them.
 
@@ -8,21 +8,27 @@ next product step, P2 later. Owner decisions are listed in §4 and block the ite
 
 - A CoCo-branded fork of Amnezia VPN Client 5.0.3.1 with batch account creation, share templates
   (HTML / TXT / QR, Persian guides), Persian and English UI, and a Windows CI installer.
-- Tested so far: static review and the Windows CI build; the new account and template features are
-  waiting for a hands-on Windows check (`CHANGELOG.md`, 2026-10-08).
-- Since 2026-11-14: AI documentation, the code map and the Graphify graph (this PR).
+- Tested so far, all in CI: server methods installed on a real server, the installed Windows app and
+  the Android app on an emulator connecting to one (`docs/ai/TESTING.md`). No hands-on test on a PC
+  or a phone is recorded; batch accounts and templates have no test at all.
+- What 0.1 offers, feature by feature: `docs/FEATURES.md`.
 
 ## 2. Stabilize (P0)
 
 | # | Item | Why | Docs |
 |---|---|---|---|
-| S1 | Windows hands-on test of batch accounts, templates and sharing; fix what it finds | Every CoCo feature is untested in the app | `CHANGELOG.md` |
+| S1 | Windows hands-on test of batch accounts, templates and sharing; fix what it finds | Batch accounts and templates have never been tried in the app | `CHANGELOG.md` |
 | S2 | ~~Move the batch off the GUI thread, with progress and Cancel~~ Done (Android port PR); the runner stays inside `ExportUiController` until S3 | KI-03 (fixed), KI-13 | plan: `docs/plans/S2-batch-off-gui-thread.md` |
 | S3 | Extract account groups, template rendering and batch orchestration from `ExportUiController` into `client/core/`, with Qt tests for rendering and file names | KI-04, first CoCo tests | `ARCHITECTURE.md` §7 |
 | S4 | ~~Amnezia Premium / Free policy: hide those pages and the gateway calls in CoCo builds~~ Done: `CLIENT_ENABLE_AMNEZIA_API 0` in `client/cmake/branding/common.cmake`; the upstream code stays in the source | O1 | `ARCHITECTURE.md` §4 |
 | S5 | CoCo update feed: a signed manifest and the update controller reading it | KI-02 | |
 | S6 | CI: `deploy.yml` trimmed to what CoCo ships (or disabled); the test job exists (`linux-tests.yml`) | KI-06 | `docs/ai/TESTING.md` |
 | S7 | Keep account groups in step with the server: mark a method revoked when the client is revoked, and offer "check all accounts" | KI-05 | |
+
+**Open point: offer the strict kill switch.** 0.1 hides the option (`PageSettingsKillSwitch.qml`) and the app keeps it off, also
+after restoring a backup. Offer it again only after every connection method has passed a test with it on, also with a server
+entered by name; then remove the three places that turn it off (`settingsController.cpp`, `coreSignalHandlers.cpp` and the service's
+`killswitch.cpp`).
 
 ## 3. Features
 
