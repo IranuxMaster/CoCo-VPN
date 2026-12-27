@@ -1,17 +1,18 @@
 # What version 0.1 contains
 
-Updated: 2026-12-26. One line per feature: whether 0.1 offers it, and what has been seen to work. "In CI" means an
-automated test in this repository; nobody has recorded a hands-on test of any feature yet. What a test covers is in
+Updated: 2026-12-31. One line per feature: whether 0.1 offers it, and what has been seen to work. "In CI" means an
+automated test in this repository. By hand only one Windows 11 PC with a server on its own network has been tried; the
+rows say what. What a test covers is in
 `docs/ai/TESTING.md`, open limits are in `docs/ai/KNOWN_ISSUES.md`. A change that turns a feature on or off changes this
 page in the same pull request.
 
-The first 0.1 release has only the Windows installer; the Android column describes the code.
+The first published release is 0.1.0.1, with the Windows installer only; the Android column describes the code.
 
 ## Connecting
 
 | Feature | Windows | Android | What has been seen to work |
 |---|---|---|---|
-| AmneziaWG | on | on | The app connects in CI, on Windows and on the emulator. On Windows the server is the test machine itself there; from a server on another computer only the background service is tried in CI |
+| AmneziaWG | on | on | The app connects in CI, on Windows and on the emulator. On Windows the server is the test machine itself there; from a server on another computer only the background service is tried in CI. On one Windows 11 PC on Wi-Fi the app connected to a server on the same network, KillSwitch on and off |
 | WireGuard | on | on | In CI on Windows through the background service, not from the app itself; not tried on Android |
 | XRay (VLESS REALITY) | on | on | The app connects in CI on Windows, also again after the network was gone; the server passes traffic to another client. On the Android emulator the app connects, goes on after a change of network, and says so when the server is silent |
 | DNS tunnel | on | on | The app connects in CI on the Android emulator, also again after a change of network, and says so when the server is silent; the Windows app connected in trial rounds, but no test in this repository does that yet. The server passes traffic. No settings page, no sharing (KI-15) |

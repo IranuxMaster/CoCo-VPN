@@ -87,4 +87,5 @@ library that our use reaches, or a connection method that stops working in Iran 
 
 | Released in | Upstream commit | What |
 |---|---|---|
-| (no release yet) | | |
+| v0.1.0.1 | `3f6ecacf` (its firewall part only) and `7b736259` | One more firewall rule on servers with an older Linux kernel, set when the app installs a method; adapted: the install goes on when a server refuses the rule |
+| v0.1.0.1 | `4cc439fd` | The path of the Windows service is written in quotes by the installer |
