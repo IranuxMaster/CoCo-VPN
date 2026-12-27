@@ -40,6 +40,7 @@ OpenSSLLibraryTest 5
 SshHostKeyTrustTest 31
 SettingsSignalsTest 12
 UiLanguageModelAndControllerTest 5
+TranslatorThreadsTest 3
 UiIpModelAndControllerTest 3
 UiAppSTModelAndControllerTest 3
 UiAllowedDnsModelAndControllerTest 3
