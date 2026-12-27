@@ -1,0 +1,92 @@
+name: Windows OpenVPN round without the kill switch, repeated
+
+# For measuring only, not for main: the control round of windows-build.yml, once on each machine, with the installer that main has built.
+on:
+  pull_request:
+    paths: ['.github/workflows/windows-control.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: windows-control-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Windows run of main at 200df5c9
+  BUILD_RUN: '52072391421'
+
+jobs:
+  Control:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every fourth machine runs only the Linux guest, without the app, for comparison.
+        copy: [1, 2, 4]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Start the round
+        run: '& .\deploy\smoke\windows-stations.ps1 -Start -GuestOnly:$${{ matrix.copy % 4 == 0 }}'
+
+      - name: '1 WSL and server'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "the server is at" -Minutes 6'
+
+      - name: '2 Installation'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "the app was installed"'
+
+      - name: '3 Ways open before'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "before: answer from the server directly, from the address beside it"'
+
+      # The machine is without the internet in 4, 5, 7 and 8, so a start there reaches GitHub late or never.
+      - name: '4 First connection'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "from the start of the app:"'
+
+      - name: '5 Checks while connected'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "the button disconnects"'
+
+      - name: '6 Disconnected, break'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "a break of 75 s"'
+
+      - name: '7 Second connection'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "second connection: the page comes whole"'
+
+      - name: '8 Server gone, disconnect'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "disconnected at the end: OpenVPN has ended"'
+
+      - name: '9 End of the round'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Until "RESULT"'
+
+      # A machine stopped once after its last test, so this one stays for a while.
+      - name: '10 Two minutes after the round'
+        if: ${{ !cancelled() }}
+        run: Start-Sleep 120
+
+      - name: '11 Result'
+        if: ${{ !cancelled() }}
+        run: '& .\deploy\smoke\windows-stations.ps1 -Finish -GuestOnly:$${{ matrix.copy % 4 == 0 }}'
