@@ -209,6 +209,8 @@ try {
     $guest = Start-Guest
     if ($Without -eq 'page') { $null = Invoke-Guest 'without-page' }
     Note "  the server is at $($guest.Address), Windows beside it at $($guest.HostAddress)"
+    Start-Sleep 20
+    Note '  a pause of 20 s before the installation'
 
     $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
         -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
