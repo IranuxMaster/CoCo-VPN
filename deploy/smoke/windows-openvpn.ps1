@@ -105,6 +105,26 @@ function Test-Connected {
     return $window -and $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isText)
 }
 
+# For measuring: the page had answered, and the download right after it did not come. Tries again every second for 30 s and
+# says when it comes, which way Windows takes, and what the server counts.
+function Show-Recovery([string]$when, [int]$first, [System.Diagnostics.Stopwatch]$since) {
+    $came = $null
+    $trying = 0
+    while ($since.Elapsed.TotalSeconds -lt 32 -and $trying -lt 3) {
+        $round = [System.Diagnostics.Stopwatch]::StartNew()
+        $way = @(Find-NetRoute -RemoteIPAddress $page -ErrorAction SilentlyContinue)
+        $count = if ($way) { Get-NetAdapterStatistics -Name $way[0].InterfaceAlias -ErrorAction SilentlyContinue }
+        & curl.exe --silent --noproxy '*' --connect-timeout 2 --max-time 5 --output NUL "http://$page/"
+        $code = $LASTEXITCODE
+        if ($code -eq 0) { $trying++; if ($null -eq $came) { $came = $since.Elapsed.TotalSeconds } }
+        Note "  ${when}, $($since.Elapsed.TotalSeconds.ToString('n1')) s: curl $code, from $($way[0].IPAddress) by '$($way[0].InterfaceAlias)', packets out $($count.SentUnicastPackets), in $($count.ReceivedUnicastPackets)"
+        Start-Sleep -Milliseconds ([Math]::Max(0, 1000 - $round.ElapsedMilliseconds))
+    }
+    $seen = Get-GuestSeen
+    Note "  ${when}: the server counted $($seen.Tunnel) packets through the tunnel, $($seen.Direct) directly"
+    Note "  RECOVERY ${when}: first download curl $first, $(if ($null -eq $came) { 'did not come back within 30 s' } else { "back after $($came.ToString('n1')) s" })"
+}
+
 # Waits until the page comes through the tunnel, and says how long each step took: the adapter has its address, Windows
 # has checked the address, the app says "Connected", and the first answer of the page.
 function Wait-Page([string]$when, [int]$seconds) {
@@ -129,7 +149,11 @@ function Wait-Page([string]$when, [int]$seconds) {
     $pageAt = $asking | Wait-Job -Timeout 10 | Receive-Job
     $asking | Remove-Job -Force
     Note ('  {0}: address after {1:n1} s, checked by Windows after {2:n1} s, "Connected" after {3:n1} s, page after {4:n1} s' -f $when, $at.Address, $at.Checked, $at.Connected, $pageAt)
-    return $at.Connected -and (Test-Download $page)
+    if (-not $at.Connected) { return $false }
+    $since = [System.Diagnostics.Stopwatch]::StartNew()
+    if (Test-Download $page) { return $true }
+    Show-Recovery $when $LASTEXITCODE $since
+    return $false
 }
 
 # What OpenVPN gave its adapter is gone again.
