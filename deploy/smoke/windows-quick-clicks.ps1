@@ -127,8 +127,8 @@ function Start-App([string[]]$arguments) {
 }
 # GitHub gives a machine up that cannot report for about 100 s. While the app is connected it cannot, so between the rounds
 # the machine is online for longer than the minute between two reports.
-$sinceBreak = [System.Diagnostics.Stopwatch]::StartNew()
-function Wait-Break { if ($sinceBreak.Elapsed.TotalSeconds -gt 30) { Note '  a break'; Start-Sleep -Seconds 65; $sinceBreak.Restart() } }
+$sinceBreak = [System.Diagnostics.Stopwatch]::StartNew(); $breakSeconds = 65; $breaks = 0
+function Wait-Break { if ($sinceBreak.Elapsed.TotalSeconds -gt 30) { Note '  a break'; Start-Sleep -Seconds $breakSeconds; $script:breaks++; $sinceBreak.Restart() } }
 function Stop-App { Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 2 }
 
 # The end of a round: $wanted is 'Connect', 'Connected', or 'any' where the moment of the last press decides.
@@ -257,18 +257,21 @@ try {
     $round = 'disconnect during a download'
     if (Connect-First $round) {
         # The bytes are counted outside the job: its last read can wait for long after the connection has gone.
-        $flow = @{ bytes = 0 }
+        $flow = @{ bytes = 0; error = '' }
         $null = Start-ThreadJob -ArgumentList $pageUrl, $flow -ScriptBlock {
             param($url, $flow)
             $client = New-Object System.Net.Http.HttpClient
-            try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $flow.bytes += $n } } catch { }
+            try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $flow.bytes += $n } } catch { $flow.error = $_.Exception.GetBaseException().Message }
         }
-        Start-Sleep -Seconds 3
+        $started = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($flow.bytes -le 1MB -and -not $flow.error -and $started.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 100 }
+        Check ($flow.bytes -gt 1MB) "${round}: data is flowing ($([int]($flow.bytes / 1KB)) KB after $([Math]::Round($started.Elapsed.TotalSeconds, 1)) s$(if ($flow.error) { ", $($flow.error)" }))"
+        $before = $breaks
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $null = Press-Twice 0
         Check-End $round 'Connect'
-        Check ($watch.Elapsed.TotalSeconds -lt 35) "${round}: finished after $([int]$watch.Elapsed.TotalSeconds) s"
-        Check ($flow.bytes -gt 1MB) "${round}: data was flowing"
+        $took = [int]($watch.Elapsed.TotalSeconds - ($breaks - $before) * $breakSeconds)
+        Check ($took -lt 35) "${round}: finished after $took s"
     }
 
     $round = 'another server while connected'
