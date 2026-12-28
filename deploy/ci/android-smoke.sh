@@ -469,6 +469,40 @@ wait_for_internet() {
     return 1
 }
 
+# node_place NAME TEXT: the place of the text on the screen, from what Android's accessibility tree shows.
+node_place() {
+    adb shell rm -f /sdcard/ui.xml
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || return 1
+    adb pull /sdcard/ui.xml "$EVIDENCE/$1.xml" > /dev/null 2>&1 || return 1
+    python3 -I "$HERE/android_nodes.py" "$EVIDENCE/$1.xml" "$2"
+}
+
+# answer_question NAME BUTTON: presses BUTTON of the question the app asks in a window of Android's. The emulator draws
+# without a graphics card, and the first such window can take it longer than the 5 seconds after which Android asks
+# whether to wait for the app; then the answer is to wait.
+answer_question() {
+    local place
+    sleep 10
+    for _ in $(seq 12); do
+        [ -n "$(app_pid)" ] || fail "The app has ended at its question on $1"
+        if place=$(node_place "$1-question" 'انتظار'); then
+            echo "Android asks whether to wait for the app"
+            # shellcheck disable=SC2086
+            adb shell input tap $place
+        elif place=$(node_place "$1-question" "$2"); then
+            # shellcheck disable=SC2086
+            adb shell input tap $place
+            # Not longer: the connection starts now, and the person has to be gone before its limit.
+            sleep 3
+            [ -n "$(app_pid)" ] || fail "The app has ended at its question on $1"
+            return 0
+        fi
+        sleep 3
+    done
+    preview "$1 at the end"
+    fail "The app's question on $1 could not be answered"
+}
+
 # connect_and_leave NAME [BUTTON]: starts the app afresh, presses its connect button, then BUTTON of the question the app
 # asks, and goes to Android's home screen.
 connect_and_leave() {
@@ -479,21 +513,7 @@ connect_and_leave() {
     # shellcheck disable=SC2086
     adb shell input tap $RING
     sleep 5
-    if [ -n "${2:-}" ]; then
-        local place=
-        for _ in $(seq 5); do
-            adb shell uiautomator dump /sdcard/ui.xml > /dev/null || continue
-            adb pull /sdcard/ui.xml "$EVIDENCE/$1-question.xml" > /dev/null || continue
-            if place=$(python3 -I "$HERE/android_nodes.py" "$EVIDENCE/$1-question.xml" "$2"); then break; fi
-            sleep 3
-        done
-        preview "$1, the question"
-        [ -n "$place" ] || fail "The app does not ask its question on $1"
-        # shellcheck disable=SC2086
-        adb shell input tap $place
-        sleep 5
-        [ -n "$(app_pid)" ] || fail "The app has ended after its question on $1"
-    fi
+    if [ -n "${2:-}" ]; then answer_question "$1" "$2"; fi
     adb shell input keyevent KEYCODE_HOME
     sleep 5
     if internet; then fail "The app did not start to connect"; fi
