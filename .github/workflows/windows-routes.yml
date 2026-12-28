@@ -1,0 +1,43 @@
+name: Windows routes, measured
+
+# For measuring only, not for main: what the routes of a WireGuard connection do when the server is another computer.
+on:
+  push:
+    branches: ['iranux/project-thread-08dqhs']
+    paths: ['.github/workflows/windows-routes.yml', 'deploy/smoke/windows-routes.ps1']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # A Windows run with the product files of main at 30eaaa5
+  BUILD_RUN: '52300913637'
+
+jobs:
+  Routes:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Measure
+        timeout-minutes: 50
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-routes.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\routes"
