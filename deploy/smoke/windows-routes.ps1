@@ -69,13 +69,15 @@ function Test-Routes([string]$when, [string]$server) {
 # When the next hop does not answer, Windows must not send the tunnel's own packets into the tunnel.
 function Test-ServerAway([string]$name, [string]$server) {
     $before = (Get-NetAdapterStatistics -Name $appName).SentBytes
-    Invoke-Linux 'ip link set eth0 down'
+    # Again and again: something sets the guest's adapter up again now and then.
+    Invoke-Linux 'touch /root/away; ip link set eth0 down'
+    $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"while [ -e /root/away ]; do ip link set eth0 down; sleep 0.1; done`""
     $away = [System.Diagnostics.Stopwatch]::StartNew()
     $pages = 0
     while ($away.Elapsed.TotalSeconds -lt 45) { if (Test-Page) { $pages++ } }
     $sent = (Get-NetAdapterStatistics -Name $appName).SentBytes - $before
-    Invoke-Linux "ip link set eth0 up; ip route replace $hostAddress/32 dev eth0 src $server; ip route replace default via $hostAddress"
-    Check ($pages -eq 0) "${name}: no page while the server is away"
+    Invoke-Linux "rm /root/away; sleep 0.5; ip link set eth0 up; ip route replace $hostAddress/32 dev eth0 src $server; ip route replace default via $hostAddress"
+    Check ($pages -eq 0) "${name}: no page while the server is away ($pages)"
     Check ($sent -lt 5MB) "${name}: little is sent into the tunnel meanwhile ($([Math]::Round($sent / 1KB)) KB)"
     Check (Test-Pages 40) "${name}: pages come again when the server is back"
 }
