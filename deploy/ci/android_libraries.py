@@ -16,9 +16,9 @@ import zipfile
 
 # What the Kotlin code loads by name, what those libraries need, and the DNS tunnel's program
 EXPECTED = {"libwg-go.so", "libck-ovpn-plugin.so", "libovpn3.so", "libovpnutil.so", "librsapss.so", "libgojni.so",
-            "libdnstt.so"}
-# Loaded in the screen process by AmneziaActivity.loadLibs
-SCREEN_PROCESS = {"librsapss.so"}
+            "libdnstt.so", "libzxingcpp_android.so"}
+# Loaded in the screen process by AmneziaActivity.loadLibs and by the QR code scanner
+SCREEN_PROCESS = {"librsapss.so", "libzxingcpp_android.so"}
 
 
 def sections(data):

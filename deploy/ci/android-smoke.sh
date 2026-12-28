@@ -589,6 +589,24 @@ echo "Stays up"
 sleep 20
 check_app
 
+echo "The QR code scanner"
+# The emulator's camera shows no code; this shows that the scanner opens, gets pictures and can work on them.
+adb shell pm grant "$PACKAGE" android.permission.CAMERA
+adb shell am start -W -n "$PACKAGE/org.amnezia.vpn.CameraActivity"
+scanning=
+for _ in $(seq 20); do
+    sleep 2
+    if adb logcat -d | grep -q 'The QR code scanner reads pictures'; then scanning=yes; break; fi
+done
+preview "the QR code scanner"
+[ -n "$scanning" ] || fail "The QR code scanner reads no pictures"
+check_app
+grep -q CameraActivity "$EVIDENCE/focus.txt" || fail "The QR code scanner is not in front"
+adb shell input keyevent KEYCODE_BACK
+adb shell am start -W -n "$ACTIVITY" > /dev/null
+sleep 3
+check_app
+
 echo "Refuses an OpenVPN file"
 cat > "$EVIDENCE/openvpn-only.ovpn" <<'OVPN'
 client
