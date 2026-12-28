@@ -1,0 +1,78 @@
+name: Windows smoke test, the whole of it repeated
+
+# For measuring only, not for main: the smoke test of windows-build.yml, once on each machine, with the installer of the release run.
+on:
+  pull_request:
+    paths: ['.github/workflows/windows-whole.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The release run
+  BUILD_RUN: '52199313783'
+
+jobs:
+  Whole:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5]
+    env:
+      # The log is filled up about once a minute, so that GitHub stores it up to there.
+      FILL_LOG: '60'
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: The installer's SHA-256
+        shell: pwsh
+        run: (Get-FileHash (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName).Hash.ToLowerInvariant()
+
+      - name: Part app
+        if: ${{ !cancelled() }}
+        timeout-minutes: 75
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part app'
+
+      - name: Part beside
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part beside'
+
+      - name: Part beside-app
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part beside-app'
+
+      - name: Part upgrade
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part upgrade'
+
+      - name: Part blocked
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-smoke.ps1 -InstallerPath (Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe)[0].FullName -OutputDirectory "$env:RUNNER_TEMP\smoke" -Part blocked'
+
+      - name: Where the smoke test stood
+        if: always()
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guard.ps1 -OutputDirectory "$env:RUNNER_TEMP\smoke" -Finish'
