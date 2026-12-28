@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -55,6 +56,9 @@ private const val MAX_CLIENT_PATIENCE_MS = 720_000L
 private const val CLIENT_RETRY_PAUSE_MS = 2_000L
 private const val MAX_CLIENT_RETRY_PAUSE_MS = 60_000L
 private const val NO_ANSWER_MESSAGE_MS = 90_000L
+// For a first connection: twice what the handshake may take. With every DNS answer one second late it needs less than two
+// seconds.
+private const val FIRST_ANSWER_TIMEOUT_MS = 60_000L
 
 private const val SPLIT_TUNNEL_DISABLE = 0
 private const val SPLIT_TUNNEL_INCLUDE = 1
@@ -69,6 +73,9 @@ private val PUBLIC_KEY = Regex("^[0-9a-f]{64}$")
  * gets the account's VLESS config with its server pointed at that port. dnstt-client is a separate process, so
  * VpnService.protect cannot reach its sockets: CoCo's own app is left out of the VPN instead (the system does that
  * per app, which covers the child process).
+ *
+ * When a person connects, XRay and the VPN interface start only after dnstt-client has reported the server's answer; its
+ * handshake proves the server's key. When Android starts the VPN, the interface comes first and keeps the traffic inside.
  *
  * dnstt-client never opens a second session, neither on a new network nor after a long silence of the server. Then it
  * starts again, and the state is RECONNECTING until the server answers. The VPN interface stays meanwhile.
@@ -105,7 +112,7 @@ class Dnstt : Protocol() {
         get() = xray.statistics
 
     override fun internalInit() {
-        xray.initialize(context, state, onError)
+        xray.initialize(context, state, onError, isAutomaticStart)
     }
 
     override suspend fun startVpn(config: JSONObject, vpnBuilder: Builder, protect: (Int) -> Boolean) {
@@ -126,16 +133,34 @@ class Dnstt : Protocol() {
 
         val newTunnel = Tunnel(executable, publicKey, domain, block.optJSONArray("resolvers"), freeLocalPort())
         tunnel = newTunnel
-        val resolver = resolver(newTunnel)
-        startClient(newTunnel, resolver)
         try {
-            waitUntilListening(newTunnel.localPort).close()
-            xray.startVpn(innerConfig(config, xrayJsonConfig, resolver, newTunnel.localPort), vpnBuilder, protect)
+            suspend fun openXray(resolver: Resolver) = xray.open(
+                innerConfig(config, xrayJsonConfig, resolver, newTunnel.localPort), vpnBuilder, protect,
+                isServerChecked = true
+            )
+            if (isAutomaticStart) {
+                openXray(resolver(newTunnel))
+                waitForServer(newTunnel)
+            } else {
+                openXray(waitForServer(newTunnel))
+            }
+            state.value = CONNECTED
             sessionCheckJob = scope.launch { checkSession(newTunnel.localPort) }
+            // dnstt-client may have ended while XRay started; its watcher leaves that to this check.
+            if (process?.isAlive != true) onSessionEnd()
         } catch (e: Exception) {
             stopClient()
+            if (e !is CancellationException) xray.stopVpn() // else the service's stopVpn follows
             throw e
         }
+    }
+
+    private suspend fun waitForServer(tunnel: Tunnel): Resolver = coroutineScope {
+        val limit = launch {
+            delay(FIRST_ANSWER_TIMEOUT_MS)
+            onNoAnswer() // the service decides whether to go on
+        }
+        openTunnelRepeatedly(tunnel).also { limit.cancel() }
     }
 
     override fun stopVpn() {
@@ -170,22 +195,26 @@ class Dnstt : Protocol() {
                 delay(NO_ANSWER_MESSAGE_MS)
                 onNoAnswer()
             }
-            var pause = CLIENT_RETRY_PAUSE_MS
-            while (true) {
-                try {
-                    openTunnel(current)
-                    break
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "The DNS tunnel did not open: ${e.message}")
-                    delay(pause)
-                    pause = (pause * 2).coerceAtMost(MAX_CLIENT_RETRY_PAUSE_MS)
-                }
-            }
+            openTunnelRepeatedly(current)
             message.cancel()
             // Not after a disconnection that came in between
             state.compareAndSet(RECONNECTING, CONNECTED)
+        }
+    }
+
+    /** With a DoT resolver that it cannot reach, dnstt-client ends at once, so it starts again after a pause. */
+    private suspend fun openTunnelRepeatedly(tunnel: Tunnel): Resolver {
+        var pause = CLIENT_RETRY_PAUSE_MS
+        while (true) {
+            try {
+                return openTunnel(tunnel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "The DNS tunnel did not open: ${e.message}")
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(MAX_CLIENT_RETRY_PAUSE_MS)
+            }
         }
     }
 
@@ -193,7 +222,7 @@ class Dnstt : Protocol() {
      * Starts dnstt-client and returns when the server has answered. It starts again when the network brings another
      * resolver, and after a while, because dnstt-client can lose its way to the resolver for good without ending.
      */
-    private suspend fun openTunnel(tunnel: Tunnel) {
+    private suspend fun openTunnel(tunnel: Tunnel): Resolver {
         var patience = CLIENT_PATIENCE_MS
         while (true) {
             val resolver = resolver(tunnel)
@@ -205,7 +234,7 @@ class Dnstt : Protocol() {
                 while (SystemClock.uptimeMillis() - startedAt < patience) {
                     if (withTimeoutOrNull(RESOLVER_CHECK_INTERVAL_MS) { answer.await() } != null) {
                         Log.i(TAG, "The DNS tunnel server has answered")
-                        return
+                        return resolver
                     }
                     // A new network is a new chance.
                     if (resolver(tunnel) != resolver) return@use
@@ -278,9 +307,10 @@ class Dnstt : Protocol() {
             }
             if (!stopping && process === started) {
                 Log.e(TAG, "dnstt-client exited with code $exitCode")
-                answer.completeExceptionally(VpnStartException("DNS tunnel client exited with code $exitCode"))
-                // openTunnel starts it again
-                if (state.value == RECONNECTING) return@thread
+                val failure = VpnStartException("DNS tunnel client exited with code $exitCode")
+                // openTunnel, which waits for the answer, throws that, and the client starts again.
+                // Before the first "Connected", startVpn notices it.
+                if (answer.completeExceptionally(failure) || state.value != CONNECTED) return@thread
                 onError("DNS tunnel client stopped unexpectedly (exit code $exitCode)")
                 stopVpn()
             }

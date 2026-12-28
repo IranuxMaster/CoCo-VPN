@@ -45,8 +45,9 @@ AndroidController::AndroidController() : QObject()
         this, &AndroidController::serviceError, this,
         [this](int errorCode) {
             qDebug() << "Android event: service error" << errorCode;
-            const bool isLibraryError = errorCode == static_cast<int>(ErrorCode::AndroidLibraryError);
-            emit connectionFailed(isLibraryError ? ErrorCode::AndroidLibraryError : ErrorCode::AndroidError);
+            const auto error = static_cast<ErrorCode>(errorCode);
+            const bool isNamed = error == ErrorCode::AndroidLibraryError || error == ErrorCode::TunnelNoAnswer;
+            emit connectionFailed(isNamed ? error : ErrorCode::AndroidError);
         },
         Qt::QueuedConnection);
 
