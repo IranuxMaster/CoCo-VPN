@@ -239,6 +239,30 @@ QHostAddress WindowsRouteMonitor::prefixToAddress(
   }
 }
 
+// static
+bool WindowsRouteMonitor::isHostRoute(const IP_ADDRESS_PREFIX* dest) {
+  return dest->PrefixLength == (dest->Prefix.si_family == AF_INET6 ? 128 : 32);
+}
+
+// The addresses that this computer has now, on any interface.
+// static
+QSet<QHostAddress> WindowsRouteMonitor::readOwnAddresses() {
+  QSet<QHostAddress> addresses;
+  PMIB_UNICASTIPADDRESS_TABLE table;
+  DWORD result = GetUnicastIpAddressTable(AF_UNSPEC, &table);
+  if (result != NO_ERROR) {
+    logger.error() << "Failed to fetch the addresses:" << result;
+    return addresses;
+  }
+  for (ULONG i = 0; i < table->NumEntries; i++) {
+    IP_ADDRESS_PREFIX prefix = {};
+    prefix.Prefix = table->Table[i].Address;
+    addresses.insert(prefixToAddress(&prefix));
+  }
+  FreeMibTable(table);
+  return addresses;
+}
+
 bool WindowsRouteMonitor::isRouteExcluded(const IP_ADDRESS_PREFIX* dest) const {
   auto i = m_exclusionRoutes.constBegin();
   while (i != m_exclusionRoutes.constEnd()) {
@@ -259,9 +283,11 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family) {
   PMIB_IPFORWARD_TABLE2 table;
   DWORD error = GetIpForwardTable2(family, &table);
   if (error != NO_ERROR) {
-    updateCapturedRoutes(family, table);
-    FreeMibTable(table);
+    logger.error() << "Failed to fetch routing table:" << error;
+    return;
   }
+  updateCapturedRoutes(family, table);
+  FreeMibTable(table);
 }
 
 void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
@@ -270,6 +296,7 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
     return;
   }
 
+  const QSet<QHostAddress> ownAddresses = readOwnAddresses();
   for (ULONG i = 0; i < table->NumEntries; i++) {
     MIB_IPFORWARD_ROW2* row = &table->Table[i];
     // Ignore routes into the VPN interface.
@@ -283,6 +310,13 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
     // Ignore routes of our own creation.
     if ((row->Protocol == MIB_IPPROTO_NETMGMT) &&
         (row->Metric == EXCLUSION_ROUTE_METRIC)) {
+      continue;
+    }
+    // CoCo: a copy of a route to one of this computer's own addresses keeps the
+    // server's answers from arriving. The networks it is attached to are copied.
+    if (isHostRoute(&row->DestinationPrefix) &&
+        (row->Protocol == MIB_IPPROTO_LOCAL ||
+         ownAddresses.contains(prefixToAddress(&row->DestinationPrefix)))) {
       continue;
     }
     // Ignore routes which should be excluded.
@@ -478,6 +512,10 @@ void WindowsRouteMonitor::setDetaultRouteCapture(bool enable) {
     flushRouteTable(m_clonedRoutes);
     return;
   }
+
+  // CoCo: do not wait for a change of the routes. There is none when the route
+  // to the server is there already.
+  updateCapturedRoutes(AF_UNSPEC);
 }
 
 void WindowsRouteMonitor::routeChanged() {

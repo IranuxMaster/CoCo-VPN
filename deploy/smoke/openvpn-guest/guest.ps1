@@ -11,8 +11,8 @@ function Invoke-Guest([string]$command) {
     return $output
 }
 
-# Starts the guest and returns its address, the address Windows has beside it, and the text of a client profile.
-function Start-Guest {
+# Creates the guest, with nothing running in it yet.
+function New-Guest {
     $env:WSL_UTF8 = '1'
     # NAT: a network of its own between Windows and the guest. The guest stays when no command runs in it.
     Set-Content -LiteralPath (Join-Path $env:USERPROFILE '.wslconfig') -Encoding ascii -Value @(
@@ -29,6 +29,11 @@ function Start-Guest {
     & wsl.exe --import $guestName (Join-Path $env:TEMP $guestName) $image --version 2 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "the guest was not created ($LASTEXITCODE)" }
     Note "  the guest runs Linux $(& wsl.exe -d $guestName --exec uname -r)"
+}
+
+# Starts the guest and returns its address, the address Windows has beside it, and the text of a client profile.
+function Start-Guest {
+    New-Guest
 
     Invoke-Guest 'prepare' | ForEach-Object { Note "  guest: $_" }
     $process = Start-Process -FilePath 'wsl.exe' -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $env:TEMP 'guest.err') `

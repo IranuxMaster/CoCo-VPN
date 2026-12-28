@@ -62,6 +62,7 @@ jobs:
     timeout-minutes: 180
     outputs:
       openvpn: ${{ steps.changes.outputs.openvpn }}
+      routes: ${{ steps.changes.outputs.routes }}
     env:
       QT_VERSION: 6.10.1
       QIF_VERSION: 4.7
@@ -82,8 +83,8 @@ jobs:
           fetch-depth: 1
 
       # OpenVPN-Windows below runs when something it tests has changed, and always when this workflow is started by hand or
-      # by a release. It also runs when the list of files cannot be read.
-      - name: Is the OpenVPN test needed?
+      # by a release. It also runs when the list of files cannot be read. The same goes for Another-Computer.
+      - name: Are the tests with a Linux guest needed?
         id: changes
         shell: bash
         env:
@@ -93,13 +94,15 @@ jobs:
         run: |
           tested='openvpn|killswitch|vpnConnection|vpnProtocol|configuratorBase|^service/|^ipc/|^client/platforms/windows/'
           tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/(windows-tunnel|windows-beside-amnezia)\.ps1|^deploy/smoke/stand-in/|^\.github/workflows/windows-build\.yml'
-          needed=true
-          if [[ $EVENT == pull_request || $EVENT == push ]] &&
-              files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') &&
-              (( $(wc -l <<< "$files") < 300 )) && ! grep -qiE "$tested" <<< "$files"; then
-            needed=false
+          routes='^service/|^client/(daemon|mozilla|platforms/windows)/|wireguard|awg|^recipes/wintun/'
+          routes+='|^deploy/smoke/(windows-(tunnel|routes)\.ps1|openvpn-guest/guest\.ps1|tunnel-peer/)|^\.github/workflows/windows-build\.yml'
+          files=
+          if [[ $EVENT == pull_request || $EVENT == push ]]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') || files=
+            if (( $(wc -l <<< "$files") >= 300 )); then files=; fi
           fi
-          echo "openvpn=$needed" | tee -a "$GITHUB_OUTPUT"
+          needed() { if [[ -z $files ]] || grep -qiE "$1" <<< "$files"; then echo true; else echo false; fi; }
+          { echo "openvpn=$(needed "$tested")"; echo "routes=$(needed "$routes")"; } | tee -a "$GITHUB_OUTPUT"
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
@@ -278,3 +281,54 @@ jobs:
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
           & .\deploy\smoke\windows-openvpn.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\openvpn" -Without '${{ matrix.without }}'
+
+  # Presses the app's button in quick succession against a real XRay server (deploy/smoke/windows-quick-clicks.ps1). Jobs of
+  # their own, because the machine is offline while the app is connected.
+  Quick-Clicks:
+    needs: Build-Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kill_switch: ['true', 'false']
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Quick clicks (kill switch ${{ matrix.kill_switch }})
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-quick-clicks-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\quick-clicks" -KillSwitch ${{ matrix.kill_switch }}
+
+  # The service connects with AmneziaWG to a server that is another computer, on the same network and behind a gateway
+  # (deploy/smoke/windows-routes.ps1). In the other tests that server is this machine, and Windows needs no route to it.
+  Another-Computer:
+    needs: Build-Windows
+    if: needs.Build-Windows.outputs.routes == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Data through AmneziaWG
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
+          & .\deploy\smoke\windows-routes.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\routes"
