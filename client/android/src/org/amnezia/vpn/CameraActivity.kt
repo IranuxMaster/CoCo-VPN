@@ -4,28 +4,29 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.Size
 import android.view.MotionEvent.ACTION_DOWN
 import android.view.MotionEvent.ACTION_UP
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.FocusMeteringAction.FLAG_AE
 import androidx.camera.core.FocusMeteringAction.FLAG_AF
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions.Builder
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.ZoomSuggestionOptions
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
 import org.amnezia.vpn.databinding.CameraPreviewBinding
 import org.amnezia.vpn.qt.QtAndroidController
 import org.amnezia.vpn.util.Log
+import zxingcpp.BarcodeReader
 
 private const val TAG = "CameraActivity"
 
@@ -33,14 +34,19 @@ class CameraActivity : ComponentActivity() {
 
     private lateinit var viewBinding: CameraPreviewBinding
     private lateinit var cameraProvider: ProcessCameraProvider
+    private val decodingExecutor = Executors.newSingleThreadExecutor()
 
-    @ExperimentalGetImage
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         viewBinding = CameraPreviewBinding.inflate(layoutInflater)
         setContentView(viewBinding.root)
 
         checkPermissions(onSuccess = ::startCamera, onFail = ::finish)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        decodingExecutor.shutdown()
     }
 
     private fun checkPermissions(onSuccess: () -> Unit, onFail: () -> Unit) {
@@ -61,7 +67,6 @@ class CameraActivity : ComponentActivity() {
         }
     }
 
-    @ExperimentalGetImage
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
@@ -86,7 +91,7 @@ class CameraActivity : ComponentActivity() {
                 ACTION_DOWN -> true
                 ACTION_UP -> {
                     val point = viewFinder
-                        .meteringPointFactory.createPoint(motionEvent.x, motionEvent.x)
+                        .meteringPointFactory.createPoint(motionEvent.x, motionEvent.y)
 
                     val action = FocusMeteringAction
                         .Builder(point, FLAG_AF or FLAG_AE).build()
@@ -100,51 +105,53 @@ class CameraActivity : ComponentActivity() {
         }
     }
 
-    @ExperimentalGetImage
     private fun bindImageAnalysis() {
-        val imageAnalysis = ImageAnalysis.Builder().build()
+        // Dense codes, such as a whole AmneziaWG configuration in one code, need more than the default 640 x 480
+        val imageAnalysis = ImageAnalysis.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(RATIO_16_9_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(
+                        ResolutionStrategy(Size(1920, 1080), FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+                    ).build()
+            ).build()
 
-        val camera = cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, imageAnalysis)
-
-        val barcodeScanner = BarcodeScanning.getClient(
-            Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .setZoomSuggestionOptions(
-                    ZoomSuggestionOptions.Builder { zoomLevel ->
-                        camera.cameraControl.setZoomRatio(zoomLevel)
-                        true
-                    }.apply {
-                        camera.cameraInfo.zoomState.value?.maxZoomRatio?.let { maxZoomRation ->
-                            setMaxSupportedZoomRatio(maxZoomRation)
-                        }
-                    }.build()
-                ).build()
-        )
+        cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, imageAnalysis)
 
         // optimization
-        val checkedBarcodes = hashSetOf<String>()
+        val checkedCodes = hashSetOf<String>()
 
-        imageAnalysis.setAnalyzer(ContextCompat.getMainExecutor(this)) { imageProxy ->
-            imageProxy.image?.let { InputImage.fromMediaImage(it, imageProxy.imageInfo.rotationDegrees) }
-                ?.let { image ->
-                    barcodeScanner.process(image).addOnSuccessListener { barcodes ->
-                        barcodes.firstOrNull()?.let { barcode ->
-                            barcode.displayValue?.let { code ->
-                                if (code.isNotEmpty() && code !in checkedBarcodes) {
-                                    if (QtAndroidController.decodeQrCode(code)) {
-                                        barcodeScanner.close()
-                                        stopCamera()
-                                    }
-                                    checkedBarcodes.add(code)
-                                }
-                            }
-                        }
-                    }.addOnFailureListener {
-                        Log.e(TAG, "Processing QR code image failed: ${it.message}")
-                    }.addOnCompleteListener {
-                        imageProxy.close()
+        val barcodeReader = BarcodeReader(
+            BarcodeReader.Options(
+                formats = setOf(BarcodeReader.Format.QR_CODE),
+                tryHarder = true,
+                tryInvert = true, // light on dark, as some terminals show codes
+                tryDownscale = true, // a code close to the camera
+                maxNumberOfSymbols = 1,
+                textMode = BarcodeReader.TextMode.PLAIN
+            )
+        )
+        var firstPicture = true
+
+        // Reading takes longer than a frame, so it has its own thread. Pictures that arrive meanwhile are dropped.
+        imageAnalysis.setAnalyzer(decodingExecutor) { imageProxy ->
+            val code = try {
+                imageProxy.use { barcodeReader.read(it).firstOrNull()?.text }
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "Processing QR code image failed: ${e.message}")
+                return@setAnalyzer
+            }
+            if (firstPicture) {
+                firstPicture = false
+                Log.i(TAG, "The QR code scanner reads pictures") // android-smoke.sh waits for this line
+            }
+            if (!code.isNullOrEmpty()) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && checkedCodes.add(code) && QtAndroidController.decodeQrCode(code)) {
+                        stopCamera()
                     }
                 }
+            }
         }
     }
 
