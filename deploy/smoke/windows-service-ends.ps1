@@ -6,7 +6,8 @@ $endsSince = Get-Date
 $roundEndsFile = Join-Path $env:TEMP 'coco-round-ends.txt'
 # Not in -OutputDirectory, which is uploaded.
 $dumpDirectory = Join-Path $env:TEMP 'coco-service-dumps'
-Set-Content -LiteralPath $roundEndsFile -Value $null
+# A later part of windows-smoke.ps1 goes on with the record of the part before.
+if (-not $isLaterPart) { Set-Content -LiteralPath $roundEndsFile -Value $null }
 
 # Before every end of the service that a round causes, by Stop-Process or a crash. A normal stop leaves no such
 # record; one that ends with an error does (7023, 7024), and that is never expected. Windows must record the end within the
