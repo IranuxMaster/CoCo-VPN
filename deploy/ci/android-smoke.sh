@@ -478,11 +478,14 @@ node_place() {
 }
 
 # refuse_notifications: presses Connect once and answers "no" to the app's question whether to show notifications. The app
-# keeps the answer. The question is a window of Android's kind, and the emulator draws without a graphics card: it can
-# take longer than the 5 seconds after which Android asks whether to wait for the app, and a tap can come too early.
+# asks only once, so a run of its own does it, before the run that counts. The question is the app's first window of
+# Android's own kind, and without a graphics card drawing it can take longer than the 5 seconds after which Android covers
+# the app with its "not responding" window. Android leaves that window out for an app that is being debugged, so this one
+# run is started that way.
 refuse_notifications() {
     local place starts
-    adb shell am force-stop "$PACKAGE"
+    # Closes the app too, and holds for its next start only
+    adb shell am set-debug-app "$PACKAGE"
     adb shell am start -W -n "$ACTIVITY" > "$EVIDENCE/start.txt"
     grep -q 'Status: ok' "$EVIDENCE/start.txt" || fail "Android could not start the app again"
     wait_for_ring notification-question off
@@ -497,8 +500,8 @@ refuse_notifications() {
             adb shell am force-stop "$PACKAGE"
             return 0
         fi
-        # "Wait" in Android's window, "no" in the app's
-        if place=$(node_place notification-question 'انتظار') || place=$(node_place notification-question 'خیر'); then
+        # "No"
+        if place=$(node_place notification-question 'خیر'); then
             # shellcheck disable=SC2086
             adb shell input tap $place
         fi
