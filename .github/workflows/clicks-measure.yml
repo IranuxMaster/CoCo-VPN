@@ -1,0 +1,36 @@
+# Temporary, never merged: the quick-click rounds with an installer that a build has already made.
+name: Quick clicks, a try
+
+on:
+  push:
+    branches: [claude/measure-clicks]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: measure-clicks
+  cancel-in-progress: true
+
+jobs:
+  Quick-Clicks:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        kill_switch: ['true', 'false']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir installer
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18028961579/zip" > installer/setup.exe
+          [ "$(head -c 2 installer/setup.exe)" = MZ ]
+      - name: Quick clicks (kill switch ${{ matrix.kill_switch }})
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-quick-clicks-guard.ps1 -InstallerPath (Resolve-Path installer\setup.exe) -OutputDirectory "$env:RUNNER_TEMP\quick-clicks" -KillSwitch ${{ matrix.kill_switch }}'
