@@ -531,17 +531,22 @@ connect_and_leave() {
     if internet; then fail "The app did not start to connect"; fi
 }
 
+# The names of the VPN interfaces on the emulator. "tunl0", which Android's kernel may have by itself, is not one.
+vpn_interfaces() { adb shell ip -o link | tr -d '\r' | grep -oE '^[0-9]+: tun[0-9]+' | tr '\n' ' ' || true; }
+
 # gives_up NAME SECONDS: with a server that is silent, presses the home page's connect button. The app must say after
 # SECONDS that the server does not answer. The internet must work all the time, because there is no VPN before the answer.
 gives_up() {
-    local started
+    local started vpn
+    vpn=$(vpn_interfaces)
+    [ -z "$vpn" ] || fail "The connection before has left its VPN interface: $vpn"
     sudo docker pause "coco-ci-$1" > /dev/null
     # shellcheck disable=SC2086
     adb shell input tap $RING
     started=$SECONDS
     sleep 10
-    adb shell ip link > "$EVIDENCE/$1-silent-links.txt"
-    if grep -q ': tun' "$EVIDENCE/$1-silent-links.txt"; then fail "There is a VPN before the server has answered"; fi
+    vpn=$(vpn_interfaces)
+    [ -z "$vpn" ] || fail "There is a VPN before the server has answered: $vpn"
     internet || fail "The internet is gone while the app waits for the server"
     [ "$2" -lt 40 ] || sleep $(($2 - 20 - SECONDS + started))
     # "server" and "answer", from the message of error 706
@@ -561,6 +566,8 @@ gives_up() {
 check_xray_new_network() {
     local back=
     if internet; then fail "The test's web server answers through the tunnel, so it proves nothing"; fi
+    adb shell ip -o link
+    [ -n "$(vpn_interfaces)" ] || fail "The VPN interface cannot be found while the app is connected"
     sudo docker pause coco-ci-xray > /dev/null
     adb shell svc wifi disable
     # Longer than the limit of a first connection
