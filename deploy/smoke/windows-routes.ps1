@@ -130,6 +130,13 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [string]
 
         if ($protocol -eq 'AmneziaWG' -and -not $OnlyList) {
             # An address that comes while connected, as a new lease brings one. The code behind it does not know the protocol.
+            # First IPv6 alone: the change after it is one of IPv4 too.
+            $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress 'fd98::1' -PrefixLength 64 -PolicyStore ActiveStore
+            Start-Sleep -Seconds 4
+            Check (@(Get-NetRoute -InterfaceAlias $appName).DestinationPrefix -contains 'fd98::/64') "${name}: a new IPv6 network goes into the tunnel by itself"
+            Remove-NetIPAddress -IPAddress 'fd98::1' -Confirm:$false
+            Start-Sleep -Seconds 4
+            Check (@(Get-NetRoute -InterfaceAlias $appName).DestinationPrefix -notcontains 'fd98::/64') "${name}: and leaves it again with the address"
             $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress 'fd99::1' -PrefixLength 64 -PolicyStore ActiveStore
             $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress '10.98.0.1' -PrefixLength 24 -PolicyStore ActiveStore
             Start-Sleep -Seconds 4
@@ -147,7 +154,7 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [string]
             Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
             $service.Pipe.Dispose()
         }
-        Get-NetIPAddress -IPAddress 'fd99::1', '10.98.0.1' -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+        Get-NetIPAddress -IPAddress 'fd98::1', 'fd99::1', '10.98.0.1' -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
     }
     Check (-not (Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue)) "${name}: the route to the server is gone"
     $isOnline = $false
