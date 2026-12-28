@@ -106,6 +106,10 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
+  On Android the same questions go through a local port of XRay (`ServerAnswerCheck.kt`; the app's
+  `androidVpnProtocol.cpp` adds the rule for the server). When a person connects, the VPN interface comes after the
+  answer, with the same limits; when Android starts the VPN itself (always-on), the interface comes first, so nothing
+  goes around it, and there is no limit.
 - **A DNS tunnel whose server falls silent (CoCo).** `dnstt-client` ends its session two to four minutes after the
   server's last word, also when only the server program has started again, but it runs on. It says so in its output for
   the next connection (`dnstt::isSessionLost`); `DnsttProtocol` then emits `reconnectNeeded`, and `VpnConnection` starts

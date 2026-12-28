@@ -13,8 +13,8 @@ The first 0.1 release has only the Windows installer; the Android column describ
 |---|---|---|---|
 | AmneziaWG | on | on | The app connects in CI, on Windows and on the emulator |
 | WireGuard | on | on | In CI on Windows through the background service, not from the app itself; not tried on Android |
-| XRay (VLESS REALITY) | on | on | The app connects in CI on Windows, also again after the network was gone; the server passes traffic to another client. On the Android emulator the app connects |
-| DNS tunnel | on | on | The app connects in CI on the Android emulator, also again after a change of network; the Windows app connected in trial rounds, but no test in this repository does that yet. The server passes traffic. No settings page, no sharing (KI-15) |
+| XRay (VLESS REALITY) | on | on | The app connects in CI on Windows, also again after the network was gone; the server passes traffic to another client. On the Android emulator the app connects, goes on after a change of network, and says so when the server is silent |
+| DNS tunnel | on | on | The app connects in CI on the Android emulator, also again after a change of network, and says so when the server is silent; the Windows app connected in trial rounds, but no test in this repository does that yet. The server passes traffic. No settings page, no sharing (KI-15) |
 | OpenVPN | on | off | The app connects in CI on Windows, also again after the server was gone, and data arrives whole in both directions; the server passes traffic to another client |
 | IKEv2 | off | off | Cannot be installed or used to connect in this version. On a server that already has it, it can still be managed; not tried |
 | OpenVPN over Cloak, Shadowsocks | off | off | Can no longer be installed or used to connect. A profile or server that has one is still listed, marked "no longer supported", and Connect says why (`ContainerUtils::isUnsupportedContainer`) |

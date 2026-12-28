@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts the CoCo VPN test APK on the running emulator, opens its second page and reads the Persian text there,
 # then opens an OpenVPN file, which the Android app must refuse, and AmneziaWG, XRay and DNS tunnel files, with which it must connect.
-# When the AmneziaWG server is stopped, the app must say so and give the internet back.
+# When the server is silent, the app must say so and the internet must be there.
 # Called by .github/workflows/android-emulator.yml. $APK is the APK, $EVIDENCE a directory for logs and screenshots,
 # $FIXTURE the directory the android-*-server.sh scripts filled.
 set -euo pipefail
@@ -230,6 +230,16 @@ connect_with() {
     use_connection "$name" "$3" "$4" "${5:-}"
 }
 
+# XRay runs in XRay and in DNS tunnel connections. For each one the app makes names and passwords for its own local
+# proxies.
+note_made_secrets() {
+    adb shell cat "/data/data/$PACKAGE/cache/config.json" \
+        | python3 -I -c 'import json, sys
+for inbound in json.load(sys.stdin)["inbounds"]:
+    for account in inbound["settings"].get("accounts", []):
+        print(account["user"], account["pass"], sep="\n")' >> "$FIXTURE/made-by-app"
+}
+
 # use_connection NAME ADDRESS ANSWER [CHECK]: the part of connect_with after opening the file, for the connection the
 # home page shows. CHECK is called with NAME while it is connected.
 use_connection() {
@@ -256,12 +266,7 @@ use_connection() {
     [ -z "${4:-}" ] || "$4" "$name"
     check_app
     if [ "$server" != awg ]; then
-        # XRay runs in both. For each connection the app makes a name and a password for its own local proxy.
-        adb shell cat "/data/data/$PACKAGE/cache/config.json" \
-            | python3 -I -c 'import json, sys
-for inbound in json.load(sys.stdin)["inbounds"]:
-    for account in inbound["settings"].get("accounts", []):
-        print(account["user"], account["pass"], sep="\n")' >> "$FIXTURE/made-by-app"
+        note_made_secrets
     fi
 
     echo "Disconnects"
@@ -497,6 +502,10 @@ refuse_notifications() {
         [ -n "$(app_pid)" ] || fail "The app has ended at its question about notifications"
         # The app goes on to its VPN service only after the answer.
         if [ "$(vpn_starts)" -gt "$starts" ]; then
+            # The app writes the answer down in the background, and at the latest when it leaves the screen. Closed
+            # before that, it would ask again.
+            adb shell input keyevent KEYCODE_HOME
+            sleep 5
             adb shell am force-stop "$PACKAGE"
             return 0
         fi
@@ -524,6 +533,69 @@ connect_and_leave() {
     adb shell input keyevent KEYCODE_HOME
     sleep 5
     if internet; then fail "The app did not start to connect"; fi
+}
+
+# The names of the VPN interfaces on the emulator. "tunl0", which Android's kernel may have by itself, is not one.
+vpn_interfaces() { adb shell ip -o link | tr -d '\r' | grep -oE '^[0-9]+: tun[0-9]+' | tr '\n' ' ' || true; }
+
+# gives_up NAME SECONDS: with a server that is silent, presses the home page's connect button. The app must say after
+# SECONDS that the server does not answer. The internet must work all the time, because there is no VPN before the answer.
+gives_up() {
+    local started vpn
+    vpn=$(vpn_interfaces)
+    [ -z "$vpn" ] || fail "The connection before has left its VPN interface: $vpn"
+    sudo docker pause "coco-ci-$1" > /dev/null
+    # shellcheck disable=SC2086
+    adb shell input tap $RING
+    started=$SECONDS
+    sleep 10
+    vpn=$(vpn_interfaces)
+    [ -z "$vpn" ] || fail "There is a VPN before the server has answered: $vpn"
+    internet || fail "The internet is gone while the app waits for the server"
+    [ "$2" -lt 40 ] || sleep $(($2 - 20 - SECONDS + started))
+    # "server" and "answer", from the message of error 706
+    wait_for_text "$1-gives-up" 'سرور' 'پاسخ'
+    echo "The message was there after at most $((SECONDS - started)) seconds"
+    [ $((SECONDS - started)) -ge "$2" ] || fail "The app gave up too early"
+    internet || fail "The internet is gone after the message"
+    check_app
+    # Closes the message
+    adb shell input keyevent KEYCODE_BACK
+    wait_for_ring "$1-gave-up-page" off
+    sudo docker unpause "coco-ci-$1" > /dev/null
+}
+
+# On a new network with a silent server, XRay must say that it reconnects and then that the server does not answer, keep the
+# traffic inside the VPN, and go on by itself when the server is back.
+check_xray_new_network() {
+    local back=
+    if internet; then fail "The test's web server answers through the tunnel, so it proves nothing"; fi
+    adb shell ip -o link
+    [ -n "$(vpn_interfaces)" ] || fail "The VPN interface cannot be found while the app is connected"
+    sudo docker pause coco-ci-xray > /dev/null
+    adb shell svc wifi disable
+    # Longer than the limit of a first connection
+    sleep 45
+    # "server" and "answer", from the message of error 717
+    wait_for_text "$1-no-answer" 'سرور' 'پاسخ'
+    # Closes the message
+    adb shell input keyevent KEYCODE_BACK
+    says_reconnecting
+    in_vpn 2000 10.0.2.2 || fail "The shell has another route than expected while the server is silent"
+    if internet; then fail "Traffic goes around the VPN while the server is silent"; fi
+    sudo docker unpause coco-ci-xray > /dev/null
+    for _ in $(seq 30); do
+        if through_tunnel 192.31.196.1 "$FIXTURE/xray-answer"; then back=yes; break; fi
+        sleep 2
+    done
+    [ -n "$back" ] || fail "No traffic through the tunnel after the server is back"
+    sleep 15
+    adb shell dumpsys notification --noredact > "$EVIDENCE/notifications.txt"
+    if grep -q 'در حال اتصال دوباره' "$EVIDENCE/notifications.txt"; then fail "The app still says that it reconnects"; fi
+    wait_for_ring "$1-server-back-page" on
+    adb shell svc wifi enable
+    sleep 15
+    through_tunnel 192.31.196.1 "$FIXTURE/xray-answer" || fail "No traffic through the tunnel back on Wi-Fi"
 }
 
 echo "Amnezia's gateway is not in the app"
@@ -729,17 +801,24 @@ echo "Tap the notification's button at $place"
 adb shell input tap $place
 wait_for_internet || fail "The internet is not back after the notification's button"
 adb shell cmd statusbar collapse
-kill "$WEB"
 adb shell am force-stop "$PACKAGE"
 
 echo "Connects with an XRay file"
-connect_with xray "$FIXTURE/xray.json" 192.31.196.1 "$FIXTURE/xray-answer"
+connect_with xray "$FIXTURE/xray.json" 192.31.196.1 "$FIXTURE/xray-answer" check_xray_new_network
+
+echo "Ends an XRay connection when the server does not answer"
+gives_up xray 30
+note_made_secrets
 
 echo "Connects through the DNS tunnel"
 RESOLVER=$(cat "$FIXTURE/dnstt-resolver")
 [ "$(asked_from)" = "$RESOLVER" ] || fail "No answer from the server's machine before connecting"
 connect_with dnstt "$FIXTURE/dnstt.vpn" 192.31.196.1 "$FIXTURE/dnstt-answer" check_routes
 [ "$(asked_from)" = "$RESOLVER" ] || fail "No answer from the server's machine after disconnecting"
+
+echo "Ends a DNS tunnel connection when the server does not answer"
+gives_up dnstt 60
+kill "$WEB"
 
 echo "Connects through the DNS tunnel for one app only"
 adb shell am force-stop "$PACKAGE"
@@ -781,8 +860,9 @@ read_logs
 for line in 'AndroidVpnProtocol::start()' 'Start VPN connection' 'Run XRay' 'Start dnstt-client'; do
     grep -qF "$line" "$FIXTURE/logs" || fail "Missing in the logs: $line"
 done
-# Three of AmneziaWG, two of XRay, one of the DNS tunnel, and two the app made for each of the last three connections
-[ "$(secrets | wc -l)" = 12 ] || fail "The connections have another number of secrets than expected"
+# Three of AmneziaWG, two of XRay, one of the DNS tunnel, and what the app made for its
+# local proxies: four for each of the two XRay connections, two for each of the two DNS tunnel connections that reached XRay
+[ "$(secrets | wc -l)" = 18 ] || fail "The connections have another number of secrets than expected"
 if secrets | logs_hold; then fail "The logs do not pass the check"; fi
 echo "Read $(wc -l < "$FIXTURE/logs") lines"
 # The search has to find a secret when there is one: two made-up values, one in Android's log and one in the app's.
@@ -800,4 +880,4 @@ if adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; then
     grep -oE '(text|content-desc|class)="[^"]+"' "$EVIDENCE/ui.xml" | sort | uniq -c | head -40 || true
 fi
 
-echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file, connected with an AmneziaWG, an XRay and a DNS tunnel file, and gave up on a silent AmneziaWG server"
+echo "The app started, opened its second page in Persian, stayed up, refused an OpenVPN file, connected with an AmneziaWG, an XRay and a DNS tunnel file, and gave up on silent servers"
