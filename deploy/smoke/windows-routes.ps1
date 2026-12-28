@@ -1,7 +1,8 @@
-# Data through AmneziaWG from a server that is another computer: a small Linux guest (openvpn-guest/guest.ps1) in which
+# Data through AmneziaWG and WireGuard from a server that is another computer: a small Linux guest (openvpn-guest/guest.ps1) in which
 # tunnel-peer/ runs. The service gets all traffic, as from the app, and connects to the guest's own address, on a network this
 # computer is attached to, and to an address behind the guest, which is then the gateway; each with the kill switch on and off.
-# Then the server goes away for 45 s and comes back, while Windows stays attached to its network.
+# Then the server goes away for 45 s and comes back, while Windows stays attached to its network. Once the adapter that leads
+# to the server is switched off and on instead, and once only a list of networks goes into the tunnel, the server's among them.
 # A job of its own runs it, because the machine is offline while the tunnel is up.
 # Not covered: the app's window, a way over the real internet, Wi-Fi, IPv6.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
@@ -10,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $serviceName = 'CoCoVPN-service'
 $appName = 'CoCoVPN'
 $behind = '10.99.0.1'
-$port = 31893
+$ports = @{ AmneziaWG = 31893; WireGuard = 31894 }
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -23,21 +24,26 @@ function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" 
 
 function Invoke-Linux([string]$command) { & wsl.exe -d $guestName --exec sh -c $command }
 
-# Starts the server in the guest and returns the client's side of its configuration.
-function Start-GuestPeer {
+# Starts the servers in the guest and returns the client's side of the configuration of each.
+function Start-GuestPeers {
     $exe = Join-Path $env:TEMP 'tunnel-peer-linux'
     $env:GOOS = 'linux'; $env:CGO_ENABLED = '0'
     Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
     try { & go build -mod=readonly -o $exe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location; $env:GOOS = $env:CGO_ENABLED = '' }
     $path = (& wsl.exe -d $guestName --exec wslpath -a ($exe -replace '\\', '/')).Trim()
     Invoke-Linux "cp '$path' /root/peer && chmod +x /root/peer && ip addr add $behind/32 dev lo"
-    $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"/root/peer -port $port -awg -out /root/client.json 2> /root/peer.log`""
-    for ($i = 0; $i -lt 20; $i++) {
-        Start-Sleep -Milliseconds 500
-        $text = Invoke-Linux 'cat /root/client.json 2> /dev/null'
-        if ($text) { return $text -join '' | ConvertFrom-Json }
+    $configs = @{}
+    foreach ($protocol in $ports.Keys) {
+        $awg = if ($protocol -eq 'AmneziaWG') { '-awg' }
+        $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"/root/peer -port $($ports[$protocol]) $awg -out /root/$protocol.json 2> /root/$protocol.log`""
+        for ($i = 0; $i -lt 20 -and -not $configs[$protocol]; $i++) {
+            Start-Sleep -Milliseconds 500
+            $text = Invoke-Linux "cat /root/$protocol.json 2> /dev/null"
+            if ($text) { $configs[$protocol] = $text -join '' | ConvertFrom-Json }
+        }
+        if (-not $configs[$protocol]) { throw "the server for $protocol did not start: $(Invoke-Linux "tail -n 3 /root/$protocol.log")" }
     }
-    throw "the server did not start: $(Invoke-Linux 'tail -n 3 /root/peer.log')"
+    return $configs
 }
 
 function Test-Page { try { [string](Invoke-WebRequest "http://$($config.peerIp)/" -TimeoutSec 3 -NoProxy).Content -eq $config.token } catch { $false } }
@@ -74,10 +80,31 @@ function Test-ServerAway([string]$name, [string]$server) {
     Check (Test-Pages 40) "${name}: pages come again when the server is back"
 }
 
+# The adapter that leads to the server is off for 10 s, as when a cable is pulled. Windows may keep its address or not.
+function Test-AdapterOff([string]$name) {
+    $adapter = Get-NetAdapter -InterfaceIndex $hostIndex -IncludeHidden
+    $length = [int]($hostNetwork -split '/')[1]
+    $before = (Get-NetAdapterStatistics -Name $appName).SentBytes
+    $adapter | Disable-NetAdapter -Confirm:$false
+    Start-Sleep -Seconds 10
+    $sent = (Get-NetAdapterStatistics -Name $appName).SentBytes - $before
+    Check (-not (Test-Page)) "${name}: no page while the adapter is off"
+    $adapter | Enable-NetAdapter -Confirm:$false
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while (-not (Get-NetIPAddress -IPAddress $hostAddress -ErrorAction SilentlyContinue) -and $watch.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 250 }
+    if (-not (Get-NetIPAddress -IPAddress $hostAddress -ErrorAction SilentlyContinue)) {
+        Note '  the address did not come back by itself'
+        $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress $hostAddress -PrefixLength $length -PolicyStore ActiveStore
+    }
+    Check ($sent -lt 5MB) "${name}: little is sent into the tunnel meanwhile ($([Math]::Round($sent / 1KB)) KB)"
+    Check (Test-Pages 40) "${name}: pages come again when the adapter is back"
+}
+
 function Test-Internet { try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 5 -NoProxy).Content -match 'Microsoft Connect Test' } catch { $false } }
 
-function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]$RouteLeft) {
-    $name += ", kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
+function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [string]$protocol = 'AmneziaWG', [switch]$RouteLeft, [switch]$AdapterOff, [switch]$OnlyList) {
+    $config = $configs[$protocol]
+    $name = "$protocol, $name, kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
     Note "Part: $name"
     $service = $null
     # The guest has two addresses, and has to answer from the one that was asked.
@@ -87,7 +114,10 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]
         if ($RouteLeft) { $null = New-NetRoute -DestinationPrefix "$server/32" -InterfaceIndex $hostIndex -NextHop '0.0.0.0' -RouteMetric 24178 -PolicyStore ActiveStore }
         Check ([bool](Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue) -eq $RouteLeft) "${name}: before, there is $(if (-not $RouteLeft) { 'no ' })route to the server's address"
         $request = New-Activation $config $server $false $killSwitch $false
-        $request.allowedIPAddressRanges = @(@{ address = '0.0.0.0'; range = 0; isIpv6 = $false }, @{ address = '::'; range = 0; isIpv6 = $true })
+        $request.allowedIPAddressRanges = if ($OnlyList) {
+            $network, $length = $hostNetwork -split '/'
+            @(@{ address = $config.peerIp; range = 32; isIpv6 = $false }, @{ address = $network; range = [int]$length; isIpv6 = $false })
+        } else { @(@{ address = '0.0.0.0'; range = 0; isIpv6 = $false }, @{ address = '::'; range = 0; isIpv6 = $true }) }
         $service = Connect-Service
         Send-Service $service $request
         Check ((Wait-Service $service @('connected', 'disconnected', 'backendFailure', 'activationFailed')).type -eq 'connected') "${name}: the service reports a connection"
@@ -96,15 +126,17 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]
 
         Test-Routes $name $server
 
-        # An address that comes while connected, as a new lease brings one
-        $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress 'fd99::1' -PrefixLength 64 -PolicyStore ActiveStore
-        $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress '10.98.0.1' -PrefixLength 24 -PolicyStore ActiveStore
-        Start-Sleep -Seconds 4
-        Test-Routes "$name, new address" $server
-        Check (@(Get-NetRoute -InterfaceAlias $appName).DestinationPrefix -contains '10.98.0.0/24') "${name}: the network of the new address goes into the tunnel"
+        if ($protocol -eq 'AmneziaWG' -and -not $OnlyList) {
+            # An address that comes while connected, as a new lease brings one. The code behind it does not know the protocol.
+            $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress 'fd99::1' -PrefixLength 64 -PolicyStore ActiveStore
+            $null = New-NetIPAddress -InterfaceIndex $hostIndex -IPAddress '10.98.0.1' -PrefixLength 24 -PolicyStore ActiveStore
+            Start-Sleep -Seconds 4
+            Test-Routes "$name, new address" $server
+            Check (@(Get-NetRoute -InterfaceAlias $appName).DestinationPrefix -contains '10.98.0.0/24') "${name}: the network of the new address goes into the tunnel"
+        }
         Remove-NetNeighbor -InterfaceIndex $hostIndex -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
-        Check (Test-Pages 10) "${name}: pages also come after it, and after Windows has forgotten its neighbours"
-        if (-not $RouteLeft) { Test-ServerAway $name $server }
+        Check (Test-Pages 10) "${name}: pages also come after Windows has forgotten its neighbours"
+        if ($AdapterOff) { Test-AdapterOff $name } elseif (-not $RouteLeft) { Test-ServerAway $name $server }
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
@@ -124,7 +156,7 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]
 
 try {
     New-Guest
-    $config = Start-GuestPeer
+    $configs = Start-GuestPeers
     $guestAddress = [regex]::Match("$(Invoke-Linux 'ip -4 -o addr show dev eth0')", 'inet ([\d.]+)').Groups[1].Value
     $found = Find-NetRoute -RemoteIPAddress $guestAddress
     $hostAddress, $hostIndex, $hostNetwork = $found[0].IPAddress, $found[0].InterfaceIndex, $found[1].DestinationPrefix
@@ -140,10 +172,16 @@ try {
     Test-Server 'same network' $guestAddress $true
     Test-Server 'same network' $guestAddress $false
     Test-Server 'same network, route left' $guestAddress $true -RouteLeft
+    Test-Server 'same network' $guestAddress $true 'WireGuard'
+    Test-Server 'same network' $guestAddress $false 'WireGuard'
+    Test-Server 'same network, only a list in the tunnel' $guestAddress $false -OnlyList
+    Test-Server 'same network, adapter off and on' $guestAddress $true -AdapterOff
     # The range, not the single address: with a route to exactly that address the service would need none of its own.
     $null = New-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -NextHop $guestAddress -PolicyStore ActiveStore
     Test-Server 'behind a gateway' $behind $true
     Test-Server 'behind a gateway' $behind $false
+    Test-Server 'behind a gateway' $behind $true 'WireGuard'
+    Test-Server 'behind a gateway' $behind $false 'WireGuard'
 } catch {
     Check $false "stopped: $($_.Exception.Message)"
 } finally {

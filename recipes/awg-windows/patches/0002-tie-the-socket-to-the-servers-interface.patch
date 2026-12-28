@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/endpointroute.go
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,205 @@
 +/* SPDX-License-Identifier: MIT
 + *
 + * Copyright (C) 2019-2021 WireGuard LLC. All Rights Reserved.
@@ -10,6 +10,7 @@
 +package main
 +
 +import (
++	"errors"
 +	"log"
 +	"net/netip"
 +	"strings"
@@ -26,42 +27,57 @@
 +const (
 +	routeSettleTime = 150 * time.Millisecond
 +	routeWaitLimit  = 2 * time.Second
++	routeCheckTime  = 5 * time.Second
 +)
 +
 +// endpointRoute ties the sockets of the tunnel to the interface that leads to
 +// the server. When the next hop there does not answer, Windows would otherwise
-+// use a less exact route, which is one into the tunnel itself.
++// use a less exact route, which is one into the tunnel itself. A failure here
++// never ends the tunnel: the socket is then as free as it was without this.
 +type endpointRoute struct {
 +	binder  conn.BindSocketToInterface
 +	dev     *device.Device
 +	ourLUID winipcfg.LUID
 +
-+	mu         sync.Mutex
-+	timer      *time.Timer
-+	firstBump  time.Time
-+	isStopped  bool
-+	last       map[winipcfg.AddressFamily]uint32
-+	unregister func() error
++	mu        sync.Mutex
++	timer     *time.Timer
++	firstBump time.Time
++	isStopped bool
++	last      map[winipcfg.AddressFamily]uint32
++	lastError string
++	callbacks []winipcfg.ChangeCallback
 +}
 +
-+func followEndpointRoute(binder conn.BindSocketToInterface, dev *device.Device, ourLUID winipcfg.LUID) (*endpointRoute, error) {
++func followEndpointRoute(binder conn.BindSocketToInterface, dev *device.Device, ourLUID winipcfg.LUID) *endpointRoute {
 +	r := &endpointRoute{binder: binder, dev: dev, ourLUID: ourLUID, last: map[winipcfg.AddressFamily]uint32{}}
-+	r.timer = time.AfterFunc(time.Hour, r.update)
-+	r.timer.Stop()
-+	callback, err := winipcfg.RegisterRouteChangeCallback(func(_ winipcfg.MibNotificationType, route *winipcfg.MibIPforwardRow2) {
++	r.timer = time.AfterFunc(routeSettleTime, r.update)
++	routes, err := winipcfg.RegisterRouteChangeCallback(func(_ winipcfg.MibNotificationType, route *winipcfg.MibIPforwardRow2) {
 +		if route == nil || route.InterfaceLUID != ourLUID {
 +			r.bump()
 +		}
 +	})
 +	if err != nil {
-+		return nil, err
++		log.Printf("Unable to follow the routes: %v", err)
++	} else {
++		r.callbacks = append(r.callbacks, routes)
 +	}
-+	r.unregister = callback.Unregister
-+	return r, nil
++	interfaces, err := winipcfg.RegisterInterfaceChangeCallback(func(_ winipcfg.MibNotificationType, iface *winipcfg.MibIPInterfaceRow) {
++		if iface == nil || iface.InterfaceLUID != ourLUID {
++			r.bump()
++		}
++	})
++	if err != nil {
++		log.Printf("Unable to follow the interfaces: %v", err)
++	} else {
++		r.callbacks = append(r.callbacks, interfaces)
++	}
++	return r
 +}
 +
 +func (r *endpointRoute) stop() {
-+	_ = r.unregister()
++	for _, callback := range r.callbacks {
++		_ = callback.Unregister()
++	}
 +	r.mu.Lock()
 +	r.isStopped = true
 +	r.timer.Stop()
@@ -83,7 +99,9 @@
 +	r.timer.Reset(routeSettleTime)
 +}
 +
-+// update sets the interface each time, because a socket can be new.
++// update sets the interface each time, because a socket can be new. It comes
++// again by itself: Windows need not report every loss of a link, and the server
++// can answer from another address.
 +func (r *endpointRoute) update() {
 +	r.mu.Lock()
 +	defer r.mu.Unlock()
@@ -91,10 +109,12 @@
 +		return
 +	}
 +	r.firstBump = time.Time{}
++	defer r.timer.Reset(routeCheckTime)
 +
 +	// Holds keys: only the server's address is taken from it, and nothing is logged.
 +	state, err := r.dev.IpcGet()
 +	if err != nil {
++		r.logOnce("Unable to read the address of the server", err)
 +		return
 +	}
 +	for _, line := range strings.Split(state, "\n") {
@@ -102,42 +122,57 @@
 +		if !isEndpoint {
 +			continue
 +		}
-+		if endpoint, err := netip.ParseAddrPort(value); err == nil {
-+			r.bind(endpoint.Addr().Unmap())
++		endpoint, err := netip.ParseAddrPort(value)
++		if err != nil {
++			r.logOnce("Unable to read the address of the server", errors.New("not an address and a port"))
++			return
 +		}
++		r.bind(endpoint.Addr().Unmap().WithZone(""))
 +		return // the app gives the tunnel one server
 +	}
 +}
 +
++func (r *endpointRoute) logOnce(what string, err error) {
++	if text := what + ": " + err.Error(); r.lastError != text {
++		r.lastError = text
++		log.Println(text)
++	}
++}
++
 +func (r *endpointRoute) bind(server netip.Addr) {
-+	family, bind := winipcfg.AddressFamily(windows.AF_INET), r.binder.BindSocketToInterface4
++	name, family, bind := "v4", winipcfg.AddressFamily(windows.AF_INET), r.binder.BindSocketToInterface4
 +	if server.Is6() {
-+		family, bind = windows.AF_INET6, r.binder.BindSocketToInterface6
++		name, family, bind = "v6", windows.AF_INET6, r.binder.BindSocketToInterface6
 +	}
 +	index, err := interfaceTo(server, family, r.ourLUID)
++	if err == nil {
++		// Without a way outside the tunnel nothing is sent.
++		err = bind(index, index == 0)
++	}
 +	if err != nil {
-+		log.Printf("Unable to look up the interface to the server: %v", err)
++		// An old choice can be wrong by now.
++		_ = bind(0, false)
++		delete(r.last, family)
++		r.logOnce("Unable to bind the "+name+" socket to the interface of the server", err)
 +		return
 +	}
-+	// Without a way outside the tunnel nothing is sent.
-+	if err = bind(index, index == 0); err != nil {
-+		log.Printf("Unable to bind the socket to interface %d: %v", index, err)
-+		return
-+	}
++	r.lastError = ""
 +	if last, isKnown := r.last[family]; !isKnown || last != index {
 +		r.last[family] = index
-+		log.Printf("Binding the socket to interface %d (blackhole=%v)", index, index == 0)
++		log.Printf("Binding the %s socket to interface %d (blackhole=%v)", name, index, index == 0)
 +	}
 +}
 +
 +// interfaceTo returns the interface that Windows' most exact route to the server
-+// uses, not counting the tunnel's, or 0 when there is none.
++// uses, not counting the tunnel's, or 0 when there is none. It is an error when
++// there is none only because an interface could not be read.
 +func interfaceTo(server netip.Addr, family winipcfg.AddressFamily, ourLUID winipcfg.LUID) (uint32, error) {
 +	routes, err := winipcfg.GetIPForwardTable2(family)
 +	if err != nil {
 +		return 0, err
 +	}
 +	bestLength, bestMetric, index := -1, ^uint32(0), uint32(0)
++	var unread error
 +	for i := range routes {
 +		route := &routes[i]
 +		length := int(route.DestinationPrefix.PrefixLength)
@@ -149,17 +184,25 @@
 +			continue
 +		}
 +		ifrow, err := route.InterfaceLUID.Interface()
-+		if err != nil || ifrow.OperStatus != winipcfg.IfOperStatusUp {
++		if err != nil {
++			unread = err
++			continue
++		}
++		if ifrow.OperStatus != winipcfg.IfOperStatusUp {
 +			continue
 +		}
 +		iface, err := route.InterfaceLUID.IPInterface(family)
 +		if err != nil {
++			unread = err
 +			continue
 +		}
 +		metric := route.Metric + iface.Metric
 +		if length > bestLength || metric < bestMetric {
 +			bestLength, bestMetric, index = length, metric, route.InterfaceIndex
 +		}
++	}
++	if index == 0 && unread != nil {
++		return 0, unread
 +	}
 +	return index, nil
 +}
@@ -191,27 +234,23 @@
  		if watcher != nil {
  			watcher.Destroy()
  		}
-@@ -212,6 +217,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+@@ -212,6 +217,8 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
  
  	watcher.Configure(bind.(conn.BindSocketToInterface), config, nativeTun)
  
-+	toServer, err = followEndpointRoute(bind.(conn.BindSocketToInterface), dev, winipcfg.LUID(nativeTun.LUID()))
-+	if err != nil {
-+		serviceError = services.ErrorBindSocketsToDefaultRoutes
-+		return
-+	}
++	toServer = followEndpointRoute(bind.(conn.BindSocketToInterface), dev, winipcfg.LUID(nativeTun.LUID()))
 +
  	log.Println("Listening for UAPI requests")
  	go func() {
  		for {
-@@ -219,7 +230,10 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+@@ -219,7 +226,10 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
  			if err != nil {
  				continue
  			}
 -			go dev.IpcHandle(conn)
 +			go func() {
 +				dev.IpcHandle(conn)
-+				toServer.bump() // the server can be new, or answer from another address
++				toServer.bump() // the server or the socket can be new
 +			}()
  		}
  	}()

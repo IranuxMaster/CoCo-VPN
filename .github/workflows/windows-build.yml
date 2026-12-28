@@ -309,13 +309,13 @@ jobs:
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
           & .\deploy\smoke\windows-quick-clicks-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\quick-clicks" -KillSwitch ${{ matrix.kill_switch }}
 
-  # The service connects with AmneziaWG to a server that is another computer, on the same network and behind a gateway
+  # The service connects with AmneziaWG and WireGuard to a server that is another computer, on the same network and behind a gateway
   # (deploy/smoke/windows-routes.ps1). In the other tests that server is this machine, and Windows needs no route to it.
   Another-Computer:
     needs: Build-Windows
     if: needs.Build-Windows.outputs.routes == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -327,7 +327,7 @@ jobs:
           path: installer
           merge-multiple: true
 
-      - name: Data through AmneziaWG
+      - name: Data through AmneziaWG and WireGuard
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
