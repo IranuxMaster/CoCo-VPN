@@ -61,8 +61,8 @@ import org.amnezia.vpn.protocol.getStatistics
 import org.amnezia.vpn.protocol.getStatus
 import org.amnezia.vpn.qt.QtAndroidController
 import org.amnezia.vpn.util.LibraryLoader.loadSharedLibrary
+import org.amnezia.vpn.util.LoadLibraryException
 import org.amnezia.vpn.util.Log
-import org.amnezia.vpn.util.Prefs
 import org.json.JSONException
 import org.json.JSONObject
 import org.qtproject.qt.android.bindings.QtActivity
@@ -132,9 +132,10 @@ class AmneziaActivity : QtActivity() {
                         msg.data?.getString(MSG_ERROR)?.let { error ->
                             Log.e(TAG, "From VpnService: $error")
                         }
-                        // todo: add error reporting to Qt
-                        QtAndroidController.onServiceError()
+                        QtAndroidController.onServiceError(msg.data?.getInt(MSG_ERROR_CODE, ERROR_CODE_VPN) ?: ERROR_CODE_VPN)
                     }
+
+                    ServiceEvent.NO_ANSWER -> QtAndroidController.onServiceNoAnswer()
                 }
             }
         }
@@ -220,7 +221,11 @@ class AmneziaActivity : QtActivity() {
         listOf(
             "rsapss"
         ).forEach {
-            loadSharedLibrary(this.applicationContext, it)
+            try {
+                loadSharedLibrary(this.applicationContext, it)
+            } catch (e: LoadLibraryException) {
+                Log.e(TAG, "${e.message}. Caused: ${e.cause?.message}")
+            }
         }
     }
 
@@ -589,11 +594,17 @@ class AmneziaActivity : QtActivity() {
             .show()
     }
 
+    // CoCo: kept in a file of this activity. Prefs is one file that the VPN service's process writes too, from its own copy,
+    // and when the service started right after the answer it could write the file back without it.
+    private var isNotificationPermissionAsked: Boolean
+        get() = getPreferences(MODE_PRIVATE).getBoolean(PREFS_NOTIFICATION_PERMISSION_ASKED, false)
+        set(value) = getPreferences(MODE_PRIVATE).edit().putBoolean(PREFS_NOTIFICATION_PERMISSION_ASKED, value).apply()
+
     private fun checkNotificationPermission(onChecked: () -> Unit) {
         Log.d(TAG, "Check notification permission")
         if (
             !isNotificationPermissionGranted() &&
-            !Prefs.load<Boolean>(PREFS_NOTIFICATION_PERMISSION_ASKED)
+            !isNotificationPermissionAsked
         ) {
             showNotificationPermissionDialog(onChecked)
         } else {
@@ -607,12 +618,12 @@ class AmneziaActivity : QtActivity() {
             .setTitle(R.string.notificationDialogTitle)
             .setMessage(R.string.notificationDialogMessage)
             .setNegativeButton(R.string.no) { _, _ ->
-                Prefs.save(PREFS_NOTIFICATION_PERMISSION_ASKED, true)
+                isNotificationPermissionAsked = true
                 onChecked()
             }
             .setPositiveButton(R.string.yes) { _, _ ->
                 val saveAsked: () -> Unit = {
-                    Prefs.save(PREFS_NOTIFICATION_PERMISSION_ASKED, true)
+                    isNotificationPermissionAsked = true
                 }
                 requestPermission(
                     Manifest.permission.POST_NOTIFICATIONS,
@@ -643,7 +654,7 @@ class AmneziaActivity : QtActivity() {
             isWaitingStatus = false
             startVpnService(vpnConfig, proto)
             doBindService()
-        } ?: QtAndroidController.onServiceError()
+        } ?: QtAndroidController.onServiceError(ERROR_CODE_VPN)
     }
 
     private fun getVpnProto(vpnConfig: String): VpnProto? = try {
@@ -675,7 +686,7 @@ class AmneziaActivity : QtActivity() {
                 ContextCompat.startForegroundService(this, it)
             } catch (e: SecurityException) {
                 Log.e(TAG, "Failed to start ${proto.serviceClass.simpleName}: $e")
-                QtAndroidController.onServiceError()
+                QtAndroidController.onServiceError(ERROR_CODE_VPN)
             }
         }
     }
@@ -1068,15 +1079,15 @@ class AmneziaActivity : QtActivity() {
             PermissionRequestHandler(
                 onSuccess = {
                     mainScope.launch {
-                        Prefs.save(PREFS_NOTIFICATION_PERMISSION_ASKED, true)
+                        isNotificationPermissionAsked = true
                         vpnServiceMessenger.send(Action.NOTIFICATION_PERMISSION_GRANTED)
                         qtInitialized.await()
                         QtAndroidController.onNotificationStateChanged()
                     }
                 },
                 onFail = {
-                    if (!Prefs.load<Boolean>(PREFS_NOTIFICATION_PERMISSION_ASKED)) {
-                        Prefs.save(PREFS_NOTIFICATION_PERMISSION_ASKED, true)
+                    if (!isNotificationPermissionAsked) {
+                        isNotificationPermissionAsked = true
                     } else {
                         val shouldShowPostRequest =
                             shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)

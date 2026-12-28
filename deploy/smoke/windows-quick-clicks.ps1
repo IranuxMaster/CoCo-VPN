@@ -285,7 +285,7 @@ try {
     $null = Watch-State $button
     $round = 'wake-up'
     if (Connect-First $round) {
-        Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True') "${round}: the service got the message"
+        Check ((Invoke-PowerWindow -Resume) -eq 'windows: 1, sent: True True') "${round}: the service got the message"
         Check (Wait-Text 'Reconnecting...' 15) "${round}: the app reconnects"
         Check-End $round 'Connected'
         $round = 'disconnect while reconnecting'

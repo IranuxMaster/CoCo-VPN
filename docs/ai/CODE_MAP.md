@@ -537,7 +537,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/core/models/selfhosted` | 6 | 0 |
 | `client/core/protocols` | 27 | 11 |
 | `client/core/repositories` | 4 | 2 |
-| `client/core/utils` | 35 | 8 |
+| `client/core/utils` | 36 | 9 |
 | `client/core/utils/api` | 4 | 0 |
 | `client/core/utils/constants` | 4 | 0 |
 | `client/core/utils/containers` | 2 | 0 |
@@ -577,7 +577,7 @@ Enum entries without a QML file: `PageAbout`, `PageProtocolIKev2Settings`, `Page
 | `client/server_scripts/website_tor` | 2 | 0 |
 | `client/server_scripts/wireguard` | 3 | 0 |
 | `client/server_scripts/xray` | 3 | 0 |
-| `client/tests` | 44 | 0 |
+| `client/tests` | 47 | 0 |
 | `client/tests/api` | 2 | 0 |
 | `client/tests/dnstt` | 2 | 0 |
 | `client/tests/selfHostedAdmin` | 5 | 0 |

@@ -37,6 +37,7 @@ set(HEADERS ${HEADERS}
     ${CMAKE_CURRENT_SOURCE_DIR}/platforms/android/android_controller.h
     ${CMAKE_CURRENT_SOURCE_DIR}/platforms/android/android_utils.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core/protocols/androidVpnProtocol.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/protocols/serverAnswerCheck.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core/utils/installedAppsImageProvider.h
 )
 
@@ -44,6 +45,7 @@ set(SOURCES ${SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/platforms/android/android_controller.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/platforms/android/android_utils.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/protocols/androidVpnProtocol.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/protocols/serverAnswerCheck.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/utils/installedAppsImageProvider.cpp
 )
 
@@ -74,6 +76,11 @@ get_filename_component(_ovpn_lib_dir ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH
 file(COPY ${OPENVPN_PT_ANDROID_LIBCK_OVPN_PLUGIN_PATH}
     ${_ovpn_lib_dir}/libovpn3.so ${_ovpn_lib_dir}/libovpnutil.so ${_ovpn_lib_dir}/librsapss.so
     DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/openvpn/src/main/jniLibs/${CMAKE_ANDROID_ARCH_ABI})
+
+# CoCo: the licence texts travel in the APK, as assets/licenses (git-ignored here)
+file(COPY ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md
+    ${CMAKE_SOURCE_DIR}/deploy/licenses/GO-LICENSES.txt ${CMAKE_SOURCE_DIR}/deploy/licenses/OTHER-LICENSES.txt
+    DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/android/assets/licenses)
 
 set(APP_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
 

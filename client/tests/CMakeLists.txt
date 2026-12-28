@@ -452,6 +452,11 @@ if(NOT ANDROID)
     target_link_libraries(test_strict_option_off PRIVATE Qt6::Test test_ipc_source)
     add_test(NAME StrictOptionOffTest COMMAND test_strict_option_off)
 
+    # CoCo: restoring a backup does not turn the kill switch off
+    add_executable(test_restore_kill_switch testRestoreKillSwitch.cpp)
+    target_link_libraries(test_restore_kill_switch PRIVATE Qt6::Test test_common)
+    add_test(NAME RestoreKillSwitchTest COMMAND test_restore_kill_switch)
+
     # CoCo: the question before the kill switch is turned off, in the real app window; without a background service
     qt_add_executable(test_kill_switch_question testKillSwitchQuestion.cpp
         ../ui/qml/qml.qrc ../images/images.qrc ../images/flagKit.qrc)
@@ -536,6 +541,12 @@ if(NOT ANDROID)
     target_link_libraries(test_dns_server_rule PRIVATE Qt6::Network Qt6::Test)
     add_test(NAME DnsServerRuleTest COMMAND test_dns_server_rule)
 
+    # CoCo: which old OpenVPN routes count as the user's own permanent ones on Windows; needs only Qt Core
+    add_executable(test_permanent_routes testPermanentRoutes.cpp)
+    target_include_directories(test_permanent_routes PRIVATE ../../service/server)
+    target_link_libraries(test_permanent_routes PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME PermanentRoutesTest COMMAND test_permanent_routes)
+
     add_executable(test_old_log testOldLog.cpp)
     target_link_libraries(test_old_log PRIVATE Qt6::Test test_common)
     add_test(NAME OldLogTest COMMAND test_old_log)
@@ -544,6 +555,15 @@ if(NOT ANDROID)
     add_executable(test_log_threads testLogThreads.cpp)
     target_link_libraries(test_log_threads PRIVATE Qt6::Test test_common)
     add_test(NAME LogThreadsTest COMMAND test_log_threads)
+
+    # CoCo: texts that two threads ask for at the same time are both translated
+    qt_add_executable(test_translator_threads testTranslatorThreads.cpp)
+    qt_add_lrelease(LRELEASE_TARGET test_translator_threads_lrelease TS_FILES ../translations/amneziavpn_fa_IR.ts
+        QM_FILES_OUTPUT_VARIABLE test_translator_threads_qm)
+    qt_add_resources(test_translator_threads test_translator_threads_translations PREFIX "/translations"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${test_translator_threads_qm})
+    target_link_libraries(test_translator_threads PRIVATE Qt6::Test test_common)
+    add_test(NAME TranslatorThreadsTest COMMAND test_translator_threads)
 
     # CoCo: a double click on the connect button is one press
     add_executable(test_press_guard testPressGuard.cpp)

@@ -31,8 +31,8 @@ object LibraryLoader {
                                 outStream.fd.sync()
                             }
                         }
+                        return true
                     }
-                    return true
                 }
             }
         }
@@ -57,9 +57,12 @@ object LibraryLoader {
             }
         } catch (e: Exception) {
             throw LoadLibraryException("Failed to load library apk: $libraryName", e)
+        } catch (e: UnsatisfiedLinkError) {
+            throw LoadLibraryException("Failed to load library apk: $libraryName", e)
         } finally {
             tempFile?.delete()
         }
+        throw LoadLibraryException("Library not found in apk: $libraryName")
     }
 }
 

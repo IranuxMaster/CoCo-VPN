@@ -104,9 +104,14 @@ if(WIN32)
     install(FILES
         ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_install.cmd
         ${CMAKE_SOURCE_DIR}/deploy/data/windows/post_uninstall.cmd
+        ${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md
+        ${CMAKE_SOURCE_DIR}/deploy/licenses/GO-LICENSES.txt
+        ${CMAKE_SOURCE_DIR}/deploy/licenses/OTHER-LICENSES.txt
         DESTINATION "."
         COMPONENT AmneziaVPN
     )
+    # The file itself: deploy/data/LICENSE.txt is a link, which Git on Windows can check out as one line of text
+    install(FILES ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION "." RENAME LICENSE.txt COMPONENT AmneziaVPN)
 
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
     include(InstallRequiredSystemLibraries)

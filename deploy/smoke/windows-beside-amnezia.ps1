@@ -2,7 +2,7 @@
 # windows-tunnel.ps1. A stand-in takes AmneziaVPN's places on this machine: folder, uninstaller, services, process, pipes,
 # settings, credentials and files. The installer is clicked through like a user does, CoCo connects, its service restarts
 # and it is uninstalled. Then it is installed over an older CoCo build with the uninstall script of that time.
-# The stand-in must be exactly as before after every step.
+# The stand-in must be exactly as before after every step, and a server saved in CoCo must still be there at the end.
 # Not covered: the real AmneziaVPN with a real connection, and the notice on the app split tunnelling page.
 
 $amneziaDir = Join-Path $env:ProgramFiles 'AmneziaVPN'
@@ -163,6 +163,31 @@ function Install-ByHand([int]$seconds) {
     return $true
 }
 
+# A server the user has when CoCo is removed or replaced. It holds no usable connection.
+$keptServer = 'Kept server'
+
+# Whether the home page of the running app shows that server.
+function Test-KeptServer([System.Diagnostics.Process]$app) {
+    for ($i = 0; $i -lt 15 -and $app -and -not $app.HasExited; $i++) {
+        Start-Sleep -Seconds 2
+        if (Test-AppText $app $keptServer) { return $true }
+    }
+    return $false
+}
+
+function Add-KeptServer {
+    $server = @{ description = $keptServer; hostName = '192.0.2.1'; defaultContainer = 'amnezia-xray'
+        containers = @(@{ container = 'amnezia-xray'; xray = @{ last_config = '{}' } }) } | ConvertTo-Json -Depth 5 -Compress
+    $key = 'vpn://' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($server)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+    $start.WorkingDirectory = $cocoDir
+    @('--import', $key) | ForEach-Object { $start.ArgumentList.Add($_) }
+    $app = [System.Diagnostics.Process]::Start($start)
+    Check (Test-KeptServer $app) "beside AmneziaVPN: the app has the server '$keptServer'"
+    Start-Sleep -Seconds 2 # until Windows has the settings
+    if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+}
+
 # Two things only CoCo and AmneziaVPN side by side can show: AmneziaVPN keeps the part of Windows that lets apps stay out
 # of the VPN, and only one of the two may be connected. The stand-in's tunnel service runs, so AmneziaVPN counts as connected.
 function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, [string[]]$before) {
@@ -265,7 +290,11 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: it connects although apps were chosen"
         Start-Sleep -Seconds 3
         $null = Save-Screenshot 'beside-apps.png' -InLog
-        Check (Test-AppText $app 'Choosing apps does not work right now, because another VPN app') "${name}: it says that choosing apps does not work"
+        Check (Test-AppText $app 'Choosing apps is not available in this version') "${name}: it says that choosing apps is not available"
+        # Only the test's own peer knows this text, so the request of the chosen app has arrived there.
+        $page = [string](& "$env:SystemRoot\System32\curl.exe" --silent --noproxy '*' --max-time 10 "http://$($config.peerIp)/")
+        Check ($page -eq $config.token) "${name}: the chosen app goes through the VPN"
+        Test-NoAppDriver $name
         $app.Kill()
         Wait-Exit $app
     } catch {
@@ -291,9 +320,19 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
     }
 }
 
+# The three parts of the round, which windows-smoke.ps1 can run in processes of their own. What they share is in $beside: the
+# state of the stand-in and the address of the peer. After an error the rest is left out and the stand-in is removed.
+$beside = $null
+
+function Remove-Beside {
+    $script:beside = $null
+    Get-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer beside' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+    Remove-AmneziaStandIn
+}
+
 function Test-BesideAmnezia {
     Start-Round 'CoCo VPN beside an installed AmneziaVPN' 960
-    $rule = $null
     try {
         Install-AmneziaStandIn
         $before = @(Get-AmneziaState)
@@ -340,27 +379,52 @@ function Test-BesideAmnezia {
 
         $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
         $localIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-        $rule = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
+        $null = New-NetFirewallRule -DisplayName 'CoCo VPN smoke test peer beside' -Direction Inbound -Protocol UDP -LocalPort 31877 -Action Allow
         # The service writes no log here: "Save logs" is off again after the earlier rounds.
         Test-Tunnel 'beside AmneziaVPN' $peerExe $localIp 31877 $true $false $false
         Test-AmneziaUnchanged $before 'connecting and disconnecting'
+        $script:beside = @{ Before = $before; LocalIp = $localIp }
+    } catch {
+        Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+        Remove-Beside
+    }
+}
+
+function Test-BesideApp {
+    if (-not $beside) { Check $false 'beside AmneziaVPN, the app: left out, because the round before it had an error'; return }
+    $isDone = $false
+    try {
         Start-Round 'beside AmneziaVPN, the app' 600
-        Test-AppsBesideAmnezia $peerExe $localIp 31877 $before
+        $before = $beside.Before
+        Test-AppsBesideAmnezia (Join-Path $env:TEMP 'tunnel-peer.exe') $beside.LocalIp 31877 $before
         # Its tunnel service was stopped and started by this script, so that one line differs.
         $after = @(Get-AmneziaState)
         $changes = @(Compare-Object $before $after | Where-Object { $_.InputObject -notlike 'service AmneziaWGTunnel$AmneziaVPN *' })
         $changes | ForEach-Object { Note "  $($_.SideIndicator) $($_.InputObject)" }
         Check ($changes.Count -eq 0) "beside AmneziaVPN: nothing of AmneziaVPN changed after the app's connections"
-        $before = $after
+        $beside.Before = $after
+        $isDone = $true
+    } catch {
+        Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
+    } finally {
+        if (-not $isDone) { Remove-Beside }
+    }
+}
 
-        # The service cleans up a tunnel left from before when it starts.
+function Test-BesideUpgrade {
+    if (-not $beside) { Check $false 'beside AmneziaVPN, the upgrade: left out, because the round before it had an error'; return }
+    try {
         Start-Round 'beside AmneziaVPN, the upgrade' 1900
+        $before = $beside.Before
+        # The service cleans up a tunnel left from before when it starts.
         Restart-Service -Name $serviceName -Force
         Start-Sleep -Seconds 3
         Check ((Get-Service -Name $serviceName).Status -eq 'Running') 'beside AmneziaVPN: the service restarts'
         Check ($null -eq (Get-Service -Name 'CoCoVPNSplitTunnel' -ErrorAction SilentlyContinue)) 'beside AmneziaVPN: the split tunnel driver is left to AmneziaVPN'
         Test-AmneziaUnchanged $before 'restarting the service'
 
+        Add-KeptServer
+        $keys = @($settingsTags | ForEach-Object { [Smoke.Credentials]::Describe("CoCoVPN/$_") })
         Uninstall-CoCo
         Test-AmneziaUnchanged $before 'uninstalling CoCo'
 
@@ -371,6 +435,11 @@ function Test-BesideAmnezia {
         $ran = "$(Get-Content -LiteralPath (Join-Path $marksDir 'script that ran.txt') -Raw -ErrorAction SilentlyContinue)"
         Check ($ran.StartsWith('rem CoCo VPN only:')) "beside AmneziaVPN: the older build was removed with today's uninstall script"
         Test-AmneziaUnchanged $before 'upgrading an older CoCo'
+        # The installer's Finish button starts the app. The settings are those from before the older build was removed.
+        for ($i = 0; $i -lt 30 -and -not ($app = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1); $i++) { Start-Sleep -Seconds 1 }
+        Check (Test-KeptServer $app) 'beside AmneziaVPN: after installing over an older CoCo, the app still has the server'
+        $null = Save-Screenshot 'beside-upgraded.png' -InLog
+        Check (-not (Compare-Object $keys @($settingsTags | ForEach-Object { [Smoke.Credentials]::Describe("CoCoVPN/$_") }))) 'beside AmneziaVPN: the key of the settings is the same'
         Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
         Uninstall-CoCo
         Test-AmneziaUnchanged $before 'uninstalling the upgraded CoCo'
@@ -382,8 +451,6 @@ function Test-BesideAmnezia {
     } catch {
         Check $false "beside AmneziaVPN: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
     } finally {
-        if ($rule) { $rule | Remove-NetFirewallRule }
-        Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
-        Remove-AmneziaStandIn
+        Remove-Beside
     }
 }

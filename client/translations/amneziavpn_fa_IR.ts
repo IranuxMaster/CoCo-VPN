@@ -110,13 +110,13 @@
     </message>
     <message>
         <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
-        <source>Choosing apps does not work right now. You are connected and all apps go through the VPN.</source>
-        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+        <source>Choosing apps is not available in this version. You are connected and all apps go through the VPN.</source>
+        <translation>انتخاب مسیر اتصال برنامه‌ها در این نسخه در دسترس نیست. اتصال برقرار است و همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
     </message>
     <message>
         <location filename="../ui/controllers/appSplitTunnelingUiController.cpp" line="0"/>
-        <source>Choosing apps does not work right now. When you connect, all apps go through the VPN.</source>
-        <translation>جدا کردن برنامه‌ها الان کار نمی‌کند. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
+        <source>Choosing apps is not available in this version. When you connect, all apps go through the VPN.</source>
+        <translation>انتخاب مسیر اتصال برنامه‌ها در این نسخه در دسترس نیست. وقتی وصل شوید، همهٔ برنامه‌ها از ⁦VPN⁩ می‌گذرند.</translation>
     </message>
 </context>
 <context>
@@ -6365,6 +6365,11 @@ Features:
         <translation>خطای اتصال ⁦VPN⁩</translation>
     </message>
     <message>
+        <location filename="../core/utils/errorStrings.cpp" line="94"/>
+        <source>A part of the app could not be loaded, so it cannot connect. Save a backup in the app settings first, then download CoCo VPN again and install it.</source>
+        <translation>بخشی از برنامه بارگذاری نشد و اتصال ممکن نیست. اول در تنظیمات برنامه یک فایل پشتیبان ذخیره کنید، بعد CoCo VPN را دوباره دریافت و نصب کنید.</translation>
+    </message>
+    <message>
         <location filename="../core/utils/errorStrings.cpp" line="84"/>
         <location filename="../core/utils/errorStrings.cpp" line="93"/>
         <source>Error when retrieving configuration from API</source>
@@ -6584,6 +6589,11 @@ Features:
         <location filename="../core/utils/errorStrings.cpp" line="0"/>
         <source>The server did not answer. It may be blocked on this network. KillSwitch is blocking the internet: disconnect, then try another connection method or another server</source>
         <translation>سرور پاسخ نداد. شاید در این شبکه مسدود شده باشد. «قطع اضطراری اینترنت» اینترنت را بسته نگه می‌دارد: اتصال را قطع کنید و بعد روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
+    </message>
+    <message>
+        <location filename="../core/utils/errorStrings.cpp" line="0"/>
+        <source>The server has not answered for a while. It may be blocked on this network. CoCo VPN keeps trying, and until then the apps that use the VPN have no internet. To stop, disconnect, then try another connection method or another server</source>
+        <translation>سرور مدتی است پاسخ نداده. شاید در این شبکه مسدود شده باشد. CoCo VPN همچنان تلاش می‌کند و تا آن وقت برنامه‌هایی که از VPN استفاده می‌کنند اینترنت ندارند. اگر نمی‌خواهید منتظر بمانید، اتصال را قطع کنید و بعد روش اتصال دیگر یا سرور دیگری را امتحان کنید</translation>
     </message>
     <message>
         <location filename="../core/utils/errorStrings.cpp" line="0"/>

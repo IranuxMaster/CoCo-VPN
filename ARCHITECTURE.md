@@ -1,6 +1,6 @@
 # CoCo VPN Architecture
 
-Updated: 2026-11-14 (from `main` at `78f3302`). When this document and the code disagree, the code
+Updated: 2026-12-26 (from `main` at `67d4113`). When this document and the code disagree, the code
 wins: fix this document in the same change.
 
 ## 1. What the product is
@@ -9,8 +9,10 @@ CoCo VPN is a cross-platform VPN client (Windows, macOS, Linux, Android, iOS) th
 open-source [Amnezia VPN Client](https://github.com/amnezia-vpn/amnezia-client), version 5.0.3.1.
 Its own version starts at 0.1 (`AMNEZIAVPN_VERSION` in `CMakeLists.txt`). It does two jobs:
 
-1. **Connect** a device to a VPN (OpenVPN, OpenVPN over Cloak / ShadowSocks, WireGuard, AWG
-   (AmneziaWG, two variants), XRay (VLESS REALITY), Shadowsocks over XRay; IKEv2 can be managed on a server but not connected to in this version).
+1. **Connect** a device to a VPN (OpenVPN, WireGuard, AWG (AmneziaWG, two variants), XRay (VLESS
+   REALITY), the DNS tunnel, Shadowsocks over XRay). OpenVPN over Cloak and plain Shadowsocks are still
+   in the code but can no longer be installed or used to connect (`ContainerUtils::isUnsupportedContainer`);
+   IKEv2 can be managed on a server but not connected to in this version. What 0.1 offers: `docs/FEATURES.md`.
    OpenVPN is not offered on Android for now (`ContainerUtils::isSupportedByCurrentPlatform`,
    `ContainersModel::isInstallationAllowed`).
 2. **Manage a self-hosted server**: from SSH credentials, the app installs each protocol as a Docker
@@ -49,7 +51,7 @@ the CoCo brand, and a Windows-only CI build. The primary test platform is Window
 | `client/ios/`, `client/macos/` | Swift / Objective-C, Network Extension for iOS and macOS NE. |
 | `client/translations/` | Qt `.ts` files. Only `amneziavpn_fa_IR.ts` is compiled (English is the source text); the others remain in source unused. |
 | `client/tests/` | Qt Test executables (CTest), built with `-DAMNEZIA_BUILD_TESTS=ON`. |
-| `service/` | Privileged background service (`AmneziaVPN-service`): routes, kill switch, TUN, DNS, XRay process, TAP driver on Windows. |
+| `service/` | Privileged background service (`CoCoVPN-service` on Windows, `AmneziaVPN-service` elsewhere): routes, kill switch, TUN, DNS, XRay process, TAP driver on Windows. |
 | `ipc/` | Qt Remote Objects interfaces (`ipc_interface.rep`, `ipc_process_interface.rep`) between the client and the service. |
 | `common/` | Code shared by client and service (logger, crypto utils). |
 | `recipes/`, `conanfile.py`, `cmake/` | Conan 2 recipes for native dependencies (OpenVPN, OpenSSL, libssh, awg-*, xray bindings, tun2socks, wintun, ...), CMake platform settings, packaging (CPack, signing). |
@@ -67,7 +69,7 @@ flowchart LR
     CC --> REPO[(SecureQSettings<br/>servers + settings)]
     CC --> VPNC[VpnConnection]
     VPNC --> PROTO[VpnProtocol drivers<br/>core/protocols]
-    PROTO -->|Qt Remote Objects IPC| SVC[AmneziaVPN-service<br/>service/ + daemon]
+    PROTO -->|Qt Remote Objects IPC| SVC[CoCoVPN-service<br/>service/ + daemon]
     SVC --> OS[(TUN, routes, firewall,<br/>kill switch, DNS)]
   end
   CC -->|SSH libssh| VPS[(User VPS<br/>Docker containers per protocol)]
@@ -104,6 +106,10 @@ flowchart LR
   server (`resetKillSwitchAllowedRange`; on Windows XRay runs inside the service, which is allowed anyway) or the DNS
   tunnel (`allowDnsTunnel`; on Windows only the program `dnstt-client`) is allowed before that, until
   `disableKillSwitch`.
+  On Android the same questions go through a local port of XRay (`ServerAnswerCheck.kt`; the app's
+  `androidVpnProtocol.cpp` adds the rule for the server). When a person connects, the VPN interface comes after the
+  answer, with the same limits; when Android starts the VPN itself (always-on), the interface comes first, so nothing
+  goes around it, and there is no limit.
 - **A DNS tunnel whose server falls silent (CoCo).** `dnstt-client` ends its session two to four minutes after the
   server's last word, also when only the server program has started again, but it runs on. It says so in its output for
   the next connection (`dnstt::isSessionLost`); `DnsttProtocol` then emits `reconnectNeeded`, and `VpnConnection` starts
@@ -197,7 +203,7 @@ build-time values (`PROD_AGW_PUBLIC_KEY`, `*_S3_ENDPOINT`, `DEV_AGW_ENDPOINT`, `
 (`client/CMakeLists.txt`, `CLIENT_ENABLE_AMNEZIA_API`).
 
 The app's internal names are still Amnezia's (`PROJECT AmneziaVPN`, `AmneziaApplication`,
-`amnezia::` namespace, `AmneziaVPN-service`, translation file names). The brand is set in
+`amnezia::` namespace, `AmneziaVPN-service` outside Windows, translation file names). The brand is set in
 `client/cmake/branding/common.cmake`, installer scripts, `metadata/` and `.rc.in` files. On Windows every name that the
 system sees is CoCo's own, so that the app works beside an installed AmneziaVPN: `docs/ai/CHANGE_MAP.md`, "Windows
 identity". Do not rename

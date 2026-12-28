@@ -33,12 +33,14 @@ Never taken from upstream: its paid and free services, gateway, news, update fee
 - **Always:** security fixes that apply to a platform we ship (Windows, Android) or to the servers the app sets up;
   fixes to a connection method that stopped working; newer versions of the connection cores.
 - **From the libraries' own projects too:** XRay core, AmneziaWG, OpenVPN, OpenSSL, libssh, Go, Qt and dnstt are
-  followed directly, not only through upstream's releases.
+  followed directly, not only through upstream's releases. So is ZXing-C++, the Android QR code scanner, which upstream
+  does not use.
 - **On request only:** upstream features. The default is no.
 - **Never as it is:** work on an unmerged upstream branch. It is a reference for our own change, with our own review.
 
-**Rhythm.** A review every two weeks and at every upstream release. It gives a verdict per item (take, later, not
-ours) in a private list, and ends at once when nothing is new. **Immediate** (looked at within two days, a fixed
+**Rhythm.** No schedule (the owner's decision, 2026-12-27). A review is done by hand before a release of ours, or when
+the owner asks for one. It gives a verdict per item (take, later, not ours) in a private list, and ends at once when
+nothing is new. **Immediate** (looked at within two days, a fixed
 build within a week): a security fix rated high for a shipped platform or for users' servers, a flaw in a core
 library that our use reaches, or a connection method that stops working in Iran while a fix exists.
 
@@ -61,7 +63,8 @@ library that our use reaches, or a connection method that stops working in Iran 
 - Upstream's licence file and copyright notices stay. The About page and the README say that CoCo is based on Amnezia
   VPN and was changed; the changelog and the git history are the record of changes.
 - Every released file maps to a tag, so anyone can get the exact source of a binary. No release without a tag.
-- Every bundled component is listed with its licence in `THIRD_PARTY_LICENSES.md`.
+- Every bundled component is listed with its licence in `THIRD_PARTY_LICENSES.md`; for the Go modules and
+  the Android libraries CI checks that against what was built.
 - Amnezia's name and logo are its marks. We say "based on"; we do not use them as our brand, and the app must not
   present itself to the system as Amnezia. Internal code names (`Amnezia*`, `amnezia::`) stay, to keep ports cheap.
 
@@ -78,6 +81,7 @@ library that our use reaches, or a connection method that stops working in Iran 
 | Date | Upstream `dev` reviewed up to | Size since the base, outside `client/3rd/` and `client/translations/` |
 |---|---|---|
 | 2026-12-24 | `e99f13bf` (2026-12-22) | 71 commits in total, 513 files, +35.3k / -24.4k lines |
+| 2026-12-26 | `e99f13bf`, unchanged | as above |
 
 **Ports taken.** A port is listed here once a build that contains it is released.
 

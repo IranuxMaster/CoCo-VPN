@@ -125,17 +125,21 @@ private slots:
     void aBackupDoesNotTurnItOn_data()
     {
         QTest::addColumn<bool>("isKillSwitchOn");
-        QTest::newRow("kill switch on") << true;
-        QTest::newRow("kill switch off") << false;
+        QTest::addColumn<bool>("isKillSwitchOnInBackup");
+        QTest::newRow("kill switch on") << true << true;
+        QTest::newRow("kill switch off") << false << false;
+        QTest::newRow("kill switch on, off in the backup") << true << false;
     }
 
     void aBackupDoesNotTurnItOn()
     {
         QFETCH(bool, isKillSwitchOn);
+        QFETCH(bool, isKillSwitchOnInBackup);
+        m_settings.setValue("Conf/killSwitchEnabled", isKillSwitchOn);
         const auto app = startApp();
         QJsonObject backup = QJsonDocument::fromJson(app->m_settingsController->backupAppConfig()).object();
         backup[strictKey] = true;
-        backup["Conf/killSwitchEnabled"] = isKillSwitchOn;
+        backup["Conf/killSwitchEnabled"] = isKillSwitchOnInBackup;
 
         app->m_settingsUiController->restoreAppConfigFromData(QJsonDocument(backup).toJson());
 
