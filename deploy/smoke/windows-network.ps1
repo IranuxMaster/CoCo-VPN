@@ -310,7 +310,8 @@ function Stop-CardRecord {
     if (-not ('Smoke.Neighbour' -as [type])) {
         Add-Type -Namespace Smoke -Name Neighbour -MemberDefinition '[System.Runtime.InteropServices.DllImport("iphlpapi.dll")] public static extern int SendARP(uint to, uint from, byte[] mac, ref int length);'
     }
-    $next = (Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object NextHop -ne '0.0.0.0' | Select-Object -First 1).NextHop
+    $card = (Get-NetIPAddress -IPAddress $localIp).InterfaceIndex
+    $next = (Get-NetRoute -InterfaceIndex $card -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Where-Object NextHop -ne '0.0.0.0' | Select-Object -First 1).NextHop
     $length = 6
     $asked = [DateTime]::UtcNow
     if ($next) { [Smoke.Neighbour]::SendARP([BitConverter]::ToUInt32([System.Net.IPAddress]::Parse($next).GetAddressBytes(), 0), 0, [byte[]]::new(6), [ref]$length) | Out-Null }
@@ -369,8 +370,11 @@ function Test-NamesAfterBlock($names, $block, $packets) {
         Note ('    asked at {0:n2} s, reported at {1:n2} s from the block; on the network card: questions {2}; answers {3}' -f ($one.Asked - $block.At).TotalSeconds, ($one.Done - $block.At).TotalSeconds, (& $times $questions), (& $times $answers))
     }
     $left = @($packets | Where-Object IsQuestion)
-    $late = @($left | Where-Object { $_.At -gt $block.At })
-    Note "  MEASURE questions for names on the network card: before the block $($left.Count - $late.Count), after it $($late.Count)$(if ($late) { ", at $(& $times ($late | Select-Object -First 20)) s" })"
+    # The service writes the time of the block when it is there already, but from a clock that Windows moves on only every 16 ms
+    # or so. The monitor's times are exact, so a question from just before the block can seem to come up to that much after it.
+    $late = @($left | Where-Object { $_.At -gt $block.At.AddMilliseconds(20) })
+    $close = @($left | Where-Object { $_.At -gt $block.At -and $_ -notin $late })
+    Note "  MEASURE questions for names on the network card: before the block $($left.Count - $late.Count), of these $($close.Count) in the 20 ms that the clocks can differ by, after it $($late.Count)$(if ($late) { ", at $(& $times ($late | Select-Object -First 20)) s" })"
     Check ($ended.Count -ge 15) 'names were looked up after the block'
     Check ($answered.Count -eq 0) 'no look-up that was asked after the block was answered'
     # The probe past the tunnel asks 20 times a second while the internet is open, so an empty record is a broken one.
