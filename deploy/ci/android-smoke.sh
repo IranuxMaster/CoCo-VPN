@@ -492,6 +492,7 @@ connect_and_leave() {
         # shellcheck disable=SC2086
         adb shell input tap $place
         sleep 5
+        [ -n "$(app_pid)" ] || fail "The app has ended after its question on $1"
     fi
     adb shell input keyevent KEYCODE_HOME
     sleep 5
@@ -603,6 +604,22 @@ connect_and_leave no-answer-in-background
 sleep 40
 adb shell dumpsys notification --noredact > "$EVIDENCE/notifications.txt"
 grep -q 'سرور پاسخ نداد' "$EVIDENCE/notifications.txt" || fail "No notification says that the server did not answer"
+wait_for_internet || fail "The internet is not back after the notification"
+
+echo "Says so in a notification when the app's process has ended while it was open"
+adb shell am force-stop "$PACKAGE"
+adb shell am start -W -n "$ACTIVITY" > "$EVIDENCE/start.txt"
+grep -q 'Status: ok' "$EVIDENCE/start.txt" || fail "Android could not start the app again"
+wait_for_ring app-ended off
+# shellcheck disable=SC2086
+adb shell input tap $RING
+sleep 5
+adb shell kill -9 "$(app_pid)"
+sleep 5
+if internet; then fail "The VPN service did not go on without the app"; fi
+sleep 40
+adb shell dumpsys notification --noredact > "$EVIDENCE/notifications.txt"
+grep -q 'سرور پاسخ نداد' "$EVIDENCE/notifications.txt" || fail "No notification says that the server did not answer, after the app's end"
 wait_for_internet || fail "The internet is not back after the notification"
 
 echo "Keeps trying when the person has left the app and does not allow notifications"

@@ -18,6 +18,7 @@ import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
 import android.os.Process
+import android.os.RemoteException
 import androidx.annotation.MainThread
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -161,6 +162,7 @@ open class AmneziaVpnService : VpnService() {
                         val clientName = msg.data.getString(MSG_CLIENT_NAME)
                         val messenger = IpcMessenger(msg.replyTo, clientName)
                         clientMessengers[msg.replyTo] = messenger
+                        removeWhenDead(msg.replyTo)
                         Log.d(TAG, "Messenger client '$clientName' was registered")
                         if (clientName == ACTIVITY_MESSENGER_NAME) {
                             undeliveredError?.let { error -> messenger.send { error } }
@@ -203,6 +205,19 @@ open class AmneziaVpnService : VpnService() {
                     }
                 }
             }
+        }
+    }
+
+    // CoCo: a client whose process ends does not unregister, and the service would go on counting the app as open.
+    private fun removeWhenDead(client: Messenger) {
+        val remove = {
+            Log.d(TAG, "The process of a messenger client has ended")
+            clientMessengers.remove(client)
+        }
+        try {
+            client.binder.linkToDeath({ mainScope.launch { remove() } }, 0)
+        } catch (e: RemoteException) {
+            remove()
         }
     }
 
