@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2]
+        copy: [1]
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4

@@ -19,6 +19,15 @@ Logger logger("WindowsRouteMonitor");
 // way to other routing entries.
 constexpr const ULONG EXCLUSION_ROUTE_METRIC = 0x5e72;
 
+// Windows makes a route of its own to each address of this computer, and to the
+// broadcast address of each network.
+static bool isOwnAddressRoute(const MIB_IPFORWARD_ROW2* row) {
+  const int hostLength =
+      row->DestinationPrefix.Prefix.si_family == AF_INET6 ? 128 : 32;
+  return row->Protocol == MIB_IPPROTO_LOCAL &&
+         row->DestinationPrefix.PrefixLength == hostLength;
+}
+
 // Called by the kernel on route changes - perform some basic filtering and
 // invoke the routeChanged slot to do the real work.
 static void routeChangeCallback(PVOID context, PMIB_IPFORWARD_ROW2 row,
@@ -283,6 +292,11 @@ void WindowsRouteMonitor::updateCapturedRoutes(int family, void* ptable) {
     // Ignore routes of our own creation.
     if ((row->Protocol == MIB_IPPROTO_NETMGMT) &&
         (row->Metric == EXCLUSION_ROUTE_METRIC)) {
+      continue;
+    }
+    // CoCo: a copy of this computer's own address in the tunnel keeps the
+    // server's answers from arriving. The networks it is attached to are copied.
+    if (isOwnAddressRoute(row)) {
       continue;
     }
     // Ignore routes which should be excluded.
