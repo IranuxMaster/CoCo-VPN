@@ -575,7 +575,7 @@ open class AmneziaVpnService : VpnService() {
             disconnectionJob = null
 
             vpnProto?.protocol?.let { protocol ->
-                protocol.initialize(applicationContext, protocolState, ::onError) { onNoAnswer(number) }
+                protocol.initialize(applicationContext, protocolState, ::onError, isAutomaticStart) { onNoAnswer(number) }
                 protocol.startVpn(config, Builder(), ::protect)
             }
         }

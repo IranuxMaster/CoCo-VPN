@@ -28,17 +28,21 @@ abstract class Protocol {
     protected lateinit var onError: (String) -> Unit
     // CoCo: the server has not answered for a while; the protocol keeps trying, and the service decides what follows
     protected var onNoAnswer: () -> Unit = {}
+    // CoCo: Android started the VPN, not a person, so nothing may leave the phone around it while the server is silent
+    protected var isAutomaticStart = false
     protected var isInitialized: Boolean = false
 
     fun initialize(
         context: Context,
         state: MutableStateFlow<ProtocolState>,
         onError: (String) -> Unit,
+        isAutomaticStart: Boolean = false,
         onNoAnswer: () -> Unit = {}
     ) {
         this.context = context
         this.state = state
         this.onError = onError
+        this.isAutomaticStart = isAutomaticStart
         this.onNoAnswer = onNoAnswer
         internalInit()
         isInitialized = true
