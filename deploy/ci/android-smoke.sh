@@ -502,6 +502,10 @@ refuse_notifications() {
         [ -n "$(app_pid)" ] || fail "The app has ended at its question about notifications"
         # The app goes on to its VPN service only after the answer.
         if [ "$(vpn_starts)" -gt "$starts" ]; then
+            # The app writes the answer down in the background, and at the latest when it leaves the screen. Closed
+            # before that, it would ask again.
+            adb shell input keyevent KEYCODE_HOME
+            sleep 5
             adb shell am force-stop "$PACKAGE"
             return 0
         fi
