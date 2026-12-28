@@ -1,11 +1,13 @@
 package org.amnezia.vpn.protocol.wireguard
 
 import android.net.VpnService.Builder
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.amnezia.awg.GoBackend
 import org.amnezia.vpn.protocol.Protocol
@@ -24,6 +26,9 @@ import org.amnezia.vpn.util.optStringOrNull
 import org.json.JSONObject
 
 private const val TAG = "Wireguard"
+
+// CoCo: a working server answers within a few seconds, and the tunnel asks again every five. The same as on Windows.
+private const val ANSWER_TIMEOUT = 30000L
 
 open class Wireguard : Protocol() {
 
@@ -188,16 +193,26 @@ open class Wireguard : Protocol() {
             tunnelHandle = -1
             throw VpnStartException("Protect VPN interface: permission not granted or revoked")
         }
-        launchStatusJob()
+        launchStatusJob(isFirstConnection = !stopExistingVpn, hasKeepalive = config.hasKeepalive)
     }
 
-    private fun launchStatusJob() {
+    private fun launchStatusJob(isFirstConnection: Boolean, hasKeepalive: Boolean) {
         Log.d(TAG, "Launch status job")
         statusJob = scope.launch {
+            // Without a keepalive the tunnel asks the server only when there is traffic, so the time runs from then on.
+            // Time asleep does not count: the tunnel cannot ask then.
+            var askedAt = if (hasKeepalive) SystemClock.uptimeMillis() else null
+            var isAnswerAwaited = isFirstConnection
             while (true) {
                 val lastHandshake = getLastHandshake()
                 Log.v(TAG, "lastHandshake=$lastHandshake")
                 if (lastHandshake == 0L) {
+                    if (askedAt == null && statistics.txBytes > 0L) askedAt = SystemClock.uptimeMillis()
+                    if (isAnswerAwaited && askedAt != null && SystemClock.uptimeMillis() - askedAt >= ANSWER_TIMEOUT) {
+                        isAnswerAwaited = false
+                        ensureActive()
+                        onNoAnswer()
+                    }
                     delay(1000)
                     continue
                 }

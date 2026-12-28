@@ -17,6 +17,7 @@
     <string name="vpnSetupFailedMessage">To connect to CoCo VPN, please do the following:\n\n- Allow the app to set up a VPN connection\n- Disable Always-on VPN for any other VPN app in the VPN system settings</string>
     <string name="openVpnSettings">Open VPN settings</string>
 
+    <string name="noAnswer">The server did not answer, so the VPN is off. It may be blocked on this network. Try another connection method or another server</string>
     <string name="notificationChannelDescription">CoCo VPN service notification</string>
     <string name="notificationDialogTitle">CoCo VPN service</string>
     <string name="notificationDialogMessage">Show the VPN state in the status bar?</string>

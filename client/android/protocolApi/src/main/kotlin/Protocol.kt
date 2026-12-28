@@ -26,7 +26,7 @@ abstract class Protocol {
     protected lateinit var context: Context
     protected lateinit var state: MutableStateFlow<ProtocolState>
     protected lateinit var onError: (String) -> Unit
-    // CoCo: the server has not answered for a while; the protocol keeps trying
+    // CoCo: the server has not answered for a while; the protocol keeps trying, and the service decides what follows
     protected var onNoAnswer: () -> Unit = {}
     protected var isInitialized: Boolean = false
 

@@ -18,6 +18,7 @@
     <string name="vpnSetupFailedMessage">برای اتصال به CoCo VPN این کارها را انجام دهید:\n\n- به برنامه اجازه ساخت اتصال VPN بدهید\n- در تنظیمات VPN گوشی، گزینه «VPN همیشه روشن» را برای برنامه‌های VPN دیگر خاموش کنید</string>
     <string name="openVpnSettings">باز کردن تنظیمات VPN</string>
 
+    <string name="noAnswer">سرور پاسخ نداد و VPN خاموش است. شاید در این شبکه مسدود شده باشد. روش اتصال دیگر یا سرور دیگری را امتحان کنید</string>
     <string name="notificationChannelDescription">اعلان سرویس CoCo VPN</string>
     <string name="notificationDialogTitle">سرویس CoCo VPN</string>
     <string name="notificationDialogMessage">وضعیت VPN در نوار اعلان نشان داده شود؟</string>
