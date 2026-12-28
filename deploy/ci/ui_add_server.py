@@ -6,10 +6,15 @@
 Runs the built client on a virtual screen, finds texts on it by OCR and clicks them. The server is this machine: an
 SSH server of this script's own, whose host key can be changed and whose log shows whether the app tried to sign in.
 Pictures of every step go to $COCO_CI_DIR/ui; the page with the password is left out.
+
+The output is printed at the end, because only then are all secrets of the run known. A secret in it, or in what the app
+itself wrote, is a failure (secret_values.py). Not checked: the pictures, and a secret that OCR misread.
 """
 import base64
+import contextlib
 import csv
 import difflib
+import io
 import os
 import re
 import shutil
@@ -20,6 +25,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import secret_values
+from run_tests import print_checked
+
 DISPLAY = ":97"
 PORT = 2223
 WIDTH, HEIGHT = 600, 800  # the size the app has on Windows
@@ -28,6 +36,8 @@ GRAY_TEXT = ["-level", "5%,45%", "-negate"]
 # and with every surface, such as a light button, turned into the same white
 FLAT = ["(", "+clone", "-statistic", "Median", "25x25", ")", "-compose", "difference", "-composite",
         "-evaluate", "multiply", "3", "-negate"]
+# What the quick installation makes, so what the check for secrets has to find
+MADE_KINDS = ("wireguard-private-key", "wireguard-preshared-key")
 READINGS = {"plain": (3, []), "gray": (3, GRAY_TEXT), "small": (2, GRAY_TEXT), "flat": (3, FLAT)}
 
 
@@ -201,6 +211,7 @@ class App:
         binary = next(f for f in (build_dir / "client").glob("*VPN") if f.is_file())  # the name depends on the branding
         env = {**os.environ, "DISPLAY": DISPLAY, "HOME": str(home), "XDG_RUNTIME_DIR": str(runtime),
                "LANG": "en_US.UTF-8", "QT_QPA_PLATFORM": "xcb", "QT_QUICK_BACKEND": "software",
+               "QT_FORCE_STDERR_LOGGING": "1",
                "LD_LIBRARY_PATH": f"{build_dir}/client:{os.environ['QT_ROOT_DIR']}/lib"}
         for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "SELF_HOSTED_SERVER_PASSWORD"):
             env.pop(name, None)
@@ -367,6 +378,20 @@ class Walk:
         screen.save("action-works")
 
 
+def check_secrets(output: str, app_log: Path, values: secret_values.SecretValues) -> list:
+    """Prints the output without secrets and returns what is wrong. The app's log is never printed."""
+    problems = [f"{kind} in the output" for kind in sorted(print_checked(output, values))]
+    log = app_log.read_text(errors="replace") if app_log.exists() else ""
+    problems += [f"{kind} in the app's log" for kind in sorted(values.cut(log)[1])]
+    if not log.strip():
+        problems.append("the app wrote no log")
+    problems += [f"found no {kind} to check for" for kind in MADE_KINDS if not values.count(kind)]
+    found = ", ".join(f"{values.count(kind)} {kind}" for kind in MADE_KINDS)
+    print(f"Looked for this run's secrets, among them {found}. "
+          f"Read {len(output)} characters of output and {len(log)} of the app's log.", flush=True)
+    return problems
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -383,6 +408,21 @@ def main() -> int:
         folder.mkdir(mode=0o700)
     os.environ["DISPLAY"] = DISPLAY
 
+    secrets = secret_values.SecretValues()
+    secrets.add("ssh-password", values["SELF_HOSTED_SERVER_PASSWORD"])
+    output = io.StringIO()
+    code = 1
+    try:
+        with contextlib.redirect_stdout(output), secret_values.ContainerWatcher(secrets):
+            code = walk_through(Path(sys.argv[1]).resolve(), values, work, pictures)
+    finally:
+        problems = check_secrets(output.getvalue(), work / "app.log", secrets)
+        for problem in problems:
+            print(f"FAIL {problem}", flush=True)
+    return 1 if problems else code
+
+
+def walk_through(build_dir: Path, values: dict, work: Path, pictures: Path) -> int:
     helpers = [subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", "1000x900x24"], stderr=subprocess.DEVNULL)]
     time.sleep(2)
     helpers.append(subprocess.Popen(["openbox"], stderr=subprocess.DEVNULL))
@@ -392,7 +432,7 @@ def main() -> int:
     app = None
     try:
         first = server.start()
-        app = App(Path(sys.argv[1]).resolve(), work, screen)
+        app = App(build_dir, work, screen)
         walk = Walk(screen, server, values["SELF_HOSTED_SERVER_PASSWORD"])
         walk.add_server(first)
         walk.changed_key(first, server.start())
