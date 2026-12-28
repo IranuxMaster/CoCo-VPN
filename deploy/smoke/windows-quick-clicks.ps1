@@ -67,14 +67,24 @@ function Test-Online([int]$seconds) {
 
 # What a connection leaves on the machine. The routes of XRay name no gateway, so the adapter tells whose they are.
 function Get-TunnelRouteCount { @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -match '^tun2|CoCo' -or $_.DestinationPrefix -eq '128.0.0.0/1' }).Count }
+# The service blocks IPv6 with routes to nowhere, and XRay runs inside the service: only its open port shows it.
+function Get-Ipv6BlockCount { @(Get-NetRoute -DestinationPrefix 'fc00::/7', '2000::/4', '3000::/4' -ErrorAction SilentlyContinue).Count }
+function Get-XrayPortCount {
+    $ids = @(Get-Process -Name $serviceName -ErrorAction SilentlyContinue).Id
+    return @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ids -and $_.LocalAddress -eq '127.0.0.1' }).Count
+}
 function Get-Leftovers {
     $left = @(Get-Process -Name 'tun2socks', 'openvpn' -ErrorAction SilentlyContinue | ForEach-Object { "process $($_.Name)" })
     $services = @(Get-Process -Name $serviceName -ErrorAction SilentlyContinue).Count
     if ($services -ne 1) { $left += "$services service processes" }
     if ((Get-TunnelServiceCount) -gt 0) { $left += 'WireGuard tunnel service' }
-    $left += @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2|CoCo' -and $_.Status -eq 'Up' } | ForEach-Object { "adapter $($_.Name)" })
+    $left += @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^tun2|CoCo' -and ($_.Status -eq 'Up' -or -not $_.Hidden) } | ForEach-Object { "adapter $($_.Name)" })
     $routes = Get-TunnelRouteCount
     if ($routes) { $left += "$routes routes" }
+    $blocks = Get-Ipv6BlockCount
+    if ($blocks) { $left += "$blocks IPv6 blocks" }
+    $ports = Get-XrayPortCount
+    if ($ports) { $left += "$ports open ports of XRay in the service" }
     return $left
 }
 function Get-Dns { (Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | ForEach-Object { "$($_.InterfaceAlias)=$($_.ServerAddresses -join '+')" } | Sort-Object) -join ';' }
@@ -123,7 +133,17 @@ function Start-App([string[]]$arguments) {
     $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
     $start.WorkingDirectory = $InstallRoot
     $arguments | ForEach-Object { $start.ArgumentList.Add($_) }
-    return [System.Diagnostics.Process]::Start($start)
+    # The app writes its log there too, with addresses and ids. Read, so that the app never waits, and thrown away.
+    $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+    $started = [System.Diagnostics.Process]::Start($start)
+    $null = $started.StandardOutput.BaseStream.CopyToAsync([System.IO.Stream]::Null)
+    $null = $started.StandardError.BaseStream.CopyToAsync([System.IO.Stream]::Null)
+    return $started
+}
+# Past the tunnel, from the address of the machine's own adapter.
+function Test-Direct([string]$ip) {
+    $client = [System.Net.Sockets.TcpClient]::new([System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse($localIp), 0))
+    try { return $client.ConnectAsync($ip, 80).Wait(4000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
 }
 # GitHub gives a machine up that cannot report for about 100 s. While the app is connected it cannot, so between the rounds
 # the machine is online for longer than the minute between two reports.
@@ -158,19 +178,22 @@ function Wait-Text([string]$text, [int]$seconds) {
     while ($watch.Elapsed.TotalSeconds -lt $seconds) { if ($button.Current.Name -eq $text) { return $true }; Start-Sleep -Milliseconds 10 }
     return $false
 }
-# Two presses. Gives the time between them; the sleep and the calls take longer than asked on a busy machine.
+# Two presses, and the least and the most time that can lie between them for the app: it counts from the moment it gets to a
+# press, which this script cannot see. Reading the text makes the app answer, so the second press has been handled by then.
 function Press-Twice([int]$gap) {
+    $most = [System.Diagnostics.Stopwatch]::StartNew()
     $null = Press $button
-    $between = [System.Diagnostics.Stopwatch]::StartNew()
+    $least = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Milliseconds $gap
-    $took = $between.ElapsedMilliseconds
+    $took = $least.ElapsedMilliseconds
     $null = Press $button
-    return $took
+    $null = $button.Current.Name
+    return [pscustomobject]@{ Least = $took; Most = $most.ElapsedMilliseconds }
 }
-# Near the limit both answers are right: this script cannot see the moment when the app got the press.
-function Get-Expected([long]$took, [string]$first, [string]$second) {
-    if ($took -lt $ignoredPressMsec - 200) { return $first }
-    if ($took -gt $ignoredPressMsec + 100) { return $second }
+# Near the limit both answers are right.
+function Get-Expected($time, [string]$first, [string]$second) {
+    if ($time.Most -lt $ignoredPressMsec - 50) { return $first }
+    if ($time.Least -gt $ignoredPressMsec + 100) { return $second }
     return 'any'
 }
 # Opens the list of servers and picks $other. A real click, on the name of the current server: that area has no button a
@@ -233,22 +256,27 @@ try {
     New-ItemProperty $settings -Name saveLogs -Value 'true' -PropertyType String -Force | Out-Null
     New-ItemProperty $settings -Name logEnableDate -Value (Get-Date -Format s) -PropertyType String -Force | Out-Null
     Check (@(Get-Leftovers).Count -eq 0) 'nothing of a connection is there before the first one'
+    $directIp = [string](Resolve-DnsName 'www.msftconnecttest.com' -Type A | Where-Object IPAddress | Select-Object -First 1).IPAddress
+    Check (Test-Direct $directIp) 'the internet answers without a connection'
     $app = Start-App @('--import', $link, '--connect', '1')
     $button = Find-Button $app $states 60
     Check ((Watch-State $button) -eq 'Connected' -and (Get-Page 10)) "the app connected through XRay, kill switch $KillSwitch"
     # The check for leftovers must see what it looks for.
     $now = @(Get-Leftovers)
-    Check ($now -match 'process tun2socks' -and $now -match 'adapter' -and $now -match 'routes') "the check for leftovers sees a running connection: $($now -join ', ')"
+    Check ($now -match 'process tun2socks' -and $now -match 'adapter' -and $now -match 'routes' -and $now -match 'IPv6 blocks' -and $now -match 'open ports') "the check for leftovers sees a running connection: $($now -join ', ')"
+
+    $direct = Test-Direct $directIp
+    Check ($direct -eq ($KillSwitch -eq 'false')) "the way past the tunnel is $(if ($direct) { 'open' } else { 'closed' }), kill switch $KillSwitch"
 
     foreach ($gap in 0, 50, 200, 800) {
         if (-not (Connect-First "disconnect pressed twice, $gap ms")) { continue }
-        $took = Press-Twice $gap
-        Check-End "disconnect pressed twice, $gap ms ($took)" (Get-Expected $took 'Connect' 'Connected')
+        $time = Press-Twice $gap
+        Check-End "disconnect pressed twice, $gap ms ($($time.Least) to $($time.Most))" (Get-Expected $time 'Connect' 'Connected')
     }
     foreach ($gap in 0, 50, 200, 800, 1500) {
         Disconnect-First; Start-Sleep -Milliseconds 700
-        $took = Press-Twice $gap
-        Check-End "connect, then pressed again after $gap ms ($took)" (Get-Expected $took 'Connected' 'Connect')
+        $time = Press-Twice $gap
+        Check-End "connect, then pressed again after $gap ms ($($time.Least) to $($time.Most))" (Get-Expected $time 'Connected' 'Connect')
     }
     Disconnect-First; Start-Sleep -Milliseconds 700
     1..8 | ForEach-Object { $null = Press $button; Start-Sleep -Milliseconds 150 }
@@ -270,8 +298,8 @@ try {
         Check ($flow.bytes -gt 1MB) "${round}: data is flowing ($([int]($flow.bytes / 1KB)) KB after $([Math]::Round($started.Elapsed.TotalSeconds, 1)) s$(if ($flow.error) { ", $($flow.error)" }))"
         $before = $breaks
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
-        $null = Press-Twice 0
-        Check-End $round 'Connect'
+        $time = Press-Twice 0
+        Check-End $round (Get-Expected $time 'Connect' 'Connected')
         $took = [int]($watch.Elapsed.TotalSeconds - ($breaks - $before) * $breakSeconds)
         Check ($took -lt 35) "${round}: finished after $took s"
     }
@@ -315,6 +343,11 @@ try {
     Select-Server $round 'AWG' 'QuickXray'
     Disconnect-First
     Check-End $round 'Connect'
+    # The chosen server is the one the app now connects to: the other one does not answer.
+    $null = Press $button
+    Check-End "${round}, then connecting" 'Connected'
+    Disconnect-First
+    Check-End "${round}, the end" 'Connect'
 
     $app.Refresh()
     Check (-not $app.HasExited -and $app.Responding) 'the app is running and answers'
@@ -323,8 +356,9 @@ try {
     Check ((& $count 'XrayProtocol::start()') -gt 0) 'the app wrote its log'
     # How often a request really met a running one. A report, not a condition: it depends on the speed of the machine.
     foreach ($known in 'a request waits for the running operation', 'a repeated disconnect joins the running one', 'Reconnect triggered. Reconnecting') { Note "  $(& $count $known) x $known" }
-    # 'Failed to stop xray' and 'Failed to start routing ipv6' are not here: every disconnect writes them.
-    foreach ($bad in 'Tun2socks process', 'Failed to start xray', 'Failed to restore resolvers', 'Failed to delete tun', 'Failed to disable killswitch') {
+    # 'Failed to stop xray' and 'Failed to start routing ipv6' are not here: every disconnect writes them. What they are
+    # about is looked at after each round (Get-Leftovers).
+    foreach ($bad in 'Tun2socks process', 'Failed to start xray', 'Failed to restore resolvers', 'Failed to disable killswitch') {
         $times = & $count $bad
         Check ($times -eq 0) "not in the app's log: $bad ($times)"
     }
@@ -334,6 +368,7 @@ try {
     Check $false "stopped: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"
 } finally {
     Stop-App
+    if ($failures.Count) { Note '  the end of the app''s log'; Get-Content -LiteralPath "$env:APPDATA\CoCoVPN\CoCoVPN\log\CoCoVPN.log" -Tail 400 -ErrorAction SilentlyContinue | ForEach-Object { Note "    $_" } }
     try { Test-ServiceEnds 'during the rounds' } catch { Check $false "the service's ends: $($_.Exception.Message)" }
     $xray, $target, $allow, $awg.Process | Where-Object { $_ -and -not $_.HasExited } | ForEach-Object { $_.Kill() }
     $rule, $rule2 | Remove-NetFirewallRule
