@@ -477,34 +477,39 @@ node_place() {
     python3 -I "$HERE/android_nodes.py" "$EVIDENCE/$1.xml" "$2"
 }
 
-# answer_question NAME BUTTON: presses BUTTON of the question the app asks in a window of Android's. The emulator draws
-# without a graphics card, and the first such window can take it longer than the 5 seconds after which Android asks
-# whether to wait for the app; then the answer is to wait.
-answer_question() {
-    local place
-    sleep 10
-    for _ in $(seq 12); do
-        [ -n "$(app_pid)" ] || fail "The app has ended at its question on $1"
-        if place=$(node_place "$1-question" 'انتظار'); then
-            echo "Android asks whether to wait for the app"
-            # shellcheck disable=SC2086
-            adb shell input tap $place
-        elif place=$(node_place "$1-question" "$2"); then
-            # shellcheck disable=SC2086
-            adb shell input tap $place
-            # Not longer: the connection starts now, and the person has to be gone before its limit.
-            sleep 3
-            [ -n "$(app_pid)" ] || fail "The app has ended at its question on $1"
+# refuse_notifications: presses Connect once and answers "no" to the app's question whether to show notifications. The app
+# keeps the answer. The question is a window of Android's kind, and the emulator draws without a graphics card: it can
+# take longer than the 5 seconds after which Android asks whether to wait for the app, and a tap can come too early.
+refuse_notifications() {
+    local place starts
+    adb shell am force-stop "$PACKAGE"
+    adb shell am start -W -n "$ACTIVITY" > "$EVIDENCE/start.txt"
+    grep -q 'Status: ok' "$EVIDENCE/start.txt" || fail "Android could not start the app again"
+    wait_for_ring notification-question off
+    starts=$(vpn_starts)
+    # shellcheck disable=SC2086
+    adb shell input tap $RING
+    for _ in $(seq 20); do
+        sleep 5
+        [ -n "$(app_pid)" ] || fail "The app has ended at its question about notifications"
+        # The app goes on to its VPN service only after the answer.
+        if [ "$(vpn_starts)" -gt "$starts" ]; then
+            adb shell am force-stop "$PACKAGE"
             return 0
         fi
-        sleep 3
+        # "Wait" in Android's window, "no" in the app's
+        if place=$(node_place notification-question 'انتظار') || place=$(node_place notification-question 'خیر'); then
+            # shellcheck disable=SC2086
+            adb shell input tap $place
+        fi
     done
-    preview "$1 at the end"
-    fail "The app's question on $1 could not be answered"
+    preview "the app at its question about notifications"
+    fail "The app's question about notifications could not be answered"
 }
 
-# connect_and_leave NAME [BUTTON]: starts the app afresh, presses its connect button, then BUTTON of the question the app
-# asks, and goes to Android's home screen.
+vpn_starts() { adb logcat -d -s AmneziaActivity:D | grep -c 'Start VPN service' || true; }
+
+# connect_and_leave NAME: starts the app afresh, presses its connect button and goes to Android's home screen.
 connect_and_leave() {
     adb shell am force-stop "$PACKAGE"
     adb shell am start -W -n "$ACTIVITY" > "$EVIDENCE/start.txt"
@@ -513,7 +518,6 @@ connect_and_leave() {
     # shellcheck disable=SC2086
     adb shell input tap $RING
     sleep 5
-    if [ -n "${2:-}" ]; then answer_question "$1" "$2"; fi
     adb shell input keyevent KEYCODE_HOME
     sleep 5
     if internet; then fail "The app did not start to connect"; fi
@@ -645,7 +649,9 @@ wait_for_internet || fail "The internet is not back after the notification"
 echo "Keeps trying when the person has left the app and does not allow notifications"
 adb shell am force-stop "$PACKAGE"
 adb shell pm revoke "$PACKAGE" android.permission.POST_NOTIFICATIONS
-connect_and_leave no-notifications 'خیر'
+refuse_notifications
+wait_for_internet || fail "The internet is not back after the app was closed"
+connect_and_leave no-notifications
 # Longer than the limit
 sleep 40
 if internet; then fail "The app gave up although it could not tell the person"; fi
