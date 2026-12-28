@@ -3,6 +3,7 @@
 # provides Note.
 
 $guestName = 'coco-openvpn'
+$env:WSL_UTF8 = '1'
 
 # Runs guest.sh in the guest and returns what it prints. This does not use the network, so it works while traffic is blocked.
 function Invoke-Guest([string]$command) {
@@ -11,9 +12,8 @@ function Invoke-Guest([string]$command) {
     return $output
 }
 
-# Creates the guest, with nothing running in it yet.
+# Creates the guest, with nothing running in it yet (windows-guest-setup.ps1 calls it).
 function New-Guest {
-    $env:WSL_UTF8 = '1'
     # NAT: a network of its own between Windows and the guest. The guest stays when no command runs in it.
     Set-Content -LiteralPath (Join-Path $env:USERPROFILE '.wslconfig') -Encoding ascii -Value @(
         '[wsl2]', 'networkingMode=nat', 'firewall=false', 'dnsTunneling=false', 'localhostForwarding=false', 'vmIdleTimeout=-1', 'memory=2GB')
@@ -31,10 +31,8 @@ function New-Guest {
     Note "  the guest runs Linux $(& wsl.exe -d $guestName --exec uname -r)"
 }
 
-# Starts the guest and returns its address, the address Windows has beside it, and the text of a client profile.
+# Starts the server in the guest and returns its address, the address Windows has beside it, and the text of a client profile.
 function Start-Guest {
-    New-Guest
-
     Invoke-Guest 'prepare' | ForEach-Object { Note "  guest: $_" }
     $process = Start-Process -FilePath 'wsl.exe' -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $env:TEMP 'guest.err') `
         -ArgumentList '-d', $guestName, '--cd', "`"$PSScriptRoot`"", '--exec', 'sh', 'guest.sh', 'serve'

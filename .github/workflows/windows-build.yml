@@ -93,9 +93,9 @@ jobs:
           RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}...${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           tested='openvpn|killswitch|vpnConnection|vpnProtocol|configuratorBase|^service/|^ipc/|^client/platforms/windows/'
-          tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/(windows-tunnel|windows-beside-amnezia)\.ps1|^deploy/smoke/stand-in/|^\.github/workflows/windows-build\.yml'
+          tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/windows-(tunnel|beside-amnezia|guest-setup)\.ps1|^deploy/smoke/stand-in/|^\.github/workflows/windows-build\.yml'
           routes='^service/|^client/(daemon|mozilla|platforms/windows)/|wireguard|awg|^recipes/wintun/'
-          routes+='|^deploy/smoke/(windows-(tunnel|routes)\.ps1|openvpn-guest/guest\.ps1|tunnel-peer/)|^\.github/workflows/windows-build\.yml'
+          routes+='|xray|tun2socks|^deploy/smoke/(windows-(tunnel|routes|guest-setup)\.ps1|openvpn-guest/guest\.ps1|tunnel-peer/)|^\.github/workflows/windows-build\.yml'
           files=
           if [[ $EVENT == pull_request || $EVENT == push ]]; then
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') || files=
@@ -276,11 +276,18 @@ jobs:
           path: installer
           merge-multiple: true
 
+      - name: Create the Linux guest
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part guest'
+
+      - name: Install the app
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part app'
+
       - name: Data through OpenVPN
         shell: pwsh
         run: |
-          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          & .\deploy\smoke\windows-openvpn.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\openvpn" -Without '${{ matrix.without }}'
+          & .\deploy\smoke\windows-openvpn.ps1 -OutputDirectory "$env:RUNNER_TEMP\openvpn" -Without '${{ matrix.without }}'
 
   # Presses the app's button in quick succession against a real XRay server (deploy/smoke/windows-quick-clicks.ps1). Jobs of
   # their own, because the machine is offline while the app is connected.
@@ -309,8 +316,9 @@ jobs:
           $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
           & .\deploy\smoke\windows-quick-clicks-guard.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\quick-clicks" -KillSwitch ${{ matrix.kill_switch }}
 
-  # The service connects with AmneziaWG and WireGuard to a server that is another computer, on the same network and behind a gateway
-  # (deploy/smoke/windows-routes.ps1). In the other tests that server is this machine, and Windows needs no route to it.
+  # The service connects with AmneziaWG and WireGuard, and the app with XRay, to a server that is another computer, on the same
+  # network and behind a gateway (deploy/smoke/windows-routes.ps1). In the other tests that server is this machine, and Windows
+  # needs no route to it.
   Another-Computer:
     needs: Build-Windows
     if: needs.Build-Windows.outputs.routes == 'true'
@@ -327,8 +335,15 @@ jobs:
           path: installer
           merge-multiple: true
 
-      - name: Data through AmneziaWG and WireGuard
+      - name: Create the Linux guest
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part guest'
+
+      - name: Install the app
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part app'
+
+      - name: Data through AmneziaWG, WireGuard and XRay
         shell: pwsh
         run: |
-          $installer = Get-ChildItem installer -Recurse -Filter CoCoVPN_*_windows_x64.exe | Select-Object -First 1
-          & .\deploy\smoke\windows-routes.ps1 -InstallerPath $installer.FullName -OutputDirectory "$env:RUNNER_TEMP\routes"
+          & .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes"
