@@ -1,0 +1,218 @@
+--- /dev/null
++++ b/endpointroute.go
+@@ -0,0 +1,162 @@
++/* SPDX-License-Identifier: MIT
++ *
++ * Copyright (C) 2019-2021 WireGuard LLC. All Rights Reserved.
++ * Changed for CoCo VPN, from tunnel/defaultroutemonitor.go.
++ */
++
++package main
++
++import (
++	"log"
++	"net/netip"
++	"strings"
++	"sync"
++	"time"
++
++	"golang.org/x/sys/windows"
++
++	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
++	"github.com/amnezia-vpn/amneziawg-go/v3/device"
++	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
++)
++
++const (
++	routeSettleTime = 150 * time.Millisecond
++	routeWaitLimit  = 2 * time.Second
++)
++
++// endpointRoute ties the sockets of the tunnel to the interface that leads to
++// the server. When the next hop there does not answer, Windows would otherwise
++// use a less exact route, which is one into the tunnel itself.
++type endpointRoute struct {
++	binder  conn.BindSocketToInterface
++	dev     *device.Device
++	ourLUID winipcfg.LUID
++
++	mu         sync.Mutex
++	timer      *time.Timer
++	firstBump  time.Time
++	isStopped  bool
++	last       map[winipcfg.AddressFamily]uint32
++	unregister func() error
++}
++
++func followEndpointRoute(binder conn.BindSocketToInterface, dev *device.Device, ourLUID winipcfg.LUID) (*endpointRoute, error) {
++	r := &endpointRoute{binder: binder, dev: dev, ourLUID: ourLUID, last: map[winipcfg.AddressFamily]uint32{}}
++	r.timer = time.AfterFunc(time.Hour, r.update)
++	r.timer.Stop()
++	callback, err := winipcfg.RegisterRouteChangeCallback(func(_ winipcfg.MibNotificationType, route *winipcfg.MibIPforwardRow2) {
++		if route == nil || route.InterfaceLUID != ourLUID {
++			r.bump()
++		}
++	})
++	if err != nil {
++		return nil, err
++	}
++	r.unregister = callback.Unregister
++	return r, nil
++}
++
++func (r *endpointRoute) stop() {
++	_ = r.unregister()
++	r.mu.Lock()
++	r.isStopped = true
++	r.timer.Stop()
++	r.mu.Unlock()
++}
++
++// bump updates once the routes have come to rest, or after routeWaitLimit.
++func (r *endpointRoute) bump() {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if r.isStopped {
++		return
++	}
++	if r.firstBump.IsZero() {
++		r.firstBump = time.Now()
++	} else if time.Since(r.firstBump) > routeWaitLimit {
++		return // the timer that is set runs
++	}
++	r.timer.Reset(routeSettleTime)
++}
++
++// update sets the interface each time, because a socket can be new.
++func (r *endpointRoute) update() {
++	r.mu.Lock()
++	defer r.mu.Unlock()
++	if r.isStopped {
++		return
++	}
++	r.firstBump = time.Time{}
++
++	// Holds keys: only the server's address is taken from it, and nothing is logged.
++	state, err := r.dev.IpcGet()
++	if err != nil {
++		return
++	}
++	for _, line := range strings.Split(state, "\n") {
++		value, isEndpoint := strings.CutPrefix(line, "endpoint=")
++		if !isEndpoint {
++			continue
++		}
++		if endpoint, err := netip.ParseAddrPort(value); err == nil {
++			r.bind(endpoint.Addr().Unmap())
++		}
++		return // the app gives the tunnel one server
++	}
++}
++
++func (r *endpointRoute) bind(server netip.Addr) {
++	family, bind := winipcfg.AddressFamily(windows.AF_INET), r.binder.BindSocketToInterface4
++	if server.Is6() {
++		family, bind = windows.AF_INET6, r.binder.BindSocketToInterface6
++	}
++	index, err := interfaceTo(server, family, r.ourLUID)
++	if err != nil {
++		log.Printf("Unable to look up the interface to the server: %v", err)
++		return
++	}
++	// Without a way outside the tunnel nothing is sent.
++	if err = bind(index, index == 0); err != nil {
++		log.Printf("Unable to bind the socket to interface %d: %v", index, err)
++		return
++	}
++	if last, isKnown := r.last[family]; !isKnown || last != index {
++		r.last[family] = index
++		log.Printf("Binding the socket to interface %d (blackhole=%v)", index, index == 0)
++	}
++}
++
++// interfaceTo returns the interface that Windows' most exact route to the server
++// uses, not counting the tunnel's, or 0 when there is none.
++func interfaceTo(server netip.Addr, family winipcfg.AddressFamily, ourLUID winipcfg.LUID) (uint32, error) {
++	routes, err := winipcfg.GetIPForwardTable2(family)
++	if err != nil {
++		return 0, err
++	}
++	bestLength, bestMetric, index := -1, ^uint32(0), uint32(0)
++	for i := range routes {
++		route := &routes[i]
++		length := int(route.DestinationPrefix.PrefixLength)
++		if route.InterfaceLUID == ourLUID || length < bestLength {
++			continue
++		}
++		destination, isAddress := netip.AddrFromSlice(route.DestinationPrefix.Prefix.IP())
++		if !isAddress || !netip.PrefixFrom(destination.Unmap(), length).Contains(server) {
++			continue
++		}
++		ifrow, err := route.InterfaceLUID.Interface()
++		if err != nil || ifrow.OperStatus != winipcfg.IfOperStatusUp {
++			continue
++		}
++		iface, err := route.InterfaceLUID.IPInterface(family)
++		if err != nil {
++			continue
++		}
++		metric := route.Metric + iface.Metric
++		if length > bestLength || metric < bestMetric {
++			bestLength, bestMetric, index = length, metric, route.InterfaceIndex
++		}
++	}
++	return index, nil
++}
+--- a/service.go
++++ b/service.go
+@@ -26,6 +26,7 @@ import (
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/elevate"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/ringlogger"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
++	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
+ 	"github.com/amnezia-vpn/amneziawg-windows/v3/version"
+ )
+ 
+@@ -40,6 +41,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 	var dev *device.Device
+ 	var uapi net.Listener
+ 	var watcher *interfaceWatcher
++	var toServer *endpointRoute
+ 	var nativeTun *tun.NativeTun
+ 	var config *conf.Config
+ 	var err error
+@@ -88,6 +90,9 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 		if logErr == nil && dev != nil && config != nil {
+ 			logErr = runScriptCommand(config.Interface.PreDown, config.Name)
+ 		}
++		if toServer != nil {
++			toServer.stop()
++		}
+ 		if watcher != nil {
+ 			watcher.Destroy()
+ 		}
+@@ -212,6 +217,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 
+ 	watcher.Configure(bind.(conn.BindSocketToInterface), config, nativeTun)
+ 
++	toServer, err = followEndpointRoute(bind.(conn.BindSocketToInterface), dev, winipcfg.LUID(nativeTun.LUID()))
++	if err != nil {
++		serviceError = services.ErrorBindSocketsToDefaultRoutes
++		return
++	}
++
+ 	log.Println("Listening for UAPI requests")
+ 	go func() {
+ 		for {
+@@ -219,7 +230,10 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
+ 			if err != nil {
+ 				continue
+ 			}
+-			go dev.IpcHandle(conn)
++			go func() {
++				dev.IpcHandle(conn)
++				toServer.bump() // the server can be new, or answer from another address
++			}()
+ 		}
+ 	}()
+ 

@@ -1,8 +1,9 @@
 # Data through AmneziaWG from a server that is another computer: a small Linux guest (openvpn-guest/guest.ps1) in which
 # tunnel-peer/ runs. The service gets all traffic, as from the app, and connects to the guest's own address, on a network this
 # computer is attached to, and to an address behind the guest, which is then the gateway; each with the kill switch on and off.
+# Then the server goes away for 45 s and comes back, while Windows stays attached to its network.
 # A job of its own runs it, because the machine is offline while the tunnel is up.
-# Not covered: the app's window, a way over the real internet, Wi-Fi, IPv6, a server that goes away.
+# Not covered: the app's window, a way over the real internet, Wi-Fi, IPv6.
 param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
 
@@ -59,6 +60,20 @@ function Test-Routes([string]$when, [string]$server) {
     Check ("$(@(Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue).InterfaceIndex)" -eq "$hostIndex") "${when}: the route to the server is on the network adapter only"
 }
 
+# When the next hop does not answer, Windows must not send the tunnel's own packets into the tunnel.
+function Test-ServerAway([string]$name, [string]$server) {
+    $before = (Get-NetAdapterStatistics -Name $appName).SentBytes
+    Invoke-Linux 'ip link set eth0 down'
+    $away = [System.Diagnostics.Stopwatch]::StartNew()
+    $pages = 0
+    while ($away.Elapsed.TotalSeconds -lt 45) { if (Test-Page) { $pages++ } }
+    $sent = (Get-NetAdapterStatistics -Name $appName).SentBytes - $before
+    Invoke-Linux "ip link set eth0 up; ip route replace $hostAddress/32 dev eth0 src $server; ip route replace default via $hostAddress"
+    Check ($pages -eq 0) "${name}: no page while the server is away"
+    Check ($sent -lt 5MB) "${name}: little is sent into the tunnel meanwhile ($([Math]::Round($sent / 1KB)) KB)"
+    Check (Test-Pages 40) "${name}: pages come again when the server is back"
+}
+
 function Test-Internet { try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 5 -NoProxy).Content -match 'Microsoft Connect Test' } catch { $false } }
 
 function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]$RouteLeft) {
@@ -89,6 +104,7 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [switch]
         Check (@(Get-NetRoute -InterfaceAlias $appName).DestinationPrefix -contains '10.98.0.0/24') "${name}: the network of the new address goes into the tunnel"
         Remove-NetNeighbor -InterfaceIndex $hostIndex -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
         Check (Test-Pages 10) "${name}: pages also come after it, and after Windows has forgotten its neighbours"
+        if (-not $RouteLeft) { Test-ServerAway $name $server }
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
