@@ -106,10 +106,13 @@ function Test-Connected {
 }
 
 # KI-40: in the first connection after the app's start the data can stop for a few seconds just after the first answer. It has
-# to come by itself within 10 s of the first try, and stay. Any later connection gets no such time.
+# to come by itself within 10 s of the first try, and stay. Only a try that timed out (curl's 28) gets this time: refused,
+# reset, short or damaged data fails at once, and so does everything in any later connection.
 function Test-Recovery([System.Diagnostics.Stopwatch]$since) {
     Note "  the first download failed (curl $LASTEXITCODE)"
+    if ($LASTEXITCODE -ne 28) { return $false }
     while (-not (Test-Download $page)) {
+        if ($LASTEXITCODE -ne 28) { Note "  a later try failed in another way (curl $LASTEXITCODE)"; return $false }
         if ($since.Elapsed.TotalSeconds -gt 30) { Note '  MEASURE no whole download within 30 s'; return $false }
         Start-Sleep -Milliseconds 500
     }
