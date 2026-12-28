@@ -39,7 +39,7 @@ The first 0.1 release has only the Windows installer; the Android column describ
 | Persian and English | on | Pages looked at while they were made; no full walk through the app |
 | Import and export of profiles | on | In CI |
 | Backup and restore | on | In CI within one version; not tried between two versions (`docs/ROLLBACK.md`) |
-| Install over an older CoCo on Windows | on | In CI, with a stand-in for the older version; that saved servers are still there is not tried |
+| Install over an older CoCo on Windows | on | In CI, with a stand-in for the older version: a saved server is still there afterwards. From a real earlier version it is not tried |
 | Use beside an installed AmneziaVPN on Windows, one connected at a time | on | In CI, with a stand-in for AmneziaVPN |
 | Updates from inside the app | off | There is no CoCo update feed (KI-02) |
 | Amnezia's subscriptions, news and ads | off | Not compiled in (`CLIENT_ENABLE_AMNEZIA_API`) |
