@@ -105,9 +105,29 @@ function Test-Connected {
     return $window -and $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $isText)
 }
 
+# KI-40: in the first connection after the app's start the data can stop for a few seconds just after the first answer. It has
+# to come by itself within 10 s of the first try, and stay. Only a try that timed out (curl's 28) gets this time: refused,
+# reset, short or damaged data fails at once, and so does everything in any later connection.
+function Test-Recovery([System.Diagnostics.Stopwatch]$since) {
+    Note "  the first download failed (curl $LASTEXITCODE)"
+    if ($LASTEXITCODE -ne 28) { return $false }
+    while (-not (Test-Download $page)) {
+        if ($LASTEXITCODE -ne 28) { Note "  a later try failed in another way (curl $LASTEXITCODE)"; return $false }
+        if ($since.Elapsed.TotalSeconds -gt 30) { Note '  MEASURE no whole download within 30 s'; return $false }
+        Start-Sleep -Milliseconds 500
+    }
+    $seconds = $since.Elapsed.TotalSeconds
+    Note ('  MEASURE the first whole download came {0:n1} s after the start of the first try' -f $seconds)
+    foreach ($i in 1..3) {
+        Start-Sleep -Seconds 1
+        if (-not (Test-Download $page)) { Note '  and then one failed again'; return $false }
+    }
+    return $seconds -le 10
+}
+
 # Waits until the page comes through the tunnel, and says how long each step took: the adapter has its address, Windows
 # has checked the address, the app says "Connected", and the first answer of the page.
-function Wait-Page([string]$when, [int]$seconds) {
+function Wait-Page([string]$when, [int]$seconds, [switch]$AfterStart) {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $asking = Start-ThreadJob -ArgumentList $page, $watch, $seconds -ScriptBlock {
         param($page, $watch, $seconds)
@@ -129,7 +149,10 @@ function Wait-Page([string]$when, [int]$seconds) {
     $pageAt = $asking | Wait-Job -Timeout 10 | Receive-Job
     $asking | Remove-Job -Force
     Note ('  {0}: address after {1:n1} s, checked by Windows after {2:n1} s, "Connected" after {3:n1} s, page after {4:n1} s' -f $when, $at.Address, $at.Checked, $at.Connected, $pageAt)
-    return $at.Connected -and (Test-Download $page)
+    if (-not $at.Connected) { return $false }
+    $since = [System.Diagnostics.Stopwatch]::StartNew()
+    if (Test-Download $page) { return $true }
+    return $AfterStart -and (Test-Recovery $since)
 }
 
 # What OpenVPN gave its adapter is gone again.
@@ -236,9 +259,9 @@ try {
     $start.WorkingDirectory = $InstallRoot
     @('--import', $guest.Profile, '--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
     $app = [System.Diagnostics.Process]::Start($start)
-    $isLoaded = Wait-Page 'from the start of the app' 40
+    $isLoaded = Wait-Page 'from the start of the app' 40 -AfterStart
     Show-Routes
-    Check $isLoaded 'connected: 2 MB came whole from the page in the tunnel'
+    Check $isLoaded 'connected: 2 MB came whole from the page in the tunnel (within 10 s)'
     if (-not $isLoaded) { throw 'the round needs a connection' }
     Test-ProfileCopy 'connected' 1
     $before = (Get-GuestSeen).Direct
@@ -373,7 +396,7 @@ try {
     Stop-Guest
 }
 if ($Without -ne 'nothing') {
-    $expected = @{ page = 'connected: 2 MB came whole from the page in the tunnel'
+    $expected = @{ page = 'connected: 2 MB came whole from the page in the tunnel (within 10 s)'
         'kill switch' = 'connected: no answer from a web page on the internet, from the address of the network adapter' }[$Without]
     Note "RESULT without the ${Without}: the round failed in $($failures.Count) places: $($failures -join '; ')"
     exit [int](-not $failures.Contains($expected))
