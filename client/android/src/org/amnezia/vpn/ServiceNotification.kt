@@ -16,7 +16,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import org.amnezia.vpn.protocol.ProtocolState
 import org.amnezia.vpn.protocol.ProtocolState.CONNECTED
+import org.amnezia.vpn.protocol.ProtocolState.CONNECTING
 import org.amnezia.vpn.protocol.ProtocolState.DISCONNECTED
+import org.amnezia.vpn.protocol.ProtocolState.RECONNECTING
 import org.amnezia.vpn.util.Log
 import org.amnezia.vpn.util.net.TrafficStats.TrafficData
 
@@ -25,6 +27,7 @@ private const val TAG = "ServiceNotification"
 private const val OLD_NOTIFICATION_CHANNEL_ID: String = "org.amnezia.vpn.notification"
 private const val NOTIFICATION_CHANNEL_ID: String = "org.amnezia.vpn.notifications"
 const val NOTIFICATION_ID = 1337
+private const val NO_ANSWER_NOTIFICATION_ID = 1338
 
 private const val GET_ACTIVITY_REQUEST_CODE = 0
 private const val CONNECT_REQUEST_CODE = 1
@@ -108,6 +111,32 @@ class ServiceNotification(private val context: Context) {
         }
     }
 
+    // CoCo: tells a person who has left the app why the VPN is off. It stays until it is dismissed or a new connection.
+    @SuppressLint("MissingPermission")
+    fun showNoAnswer(serverName: String?) {
+        if (!context.isNotificationPermissionGranted()) return
+        val text = context.getString(R.string.noAnswer)
+        val notification = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_coco_notification)
+            .setContentTitle(serverName ?: "CoCo VPN")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context,
+                    GET_ACTIVITY_REQUEST_CODE,
+                    Intent(context, AmneziaActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
+            .build()
+        notificationManager.notify(NO_ANSWER_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelNoAnswer() = notificationManager.cancel(NO_ANSWER_NOTIFICATION_ID)
+
     private fun getSpeedString(traffic: TrafficData) =
         if (traffic == TrafficData.ZERO) zeroSpeed
         else formatSpeedString(traffic.rxString, traffic.txString)
@@ -116,7 +145,8 @@ class ServiceNotification(private val context: Context) {
 
     private fun getAction(state: ProtocolState): Action? {
         return when (state) {
-            CONNECTED -> {
+            // CoCo: also while it connects, which may take long and leaves the phone without internet
+            CONNECTED, CONNECTING, RECONNECTING -> {
                 Action(
                     0, context.getString(R.string.disconnect),
                     PendingIntent.getBroadcast(

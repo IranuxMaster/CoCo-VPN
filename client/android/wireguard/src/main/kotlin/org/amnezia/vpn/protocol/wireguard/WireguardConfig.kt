@@ -42,6 +42,9 @@ open class WireguardConfig protected constructor(
     val disableCookies: String?,
 ) : ProtocolConfig(protocolConfigBuilder) {
 
+    val hasKeepalive: Boolean
+        get() = !persistentKeepalive.isNullOrEmpty() && persistentKeepalive != "0"
+
     protected constructor(builder: Builder) : this(
         builder,
         builder.endpoint,
@@ -134,7 +137,7 @@ open class WireguardConfig protected constructor(
             appendLine("allowed_ip=${route.inetNetwork}")
         }
         appendLine("endpoint=$endpoint")
-        if (!persistentKeepalive.isNullOrEmpty() && persistentKeepalive != "0")
+        if (hasKeepalive)
             appendLine("persistent_keepalive_interval=$persistentKeepalive")
         if (preSharedKeyHex != null)
             appendLine("preshared_key=$preSharedKeyHex")
