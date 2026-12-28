@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/endpointroute.go
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,214 @@
 +/* SPDX-License-Identifier: MIT
 + *
 + * Copyright (C) 2019-2021 WireGuard LLC. All Rights Reserved.
@@ -114,6 +114,7 @@
 +	// Holds keys: only the server's address is taken from it, and nothing is logged.
 +	state, err := r.dev.IpcGet()
 +	if err != nil {
++		r.unbind()
 +		r.logOnce("Unable to read the address of the server", err)
 +		return
 +	}
@@ -124,6 +125,7 @@
 +		}
 +		endpoint, err := netip.ParseAddrPort(value)
 +		if err != nil {
++			r.unbind()
 +			r.logOnce("Unable to read the address of the server", errors.New("not an address and a port"))
 +			return
 +		}
@@ -137,6 +139,13 @@
 +		r.lastError = text
 +		log.Println(text)
 +	}
++}
++
++// unbind is for when the server's address is not known: an old choice can be wrong by now.
++func (r *endpointRoute) unbind() {
++	_ = r.binder.BindSocketToInterface4(0, false)
++	_ = r.binder.BindSocketToInterface6(0, false)
++	clear(r.last)
 +}
 +
 +func (r *endpointRoute) bind(server netip.Addr) {
