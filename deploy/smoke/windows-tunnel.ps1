@@ -47,6 +47,28 @@ function Get-TunnelPage([string]$ip, [int]$seconds) {
     return ''
 }
 
+# This version does not offer to choose apps, so the service leaves the split tunnel driver alone. With -AppChosen the app has
+# connected with logs on and an app chosen: the service's log then says that it stays in the VPN.
+function Test-NoAppDriver([string]$case, [switch]$AppChosen) {
+    if (-not ('CoCoTest.Device' -as [type])) {
+        Add-Type -Namespace CoCoTest -Name Device -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+public static int OpenError(string name) {
+    using (var handle = CreateFileW(name, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) { return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0; }
+}
+'@
+    }
+    $driver = Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'"
+    Check ($null -eq $driver -or $driver.State -eq 'Stopped') "${case}: the split tunnel driver is not running (state '$($driver.State)')"
+    $openError = [CoCoTest.Device]::OpenError('\\.\MULLVADSPLITTUNNEL')
+    Check ($openError -eq 2) "${case}: the split tunnel driver has no device (error $openError)"
+    if (-not $AppChosen) { return }
+    Check ("$((Get-ItemProperty -LiteralPath $logSettings).appsSplitTunnelingEnabled)" -eq 'true') "${case}: an app is chosen"
+    $log = "$((Read-Logs 'service').Text)"
+    Check ($log.Contains('Apps cannot be kept out of the VPN now') -and -not $log.Contains('WindowsSplitTunnel')) "${case}: the service's log says that all apps stay in the VPN, and has no line of the driver"
+}
+
 function ConvertTo-Hex([string]$base64) { [Convert]::ToHexString([Convert]::FromBase64String($base64)).ToLowerInvariant() }
 
 function Start-Peer([string]$peerExe, [int]$port, [bool]$awg, [string]$keysPath) {
@@ -844,8 +866,25 @@ function New-OpenVpnIdentity([string]$name) {
     }
 }
 
-# Not the one that the service starts for a moment to read the version. One whose command line cannot be read counts.
-function Get-OpenVpnCount { @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'" | Where-Object { $_.CommandLine -notlike '*--version*' }).Count }
+# Not the one that the service starts for a moment to read the version. Windows cannot read the command line of a program
+# that is just starting or ending, so it looks again for up to 2 s; one that stays unreadable counts.
+function Get-OpenVpnCount {
+    $unreadable = @{}
+    for ($i = 0; $i -lt 20; $i++) {
+        $programs = @(Get-CimInstance Win32_Process -Filter "Name = 'openvpn.exe'")
+        $unread = @($programs | Where-Object { -not $_.CommandLine })
+        $unread | ForEach-Object { $unreadable[$_.ProcessId] = $true }
+        if ($unread.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 100
+    }
+    foreach ($id in $unreadable.Keys) {
+        $program = $programs | Where-Object ProcessId -eq $id
+        $end = if (-not $program) { 'it has ended' } elseif (-not $program.CommandLine) { 'still not, it counts' }
+            elseif ($program.CommandLine -like '*--version*') { 'it reads the version' } else { 'it is a connection' }
+        Note "  the command line of an openvpn.exe could not be read at first; after looking again $i times: $end"
+    }
+    return @($programs | Where-Object { $_.CommandLine -notlike '*--version*' }).Count
+}
 
 # The service's own copies of the configuration: one while OpenVPN runs, none afterwards.
 function Get-OpenVpnCopyCount { @(Get-ChildItem -LiteralPath (Join-Path $InstallRoot 'run') -File -Force -ErrorAction SilentlyContinue).Count }

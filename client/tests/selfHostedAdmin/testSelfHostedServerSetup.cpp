@@ -5,6 +5,7 @@
 #include <QProcessEnvironment>
 #include <QDebug>
 #include <QTest>
+#include <QUdpSocket>
 
 #include "utils/testCoreController.h"
 #include "core/models/serverDescription.h"
@@ -389,6 +390,40 @@ private slots:
         verifyAdminAccess(serverIndex);
         
         qDebug() << "Test completed successfully. All containers removed and server is empty.";
+    }
+
+    // XRay takes its port for TCP and UDP, and the check before the install looks at TCP only. So Docker is the one that
+    // finds the UDP port taken, and the user has to read that instead of an error from a later step.
+    void namesTheBusyPortWhenDockerFindsIt() {
+        ServerCredentials credentials = getCredentialsFromEnv();
+
+        if (credentials.hostName.isEmpty() || credentials.userName.isEmpty() || credentials.secretData.isEmpty()) {
+            QSKIP("Set SELF_HOSTED_SERVER_HOST_NAME, SELF_HOSTED_SERVER_USER_NAME, SELF_HOSTED_SERVER_PASSWORD");
+        }
+        verifySshConnection(credentials);
+
+        const int port = 18443;
+        QUdpSocket other;
+        QVERIFY2(other.bind(QHostAddress::AnyIPv4, port), other.errorString().toUtf8().constData());
+
+        // init() does not remove the servers of the cases before this one.
+        const int serversBefore = m_coreController->m_serversRepository->serversCount();
+        bool wasInstalled = false;
+        ErrorCode error = m_coreController->m_installController->installServer(credentials, DockerContainer::Xray, port,
+                                                                               TransportProto::Tcp, wasInstalled);
+        QCOMPARE(error, ErrorCode::ServerPortAlreadyAllocatedError);
+        QVERIFY(!wasInstalled);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), serversBefore);
+
+        // The same again once the port is free.
+        other.close();
+        error = m_coreController->m_installController->installServer(credentials, DockerContainer::Xray, port,
+                                                                     TransportProto::Tcp, wasInstalled);
+        QCOMPARE(error, ErrorCode::NoError);
+        QVERIFY(wasInstalled);
+        QCOMPARE(m_coreController->m_serversRepository->serversCount(), serversBefore + 1);
+        QCOMPARE(m_coreController->m_installController->removeAllContainers(m_coreController->m_serversRepository->serverIdAt(serversBefore)),
+                 ErrorCode::NoError);
     }
 };
 

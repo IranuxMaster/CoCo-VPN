@@ -265,7 +265,11 @@ function Test-AppsBesideAmnezia([string]$peerExe, [string]$localIp, [int]$port, 
         Check ((Get-TunnelPage $config.peerIp 60) -eq $config.token) "${name}: it connects although apps were chosen"
         Start-Sleep -Seconds 3
         $null = Save-Screenshot 'beside-apps.png' -InLog
-        Check (Test-AppText $app 'Choosing apps does not work right now, because another VPN app') "${name}: it says that choosing apps does not work"
+        Check (Test-AppText $app 'Choosing apps is not available in this version') "${name}: it says that choosing apps is not available"
+        # Only the test's own peer knows this text, so the request of the chosen app has arrived there.
+        $page = [string](& "$env:SystemRoot\System32\curl.exe" --silent --noproxy '*' --max-time 10 "http://$($config.peerIp)/")
+        Check ($page -eq $config.token) "${name}: the chosen app goes through the VPN"
+        Test-NoAppDriver $name
         $app.Kill()
         Wait-Exit $app
     } catch {

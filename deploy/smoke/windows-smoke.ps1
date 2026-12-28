@@ -109,6 +109,14 @@ Test-LastStep
 Check (Get-Acl -LiteralPath $InstallRoot).AreAccessRulesProtected 'the installation folder takes no rights from the folder above it'
 $dnstt = @(Get-ChildItem -LiteralPath $InstallRoot -Recurse -Filter 'dnstt-client*' -File -ErrorAction SilentlyContinue)
 Check ($dnstt.Count -gt 0) 'the DNS tunnel client (dnstt-client) is installed'
+# The licence texts must be installed whole, not as a link or a part: the same text as in this repository.
+foreach ($licence in @(@('LICENSE.txt', 'LICENSE'), @('GO-LICENSES.txt', 'deploy/licenses/GO-LICENSES.txt'),
+        @('OTHER-LICENSES.txt', 'deploy/licenses/OTHER-LICENSES.txt'), @('THIRD_PARTY_LICENSES.md', 'THIRD_PARTY_LICENSES.md'))) {
+    $installed = Join-Path $InstallRoot $licence[0]
+    $text = if (Test-Path -LiteralPath $installed) { [IO.File]::ReadAllText($installed).Replace("`r`n", "`n") } else { '' }
+    $expected = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "../../$($licence[1])")).Replace("`r`n", "`n")
+    Check ($expected.Length -gt 1000 -and $text -ceq $expected) "$($licence[0]) is installed with its full text ($($text.Length) characters)"
+}
 # The address of Amnezia's gateway must not be in the program. The settings key beside it in the source shows that the
 # search works. Text in a program is stored with one or with two bytes per character.
 $programText = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($appExe))
@@ -147,8 +155,7 @@ $record = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 
 Check ($record.Count -gt 0) "Windows records such an end ($(($record | ForEach-Object { $_.Id }) -join ', '))"
 Test-ServiceDump
 Start-Sleep -Seconds 3
-$driverState = "$((Get-CimInstance Win32_SystemDriver -Filter "Name = 'CoCoVPNSplitTunnel'").State)"
-Check ($driverState -eq 'Running') "the service loaded the split tunnel driver under CoCo's own name (state '$driverState')"
+Test-NoAppDriver 'the service has started'
 
 Test-FolderRepair
 
@@ -238,7 +245,7 @@ $movedAside | ForEach-Object { Remove-Item -LiteralPath (Split-Path $_) -Recurse
 $left = @(Get-Process -Name $appName, $serviceName -ErrorAction SilentlyContinue)
 Check ($left.Count -eq 0) "no app or service process is left running$(if ($left) { ": $($left.Name -join ', ')" })"
 & sc.exe query CoCoVPNSplitTunnel | Out-Null
-Check ($LASTEXITCODE -eq 1060) "the split tunnel driver is removed (sc query: $LASTEXITCODE)"
+Check ($LASTEXITCODE -eq 1060) "no split tunnel driver is left (sc query: $LASTEXITCODE)"
 
 # 6. The same beside an installed AmneziaVPN
 Test-BesideAmnezia

@@ -136,6 +136,9 @@ jobs:
       - name: Check the licences of the Go code
         run: python deploy/licenses/go_licenses.py check windows deploy/build/_CPack_Packages
 
+      - name: Check that the other licence texts are packed
+        run: python deploy/licenses/other_licenses.py check windows deploy/build/_CPack_Packages
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
