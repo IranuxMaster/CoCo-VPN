@@ -2,7 +2,7 @@
 # windows-tunnel.ps1. A stand-in takes AmneziaVPN's places on this machine: folder, uninstaller, services, process, pipes,
 # settings, credentials and files. The installer is clicked through like a user does, CoCo connects, its service restarts
 # and it is uninstalled. Then it is installed over an older CoCo build with the uninstall script of that time.
-# The stand-in must be exactly as before after every step.
+# The stand-in must be exactly as before after every step, and a server saved in CoCo must still be there at the end.
 # Not covered: the real AmneziaVPN with a real connection, and the notice on the app split tunnelling page.
 
 $amneziaDir = Join-Path $env:ProgramFiles 'AmneziaVPN'
@@ -161,6 +161,31 @@ function Install-ByHand([int]$seconds) {
     }
     Note "  installer exit code $($installer.ExitCode)"
     return $true
+}
+
+# A server the user has when CoCo is removed or replaced. It holds no usable connection.
+$keptServer = 'Kept server'
+
+# Whether the home page of the running app shows that server.
+function Test-KeptServer([System.Diagnostics.Process]$app) {
+    for ($i = 0; $i -lt 15 -and $app -and -not $app.HasExited; $i++) {
+        Start-Sleep -Seconds 2
+        if (Test-AppText $app $keptServer) { return $true }
+    }
+    return $false
+}
+
+function Add-KeptServer {
+    $server = @{ description = $keptServer; hostName = '192.0.2.1'; defaultContainer = 'amnezia-xray'
+        containers = @(@{ container = 'amnezia-xray'; xray = @{ last_config = '{}' } }) } | ConvertTo-Json -Depth 5 -Compress
+    $key = 'vpn://' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($server)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+    $start.WorkingDirectory = $cocoDir
+    @('--import', $key) | ForEach-Object { $start.ArgumentList.Add($_) }
+    $app = [System.Diagnostics.Process]::Start($start)
+    Check (Test-KeptServer $app) "beside AmneziaVPN: the app has the server '$keptServer'"
+    Start-Sleep -Seconds 2 # until Windows has the settings
+    if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
 }
 
 # Two things only CoCo and AmneziaVPN side by side can show: AmneziaVPN keeps the part of Windows that lets apps stay out
@@ -398,6 +423,8 @@ function Test-BesideUpgrade {
         Check ($null -eq (Get-Service -Name 'CoCoVPNSplitTunnel' -ErrorAction SilentlyContinue)) 'beside AmneziaVPN: the split tunnel driver is left to AmneziaVPN'
         Test-AmneziaUnchanged $before 'restarting the service'
 
+        Add-KeptServer
+        $keys = @($settingsTags | ForEach-Object { [Smoke.Credentials]::Describe("CoCoVPN/$_") })
         Uninstall-CoCo
         Test-AmneziaUnchanged $before 'uninstalling CoCo'
 
@@ -408,6 +435,11 @@ function Test-BesideUpgrade {
         $ran = "$(Get-Content -LiteralPath (Join-Path $marksDir 'script that ran.txt') -Raw -ErrorAction SilentlyContinue)"
         Check ($ran.StartsWith('rem CoCo VPN only:')) "beside AmneziaVPN: the older build was removed with today's uninstall script"
         Test-AmneziaUnchanged $before 'upgrading an older CoCo'
+        # The installer's Finish button starts the app. The settings are those from before the older build was removed.
+        for ($i = 0; $i -lt 30 -and -not ($app = Get-Process -Name $appName -ErrorAction SilentlyContinue | Select-Object -First 1); $i++) { Start-Sleep -Seconds 1 }
+        Check (Test-KeptServer $app) 'beside AmneziaVPN: after installing over an older CoCo, the app still has the server'
+        $null = Save-Screenshot 'beside-upgraded.png' -InLog
+        Check (-not (Compare-Object $keys @($settingsTags | ForEach-Object { [Smoke.Credentials]::Describe("CoCoVPN/$_") }))) 'beside AmneziaVPN: the key of the settings is the same'
         Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
         Uninstall-CoCo
         Test-AmneziaUnchanged $before 'uninstalling the upgraded CoCo'

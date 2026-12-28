@@ -13,8 +13,8 @@ The first 0.1 release has only the Windows installer; the Android column describ
 |---|---|---|---|
 | AmneziaWG | on | on | The app connects in CI, on Windows and on the emulator |
 | WireGuard | on | on | In CI on Windows through the background service, not from the app itself; not tried on Android |
-| XRay (VLESS REALITY) | on | on | The app connects in CI on Windows, also again after the network was gone; the server passes traffic to another client. On the Android emulator the app connects |
-| DNS tunnel | on | on | The app connects in CI on the Android emulator, also again after a change of network; the Windows app connected in trial rounds, but no test in this repository does that yet. The server passes traffic. No settings page, no sharing (KI-15) |
+| XRay (VLESS REALITY) | on | on | The app connects in CI on Windows, also again after the network was gone; the server passes traffic to another client. On the Android emulator the app connects, goes on after a change of network, and says so when the server is silent |
+| DNS tunnel | on | on | The app connects in CI on the Android emulator, also again after a change of network, and says so when the server is silent; the Windows app connected in trial rounds, but no test in this repository does that yet. The server passes traffic. No settings page, no sharing (KI-15) |
 | OpenVPN | on | off | The app connects in CI on Windows, also again after the server was gone, and data arrives whole in both directions; the server passes traffic to another client |
 | IKEv2 | off | off | Cannot be installed or used to connect in this version. On a server that already has it, it can still be managed; not tried |
 | OpenVPN over Cloak, Shadowsocks | off | off | Can no longer be installed or used to connect. A profile or server that has one is still listed, marked "no longer supported", and Connect says why (`ContainerUtils::isUnsupportedContainer`) |
@@ -39,7 +39,7 @@ The first 0.1 release has only the Windows installer; the Android column describ
 | Persian and English | on | Pages looked at while they were made; no full walk through the app |
 | Import and export of profiles | on | In CI |
 | Backup and restore | on | In CI within one version; not tried between two versions (`docs/ROLLBACK.md`) |
-| Install over an older CoCo on Windows | on | In CI, with a stand-in for the older version; that saved servers are still there is not tried |
+| Install over an older CoCo on Windows | on | In CI, with a stand-in for the older version: a saved server is still there afterwards. From a real earlier version it is not tried |
 | Use beside an installed AmneziaVPN on Windows, one connected at a time | on | In CI, with a stand-in for AmneziaVPN |
 | Updates from inside the app | off | There is no CoCo update feed (KI-02) |
 | Amnezia's subscriptions, news and ads | off | Not compiled in (`CLIENT_ENABLE_AMNEZIA_API`) |
