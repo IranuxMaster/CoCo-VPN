@@ -273,11 +273,12 @@ class Xray : Protocol() {
         }
     }
 
-    // The tunnel stays, so nothing goes around it, and the app shows "Reconnecting" until the server answers.
+    // The tunnel stays, so nothing goes around it, and the app shows "Reconnecting" until the server answers. After the
+    // limit of a first connection it also says that the server does not answer, and goes on waiting.
     override fun reconnectVpn(vpnBuilder: Builder, protect: (Int) -> Boolean) {
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            serverCheck?.waitForAnswer()
+            serverCheck?.let { waitForServer(it) }
             // Not after a disconnection that came in between
             state.compareAndSet(RECONNECTING, CONNECTED)
         }

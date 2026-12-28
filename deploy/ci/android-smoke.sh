@@ -565,8 +565,8 @@ gives_up() {
     sudo docker unpause "coco-ci-$1" > /dev/null
 }
 
-# On a new network with a silent server, XRay must say that it reconnects, keep the traffic inside the VPN, and go on by
-# itself when the server is back.
+# On a new network with a silent server, XRay must say that it reconnects and then that the server does not answer, keep the
+# traffic inside the VPN, and go on by itself when the server is back.
 check_xray_new_network() {
     local back=
     if internet; then fail "The test's web server answers through the tunnel, so it proves nothing"; fi
@@ -576,6 +576,10 @@ check_xray_new_network() {
     adb shell svc wifi disable
     # Longer than the limit of a first connection
     sleep 45
+    # "server" and "answer", from the message of error 717
+    wait_for_text "$1-no-answer" 'سرور' 'پاسخ'
+    # Closes the message
+    adb shell input keyevent KEYCODE_BACK
     says_reconnecting
     in_vpn 2000 10.0.2.2 || fail "The shell has another route than expected while the server is silent"
     if internet; then fail "Traffic goes around the VPN while the server is silent"; fi
