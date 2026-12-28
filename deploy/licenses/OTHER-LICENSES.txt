@@ -2,7 +2,7 @@ Licences of the other parts of CoCo VPN
 
 CoCo VPN itself is under the GNU General Public License version 3 (LICENSE). The licences of its Go code are in
 GO-LICENSES.txt, those of all other parts here. Each licence text comes after the parts it belongs to.
-Made by deploy/licenses/other_licenses.py; list 6172ba755254351c.
+Made by deploy/licenses/other_licenses.py; list a337c3cdfa34e11c.
 
 ====================================================================================================
 Qt 6.10.1 (LGPL-3.0-only.txt)

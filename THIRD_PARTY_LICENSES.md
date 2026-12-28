@@ -234,7 +234,7 @@ CoCo's source code is this repository at the tag of the release; our changes to 
 recipes and patch files under `recipes/`.
 
 <!-- other-parts: begin -->
-<!-- list 6172ba755254351c -->
+<!-- list a337c3cdfa34e11c -->
 | Part | Licence | In | Source |
 |---|---|---|---|
 | Qt 6.10.1 | LGPL-3.0 and GPL-3.0 | Windows, Android | https://code.qt.io/cgit/qt/qt5.git/tag/?h=v6.10.1 |
@@ -285,7 +285,7 @@ Gradle used. Libraries with Apache-2.0 have their text in `deploy/licenses/OTHER
 scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-made from Maven Central).
 
 <!-- gradle-modules: begin -->
-<!-- list 6172ba755254351c -->
+<!-- list a337c3cdfa34e11c -->
 | Library | Version | Licence |
 |---|---|---|
 | androidx.activity:activity | 1.9.1 | Apache-2.0 |
@@ -293,8 +293,8 @@ scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-
 | androidx.annotation:annotation | 1.8.2 | Apache-2.0 |
 | androidx.annotation:annotation-experimental | 1.4.1 | Apache-2.0 |
 | androidx.annotation:annotation-jvm | 1.8.2 | Apache-2.0 |
-| androidx.appcompat:appcompat | 1.6.1 | Apache-2.0 |
-| androidx.appcompat:appcompat-resources | 1.6.1 | Apache-2.0 |
+| androidx.appcompat:appcompat | 1.2.0 | Apache-2.0 |
+| androidx.appcompat:appcompat-resources | 1.2.0 | Apache-2.0 |
 | androidx.arch.core:core-common | 2.2.0 | Apache-2.0 |
 | androidx.arch.core:core-runtime | 2.2.0 | Apache-2.0 |
 | androidx.biometric:biometric | 1.2.0-alpha05 | Apache-2.0 |
@@ -325,8 +325,6 @@ scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-
 | androidx.datastore:datastore-preferences-core | 1.1.1 | Apache-2.0 |
 | androidx.datastore:datastore-preferences-core-jvm | 1.1.1 | Apache-2.0 |
 | androidx.drawerlayout:drawerlayout | 1.0.0 | Apache-2.0 |
-| androidx.emoji2:emoji2 | 1.2.0 | Apache-2.0 |
-| androidx.emoji2:emoji2-views-helper | 1.2.0 | Apache-2.0 |
 | androidx.exifinterface:exifinterface | 1.4.2 | Apache-2.0 |
 | androidx.fragment:fragment | 1.8.2 | Apache-2.0 |
 | androidx.fragment:fragment-ktx | 1.8.2 | Apache-2.0 |
@@ -336,7 +334,6 @@ scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-
 | androidx.lifecycle:lifecycle-livedata | 2.6.2 | Apache-2.0 |
 | androidx.lifecycle:lifecycle-livedata-core | 2.6.2 | Apache-2.0 |
 | androidx.lifecycle:lifecycle-livedata-core-ktx | 2.6.2 | Apache-2.0 |
-| androidx.lifecycle:lifecycle-process | 2.6.2 | Apache-2.0 |
 | androidx.lifecycle:lifecycle-runtime | 2.6.2 | Apache-2.0 |
 | androidx.lifecycle:lifecycle-runtime-ktx | 2.6.2 | Apache-2.0 |
 | androidx.lifecycle:lifecycle-viewmodel | 2.6.2 | Apache-2.0 |
@@ -344,7 +341,6 @@ scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-
 | androidx.lifecycle:lifecycle-viewmodel-savedstate | 2.6.2 | Apache-2.0 |
 | androidx.loader:loader | 1.0.0 | Apache-2.0 |
 | androidx.profileinstaller:profileinstaller | 1.3.1 | Apache-2.0 |
-| androidx.resourceinspection:resourceinspection-annotation | 1.0.1 | Apache-2.0 |
 | androidx.savedstate:savedstate | 1.2.1 | Apache-2.0 |
 | androidx.savedstate:savedstate-ktx | 1.2.1 | Apache-2.0 |
 | androidx.security:security-crypto | 1.1.0-alpha06 | Apache-2.0 |
@@ -366,7 +362,7 @@ scanner is ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp/tree/v3.0.2, ready-
 | org.jetbrains.kotlin:kotlin-android-extensions-runtime | 1.9.22 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-parcelize-runtime | 1.9.22 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib | 2.2.21 | Apache-2.0 |
-| org.jetbrains.kotlin:kotlin-stdlib-common | 2.1.0 | Apache-2.0 |
+| org.jetbrains.kotlin:kotlin-stdlib-common | 2.2.21 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib-jdk7 | 1.8.0 | Apache-2.0 |
 | org.jetbrains.kotlin:kotlin-stdlib-jdk8 | 1.8.0 | Apache-2.0 |
 | org.jetbrains.kotlinx:kotlinx-coroutines-android | 1.8.1 | Apache-2.0 |
