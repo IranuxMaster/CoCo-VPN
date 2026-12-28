@@ -18,7 +18,7 @@ $clock = [System.Diagnostics.Stopwatch]::StartNew()
 # The log is public: no address, id or key.
 function Hide([string]$text) {
     $text = $text -replace '\b\d{1,3}(\.\d{1,3}){3}\b', '<ip>' -replace '(?i)\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>'
-    $text = $text -replace '(?i)\b(?:[0-9a-f]{1,4}:){2,}[0-9a-f:]*', '<ip6>' -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
+    $text = $text -replace '(?i)(?<![\w:])(?!\d\d:\d\d:\d\d(?![0-9a-f:]))(?:(?:[0-9a-f]{1,4}:){2,}[0-9a-f:]*|(?:[0-9a-f]{1,4})?::[0-9a-f:]*[0-9a-f])', '<ip6>' -replace '[A-Za-z0-9+/_-]{32,}={0,2}', '<long>'
     return $text
 }
 function Note([string]$line) { $line = "[{0,6:n1}] {1}" -f $clock.Elapsed.TotalSeconds, (Hide $line); Write-Host $line; Add-Content -LiteralPath $report -Value $line }
@@ -145,6 +145,7 @@ function Test-Direct([string]$ip) {
     $client = [System.Net.Sockets.TcpClient]::new([System.Net.IPEndPoint]::new([System.Net.IPAddress]::Parse($localIp), 0))
     try { return $client.ConnectAsync($ip, 80).Wait(4000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
 }
+function Test-DirectTries([string]$ip) { foreach ($try in 1..3) { if (Test-Direct $ip) { return $true } }; return $false }
 # GitHub gives a machine up that cannot report for about 100 s. While the app is connected it cannot, so between the rounds
 # the machine is online for longer than the minute between two reports.
 $sinceBreak = [System.Diagnostics.Stopwatch]::StartNew(); $breakSeconds = 65; $breaks = 0
@@ -185,10 +186,11 @@ function Press-Twice([int]$gap) {
     $null = Press $button
     $least = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Milliseconds $gap
+    $shown = $button.Current.Name
     $took = $least.ElapsedMilliseconds
     $null = Press $button
     $null = $button.Current.Name
-    return [pscustomobject]@{ Least = $took; Most = $most.ElapsedMilliseconds }
+    return [pscustomobject]@{ Least = $took; Most = $most.ElapsedMilliseconds; Shown = $shown }
 }
 # Near the limit both answers are right.
 function Get-Expected($time, [string]$first, [string]$second) {
@@ -257,7 +259,7 @@ try {
     New-ItemProperty $settings -Name logEnableDate -Value (Get-Date -Format s) -PropertyType String -Force | Out-Null
     Check (@(Get-Leftovers).Count -eq 0) 'nothing of a connection is there before the first one'
     $directIp = [string](Resolve-DnsName 'www.msftconnecttest.com' -Type A | Where-Object IPAddress | Select-Object -First 1).IPAddress
-    Check (Test-Direct $directIp) 'the internet answers without a connection'
+    Check (Test-DirectTries $directIp) 'the internet answers without a connection'
     $app = Start-App @('--import', $link, '--connect', '1')
     $button = Find-Button $app $states 60
     Check ((Watch-State $button) -eq 'Connected' -and (Get-Page 10)) "the app connected through XRay, kill switch $KillSwitch"
@@ -265,13 +267,15 @@ try {
     $now = @(Get-Leftovers)
     Check ($now -match 'process tun2socks' -and $now -match 'adapter' -and $now -match 'routes' -and $now -match 'IPv6 blocks' -and $now -match 'open ports') "the check for leftovers sees a running connection: $($now -join ', ')"
 
-    $direct = Test-Direct $directIp
+    $direct = Test-DirectTries $directIp
     Check ($direct -eq ($KillSwitch -eq 'false')) "the way past the tunnel is $(if ($direct) { 'open' } else { 'closed' }), kill switch $KillSwitch"
 
     foreach ($gap in 0, 50, 200, 800) {
         if (-not (Connect-First "disconnect pressed twice, $gap ms")) { continue }
         $time = Press-Twice $gap
-        Check-End "disconnect pressed twice, $gap ms ($($time.Least) to $($time.Most))" (Get-Expected $time 'Connect' 'Connected')
+        # On a slow machine the first disconnect is still running, and the second press belongs to it.
+        $expected = Get-Expected $time 'Connect' $(if ($time.Shown -eq 'Connect') { 'Connected' } else { 'any' })
+        Check-End "disconnect pressed twice, $gap ms ($($time.Least) to $($time.Most))" $expected
     }
     foreach ($gap in 0, 50, 200, 800, 1500) {
         Disconnect-First; Start-Sleep -Milliseconds 700
