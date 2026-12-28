@@ -60,12 +60,31 @@ function Show-Routes([string]$server) {
     Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -in $server, $guest.Address } | ForEach-Object { Note "    neighbour $($_.IPAddress) on '$($_.InterfaceAlias)' $($_.State)" }
 }
 
+# Does it still work later, and after Windows has forgotten where its neighbours are?
+function Test-Later([string]$name, [string]$server) {
+    $pages = foreach ($i in 1..10) { Get-Page; Start-Sleep -Seconds 1 }
+    Note "  RESULT ${name}: later $($pages -join ' ')"
+    Remove-NetNeighbor -InterfaceIndex $hostIndex -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
+    $pages = foreach ($i in 1..6) { Get-Page; Start-Sleep -Milliseconds 700 }
+    Note "  RESULT ${name}: neighbours forgotten $($pages -join ' ')"
+    # The server is away for a while and comes back.
+    Guest 'ip link set eth0 down' ; Start-Sleep -Seconds 12
+    Show-Numbers 'server away'
+    Guest "ip link set eth0 up; ip addr show dev eth0 | grep -q 'inet ' || ip addr add $($guest.Address)/20 dev eth0; ip route replace $hostAddress/32 dev eth0 src $source"
+    $pages = foreach ($i in 1..12) { Get-Page; Start-Sleep -Milliseconds 700 }
+    Note "  RESULT ${name}: server away and back $($pages -join ' ')"
+    Show-Numbers 'at the end'
+}
+
 function Measure-Connection([string]$name, [string]$server, [bool]$killSwitch, [bool]$routeBefore) {
     Note "== $name"
     $service = $null
     $extra = $null
     try {
         if ($routeBefore) { $extra = New-NetRoute -DestinationPrefix "$server/32" -InterfaceIndex $hostIndex -NextHop '0.0.0.0' -PolicyStore ActiveStore }
+        # Behind the gateway the server has to answer from the address it was asked at.
+        $source = if ($server -eq $behind) { $behind } else { $guest.Address }
+        Guest "ip route replace $hostAddress/32 dev eth0 src $source; ip route get $hostAddress" | ForEach-Object { Note "  guest: $_" }
         $service = Connect-Service
         $request = New-Activation $guest.Config $server $false $killSwitch $false
         $request.allowedIPAddressRanges = @(@{ address = '0.0.0.0'; range = 0; isIpv6 = $false }, @{ address = '::'; range = 0; isIpv6 = $true })
@@ -77,7 +96,8 @@ function Measure-Connection([string]$name, [string]$server, [bool]$killSwitch, [
         Note "  RESULT ${name}: pages $($pages -join ' ')"
         Show-Numbers 'after the pages'
         Show-Routes $server
-        if ($pages[-1] -or -not $script:alias) { return }
+        if ($pages[-1]) { Test-Later $name $server; return }
+        if (-not $script:alias) { return }
         # Each kind of copy goes, one after the other, until a page comes.
         $copies = @(Get-NetRoute -InterfaceAlias $alias -AddressFamily IPv4 | Where-Object { $_.DestinationPrefix -notmatch '^(127|224|255)\.' -and $_.DestinationPrefix -notin '0.0.0.0/0', "$($guest.Config.clientIp)/32" })
         $kinds = [ordered]@{
@@ -92,13 +112,13 @@ function Measure-Connection([string]$name, [string]$server, [bool]$killSwitch, [
             foreach ($i in 1..3) { if (Get-Page) { $isBack = $true; break } }
             Note "  RESULT ${name}: without ${kind}: page $isBack"
             Show-Numbers "without $kind"
-            if ($isBack) { break }
+            if ($isBack) { Test-Later "$name, without $kind" $server; break }
         }
     } catch { Note "  ERROR $($_.Exception.Message)" } finally {
         if ($service) { try { Send-Service $service @{ type = 'deactivate' } } catch { }; $null = Wait-TunnelGone; $service.Pipe.Dispose() }
         if ($extra) { $extra | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue }
         Note "  after: the server's own route is left: $([bool](Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue))"
-        (Guest 'grep -vi "key" /root/peer.log | tail -8') | ForEach-Object { Note "    peer: $_" }
+        (Guest 'grep -v "Junk\|decoder\|encryption\|sequential\|encoder" /root/peer.log | tail -12') | ForEach-Object { Note "    peer: $_" }
         Guest ': > /root/peer.log'
         Start-Sleep -Seconds 25
     }
@@ -117,8 +137,7 @@ if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceNam
 Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 3
 
-Measure-Connection 'same network' $guest.Address $false $false
-Measure-Connection 'same network, route before' $guest.Address $false $true
 Measure-Connection 'behind a gateway' $behind $false $false
-Measure-Connection 'same network, kill switch' $guest.Address $true $false
+Measure-Connection 'same network' $guest.Address $false $false
 Measure-Connection 'behind a gateway, kill switch' $behind $true $false
+Measure-Connection 'same network, route before' $guest.Address $false $true
