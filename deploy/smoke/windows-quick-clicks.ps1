@@ -256,11 +256,21 @@ try {
 
     $round = 'disconnect during a download'
     if (Connect-First $round) {
+        # Temporary: a new connection with and without the search for a proxy, one after another.
+        foreach ($proxy in $false, $true, $false, $true) {
+            $w = [System.Diagnostics.Stopwatch]::StartNew()
+            $h = New-Object System.Net.Http.HttpClientHandler; $h.UseProxy = $proxy
+            $c = New-Object System.Net.Http.HttpClient $h
+            try { $ok = $c.GetStringAsync($pageUrl).Result -eq $token } catch { $ok = $_.Exception.GetBaseException().Message }
+            Note "  MEASURE a page, search for a proxy ${proxy}: $ok after $([Math]::Round($w.Elapsed.TotalSeconds, 2)) s"
+        }
         # The bytes are counted outside the job: its last read can wait for long after the connection has gone.
         $flow = @{ bytes = 0; error = '' }
         $null = Start-ThreadJob -ArgumentList $pageUrl, $flow -ScriptBlock {
             param($url, $flow)
-            $client = New-Object System.Net.Http.HttpClient
+            # Without the search for a proxy: it asks the local network, which the kill switch blocks, and waits for seconds.
+            $handler = New-Object System.Net.Http.HttpClientHandler; $handler.UseProxy = $false
+            $client = New-Object System.Net.Http.HttpClient $handler
             try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $flow.bytes += $n } } catch { $flow.error = $_.Exception.GetBaseException().Message }
         }
         $started = [System.Diagnostics.Stopwatch]::StartNew()
