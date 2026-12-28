@@ -260,7 +260,9 @@ try {
         $flow = @{ bytes = 0; error = '' }
         $null = Start-ThreadJob -ArgumentList $pageUrl, $flow -ScriptBlock {
             param($url, $flow)
-            $client = New-Object System.Net.Http.HttpClient
+            # Without the search for a proxy: it asks the local network, which the kill switch blocks, and waits for seconds.
+            $handler = New-Object System.Net.Http.HttpClientHandler; $handler.UseProxy = $false
+            $client = New-Object System.Net.Http.HttpClient $handler
             try { $s = $client.GetStreamAsync("${url}big").Result; $buffer = New-Object byte[] 65536; while (($n = $s.Read($buffer, 0, $buffer.Length)) -gt 0) { $flow.bytes += $n } } catch { $flow.error = $_.Exception.GetBaseException().Message }
         }
         $started = [System.Diagnostics.Stopwatch]::StartNew()
