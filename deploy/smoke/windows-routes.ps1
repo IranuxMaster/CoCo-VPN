@@ -213,7 +213,9 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
     Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $behind"
     try {
         Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -Confirm:$false
-        $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1 -PolicyStore ActiveStore
+        # Stored, as an ordinary computer's is: when the tunnel's driver is installed for the first time, Windows restarts the
+        # guest's adapter, and a route that is only in memory is gone after that.
+        $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1
         if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
         New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value "$killSwitch".ToLowerInvariant() -Force | Out-Null
         Start-Sleep -Seconds 2
@@ -226,6 +228,7 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
         $isConnected = Wait-AppText $app 'Connected' 40
         Check $isConnected "${name}: the app connects"
         if (-not $isConnected) { throw 'the rest needs the connection' }
+        if ($Import) { Start-Sleep -Seconds 5 }   # the restart of the guest's adapter, see above
         Check (Test-Pages 20) "${name}: pages come through the tunnel"
         $toServer = @(Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)
         Note "  routes to exactly the server: $($toServer.Count), by the network adapter: $(@($toServer | Where-Object InterfaceIndex -eq $hostIndex).Count)"
