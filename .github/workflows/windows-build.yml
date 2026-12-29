@@ -83,7 +83,8 @@ jobs:
           fetch-depth: 1
 
       # OpenVPN-Windows below runs when something it tests has changed, and always when this workflow is started by hand or
-      # by a release. It also runs when the list of files cannot be read. The same goes for Another-Computer.
+      # by a release. It also runs when the list of files cannot be read. The same goes for Another-Computer and
+      # Server-Away.
       - name: Are the tests with a Linux guest needed?
         id: changes
         shell: bash
@@ -95,7 +96,7 @@ jobs:
           tested='openvpn|killswitch|vpnConnection|vpnProtocol|configuratorBase|^service/|^ipc/|^client/platforms/windows/'
           tested+='|^recipes/(openssl|tap-windows6)/|^deploy/smoke/windows-(tunnel|beside-amnezia|guest-setup)\.ps1|^deploy/smoke/stand-in/|^\.github/workflows/windows-build\.yml'
           routes='^service/|^client/(daemon|mozilla|platforms/windows)/|wireguard|awg|^recipes/wintun/'
-          routes+='|xray|tun2socks|^deploy/smoke/(windows-(tunnel|routes|guest-setup)\.ps1|openvpn-guest/guest\.ps1|tunnel-peer/)|^\.github/workflows/windows-build\.yml'
+          routes+='|xray|tun2socks|^deploy/smoke/(windows-(tunnel|tunnel-dll|routes|guest-setup)\.ps1|openvpn-guest/guest\.ps1|tunnel-peer/)|^\.github/workflows/windows-build\.yml'
           files=
           if [[ $EVENT == pull_request || $EVENT == push ]]; then
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$RANGE" --jq '.files[].filename') || files=
@@ -347,3 +348,48 @@ jobs:
         shell: pwsh
         run: |
           & .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes"
+
+  # The server is away for four minutes and comes back (windows-routes.ps1 -Away). Once with the tunnel as it is built, and once
+  # without the patch that ties its socket to the network adapter: patch 0003 has to do alone then, and the page may take longer.
+  Server-Away:
+    needs: Build-Windows
+    if: needs.Build-Windows.outputs.routes == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tunnel: [as-built, without-0002]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+
+      - name: Create the Linux guest
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part guest'
+
+      - name: Install the app
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part app'
+
+      - name: Build the tunnel without patch 0002
+        if: matrix.tunnel == 'without-0002'
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-tunnel-dll.ps1 -Without 0002'
+
+      - name: The server is away for four minutes
+        if: matrix.tunnel == 'as-built'
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes" -Away link, router'
+
+      - name: The server is away for four minutes, without patch 0002
+        if: matrix.tunnel == 'without-0002'
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes" -Away link -BackWithin 90'
