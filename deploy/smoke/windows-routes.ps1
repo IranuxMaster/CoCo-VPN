@@ -184,7 +184,10 @@ function Test-LongAway([string]$how, [bool]$killSwitch, [int]$seconds = 240) {
         if ($how -eq 'link') {
             Invoke-Linux 'touch /root/away; ip link set eth0 down'
             $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"while [ -e /root/away ]; do ip link set eth0 down; sleep 0.1; done`""
-        } else { Invoke-Linux "ip addr del $server/$length dev eth0" }
+        } else {
+            # The program is held as well: it would go on from the guest's other address, and the tunnel follows that.
+            Invoke-Linux "killall -STOP peer; ip addr del $server/$length dev eth0"
+        }
         Start-Sleep -Seconds 1
         $watch = [System.Diagnostics.Stopwatch]::StartNew()
         $state.Count = 0
@@ -195,7 +198,7 @@ function Test-LongAway([string]$how, [bool]$killSwitch, [int]$seconds = 240) {
             $seen = "Windows would use $(if (-not $byWindows) { 'nothing' } elseif ($byWindows.InterfaceIndex -eq $hostIndex) { "the network adapter, $($byWindows.DestinationPrefix)" } else { "adapter $($byWindows.InterfaceAlias), $($byWindows.DestinationPrefix)" })" +
                 "; neighbour $((Get-NetNeighbor -InterfaceIndex $hostIndex -IPAddress $server -ErrorAction SilentlyContinue).State)" +
                 "; exact routes $(@(Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Protocol)/$($_.RouteMetric)" }) -join ' ')" +
-                "; $([Math]::Floor($sent / 5MB) * 5) MB or more sent"
+                "; $(@(5, 100, 1000, 5000 | Where-Object { $sent -ge $_ * 1MB }) + 0 | Measure-Object -Maximum | Select-Object -ExpandProperty Maximum) MB or more sent"
             if ($seen -ne $lastSeen) { Note ('  {0,4:n0} s: {1}' -f $watch.Elapsed.TotalSeconds, $seen); $lastSeen = $seen }
             Start-Sleep -Milliseconds 500
         }
@@ -203,6 +206,7 @@ function Test-LongAway([string]$how, [bool]$killSwitch, [int]$seconds = 240) {
         $count = $state.Count
         if ($how -eq 'link') { Invoke-Linux "rm /root/away; sleep 0.5; ip link set eth0 up; ip route replace default via $hostAddress" } else { Invoke-Linux "ip addr add $server/$length dev eth0" }
         Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $server"
+        if ($how -ne 'link') { Invoke-Linux 'killall -CONT peer' }
         $watch.Restart()
         while ($state.Count -eq $count -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
         Note ('  a page {0:n1} s after the server came back: {1}' -f $watch.Elapsed.TotalSeconds, ($state.Count -gt $count))

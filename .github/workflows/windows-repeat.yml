@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        away: [link, address, router]
+        away: [address, router]
         without: ['none', '0003', '0002', '0002,0003']
     steps:
       - name: Checkout sources

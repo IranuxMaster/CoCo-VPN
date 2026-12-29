@@ -1,4 +1,4 @@
---- a/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket.go
+--- /dev/null
 +++ b/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket.go
 @@ -0,0 +1,67 @@
 +/* SPDX-License-Identifier: MIT
@@ -68,7 +68,7 @@
 +	server, err := netip.ParseAddrPort(endpoint.DstToString())
 +	return err == nil && server.Port() == binary.BigEndian.Uint16(packet[header+2:])
 +}
---- a/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket_test.go
+--- /dev/null
 +++ b/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket_test.go
 @@ -0,0 +1,77 @@
 +/* SPDX-License-Identifier: MIT
