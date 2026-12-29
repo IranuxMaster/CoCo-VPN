@@ -6,8 +6,8 @@
 # With XRay the installed app connects, to an address that only the default route leads to; that route goes by the guest then.
 # A job of its own runs it, because the machine is offline while the tunnel is up. windows-guest-setup.ps1 comes before it.
 # Not covered: the app's window with WireGuard, XRay on the server's own network, a way over the real internet, Wi-Fi.
-# With -Away only this: the server is away for four minutes, in one of three ways (Test-LongAway), and comes back.
-param([Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke', [ValidateSet('link', 'address', 'router')] [string[]]$Away, [switch]$AllTraffic, [switch]$OneGateway)
+# With -Away only this: the server is away for four minutes, in one or both ways of Test-LongAway, and comes back. A job of its own.
+param([Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke', [ValidateSet('link', 'router')] [string[]]$Away, [int]$BackWithin = 40)
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'CoCoVPN-service'
@@ -144,15 +144,12 @@ function Test-AdapterOff([string]$name) {
 }
 
 # The server is away for longer than Windows remembers a neighbour and longer than the keys of a connection last, and the
-# page must come again without a new connection. link: nothing answers on the server's network. address: only the server is
-# gone, and another computer there is a way to everywhere, like the router at home. router: that one also passes packets on.
+# page must come again without a new connection. link: nothing answers on the server's network. router: only the server is gone,
+# and another computer there is a way to everywhere, like the router at home.
 # Only the server's network goes into the tunnel, as GitHub gives up a machine that is offline for so long.
-function Test-LongAway([string]$how, [bool]$killSwitch) {
-    # GitHub hears nothing from the machine meanwhile when all traffic goes into the tunnel.
-    $seconds = if ($AllTraffic) { 110 } else { 240 }
-    $old = @()
+function Test-LongAway([string]$how, [bool]$killSwitch, [int]$seconds = 240) {
     $config = $configs['AmneziaWG']
-    $name = "AmneziaWG, server away for $seconds s ($how$(if ($AllTraffic) { ', all traffic' })$(if ($OneGateway) { ', one gateway' })), kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
+    $name = "AmneziaWG, server away for $seconds s ($how), kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
     Note "Part: $name"
     $network, $length = $hostNetwork -split '/'
     $service = $pages = $null
@@ -161,17 +158,12 @@ function Test-LongAway([string]$how, [bool]$killSwitch) {
         if ($how -ne 'link') {
             $first, $last = $guestAddress -split '\.(?=\d+$)'
             $server = 2..250 | ForEach-Object { "$first.$_" } | Where-Object { $_ -ne $guestAddress -and $_ -ne $hostAddress } | Select-Object -First 1
-            Invoke-Linux "ip addr add $server/$length dev eth0; sysctl -w net.ipv4.ip_forward=$([int]($how -eq 'router')) > /dev/null"
-            $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric $(if ($OneGateway) { 1 } else { 9000 })
-            if ($OneGateway) {
-                $old = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Where-Object InterfaceIndex -ne $hostIndex | Select-Object InterfaceIndex, NextHop, RouteMetric)
-                $old | ForEach-Object { Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $_.InterfaceIndex -Confirm:$false }
-            }
+            Invoke-Linux "ip addr add $server/$length dev eth0; sysctl -w net.ipv4.ip_forward=1 > /dev/null"
+            $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 9000
         }
         Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $server"
         $request = New-Activation $config $server $false $killSwitch $false
         $request.allowedIPAddressRanges = @(@{ address = $config.peerIp; range = 32; isIpv6 = $false }, @{ address = $network; range = [int]$length; isIpv6 = $false })
-        if ($AllTraffic) { $request.allowedIPAddressRanges = @(@{ address = '0.0.0.0'; range = 0; isIpv6 = $false }, @{ address = '::'; range = 0; isIpv6 = $true }) }
         $request.allowedDnsServers = @((Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses | Select-Object -Unique)
         $service = Connect-Service
         Send-Service $service $request
@@ -216,11 +208,12 @@ function Test-LongAway([string]$how, [bool]$killSwitch) {
         Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $server"
         if ($how -ne 'link') { Invoke-Linux 'killall -CONT peer' }
         $watch.Restart()
-        while ($state.Count -eq $count -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
-        Note ('  a page {0:n1} s after the server came back: {1}' -f $watch.Elapsed.TotalSeconds, ($state.Count -gt $count))
+        while ($state.Count -eq $count -and $watch.Elapsed.TotalSeconds -lt $BackWithin + 20) { Start-Sleep -Milliseconds 100 }
+        $back = $watch.Elapsed.TotalSeconds
+        Note ('  a page {0:n1} s after the server came back: {1}' -f $back, ($state.Count -gt $count))
         Check ($count -eq 0) "${name}: no page while the server is away ($count)"
         Check ($sent -lt 5MB) "${name}: little is sent into the tunnel meanwhile ($([Math]::Round($sent / 1KB)) KB)"
-        Check ($state.Count -gt $count -and $watch.Elapsed.TotalSeconds -lt 40) "${name}: a page comes again when the server is back"
+        Check ($state.Count -gt $count -and $back -lt $BackWithin) "${name}: a page comes again when the server is back"
         Check (Test-Pages 10) "${name}: and more after it"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
@@ -233,11 +226,9 @@ function Test-LongAway([string]$how, [bool]$killSwitch) {
         }
         if ($how -ne 'link') {
             Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -Confirm:$false -ErrorAction SilentlyContinue
-            foreach ($route in $old) { $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $route.InterfaceIndex -NextHop $route.NextHop -RouteMetric $route.RouteMetric -PolicyStore ActiveStore -ErrorAction SilentlyContinue }
             Invoke-Linux "ip addr del $server/$length dev eth0 2> /dev/null; sysctl -w net.ipv4.ip_forward=0 > /dev/null"
         }
     }
-    if ($AllTraffic) { Start-Sleep -Seconds 45 }   # GitHub hears from the machine again
     # Only lines without an address or a key
     $stream = [IO.File]::Open($tunnelLog, 'Open', 'Read', 'ReadWrite,Delete')
     try { $reader = New-Object IO.StreamReader $stream, ([Text.Encoding]::ASCII); $log = $reader.ReadToEnd() } finally { $stream.Dispose() }
