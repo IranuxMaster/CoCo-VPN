@@ -6,7 +6,8 @@
 # With XRay the installed app connects, to an address that only the default route leads to; that route goes by the guest then.
 # A job of its own runs it, because the machine is offline while the tunnel is up. windows-guest-setup.ps1 comes before it.
 # Not covered: the app's window with WireGuard, XRay on the server's own network, a way over the real internet, Wi-Fi.
-param([Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
+# With -Away only this: the server is away for four minutes, in one of three ways (Test-LongAway), and comes back.
+param([Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke', [ValidateSet('link', 'address', 'router')] [string[]]$Away)
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'CoCoVPN-service'
@@ -142,6 +143,94 @@ function Test-AdapterOff([string]$name) {
     Check (Test-Pages 40) "${name}: pages come again when the adapter is back"
 }
 
+# The server is away for longer than Windows remembers a neighbour and longer than the keys of a connection last, and the
+# page must come again without a new connection. link: nothing answers on the server's network. address: only the server is
+# gone, and another computer there is a way to everywhere, like the router at home. router: that one also passes packets on.
+# Only the server's network goes into the tunnel, as GitHub gives up a machine that is offline for so long.
+function Test-LongAway([string]$how, [bool]$killSwitch, [int]$seconds = 240) {
+    $config = $configs['AmneziaWG']
+    $name = "AmneziaWG, server away for $seconds s ($how), kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
+    Note "Part: $name"
+    $network, $length = $hostNetwork -split '/'
+    $service = $pages = $null
+    $server = $guestAddress
+    try {
+        if ($how -ne 'link') {
+            $first, $last = $guestAddress -split '\.(?=\d+$)'
+            $server = 2..250 | ForEach-Object { "$first.$_" } | Where-Object { $_ -ne $guestAddress -and $_ -ne $hostAddress } | Select-Object -First 1
+            Invoke-Linux "ip addr add $server/$length dev eth0; sysctl -w net.ipv4.ip_forward=$([int]($how -eq 'router')) > /dev/null"
+            $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 9000
+        }
+        Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $server"
+        $request = New-Activation $config $server $false $killSwitch $false
+        $request.allowedIPAddressRanges = @(@{ address = $config.peerIp; range = 32; isIpv6 = $false }, @{ address = $network; range = [int]$length; isIpv6 = $false })
+        $request.allowedDnsServers = @((Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses | Select-Object -Unique)
+        $service = Connect-Service
+        Send-Service $service $request
+        Check ((Wait-Service $service @('connected', 'disconnected', 'backendFailure', 'activationFailed')).type -eq 'connected') "${name}: the service reports a connection"
+        Start-Sleep -Seconds 2
+        Check (Test-Pages 20) "${name}: pages come through the tunnel"
+
+        # Somebody goes on using the connection.
+        $state = [hashtable]::Synchronized(@{ Stop = $false; Count = 0 })
+        $pages = Start-ThreadJob -ArgumentList $state, $config.peerIp, $config.token -ScriptBlock {
+            param($state, $ip, $token)
+            while (-not $state.Stop) {
+                try { if ([string](Invoke-WebRequest "http://$ip/" -TimeoutSec 3 -NoProxy).Content -eq $token) { $state.Count++ } } catch { }
+                Start-Sleep -Milliseconds 200
+            }
+        }
+        $before = (Get-NetAdapterStatistics -Name $appName).SentBytes
+        if ($how -eq 'link') {
+            Invoke-Linux 'touch /root/away; ip link set eth0 down'
+            $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"while [ -e /root/away ]; do ip link set eth0 down; sleep 0.1; done`""
+        } else { Invoke-Linux "ip addr del $server/$length dev eth0" }
+        Start-Sleep -Seconds 1
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $state.Count = 0
+        $lastSeen = ''
+        while ($watch.Elapsed.TotalSeconds -lt $seconds) {
+            $sent = (Get-NetAdapterStatistics -Name $appName).SentBytes - $before
+            $byWindows = @(Find-NetRoute -RemoteIPAddress $server -ErrorAction SilentlyContinue)[1]
+            $seen = "Windows would use $(if (-not $byWindows) { 'nothing' } elseif ($byWindows.InterfaceIndex -eq $hostIndex) { "the network adapter, $($byWindows.DestinationPrefix)" } else { "adapter $($byWindows.InterfaceAlias), $($byWindows.DestinationPrefix)" })" +
+                "; neighbour $((Get-NetNeighbor -InterfaceIndex $hostIndex -IPAddress $server -ErrorAction SilentlyContinue).State)" +
+                "; exact routes $(@(Get-NetRoute -DestinationPrefix "$server/32" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Protocol)/$($_.RouteMetric)" }) -join ' ')" +
+                "; $([Math]::Floor($sent / 5MB) * 5) MB or more sent"
+            if ($seen -ne $lastSeen) { Note ('  {0,4:n0} s: {1}' -f $watch.Elapsed.TotalSeconds, $seen); $lastSeen = $seen }
+            Start-Sleep -Milliseconds 500
+        }
+        $sent = (Get-NetAdapterStatistics -Name $appName).SentBytes - $before
+        $count = $state.Count
+        if ($how -eq 'link') { Invoke-Linux "rm /root/away; sleep 0.5; ip link set eth0 up; ip route replace default via $hostAddress" } else { Invoke-Linux "ip addr add $server/$length dev eth0" }
+        Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $server"
+        $watch.Restart()
+        while ($state.Count -eq $count -and $watch.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 100 }
+        Note ('  a page {0:n1} s after the server came back: {1}' -f $watch.Elapsed.TotalSeconds, ($state.Count -gt $count))
+        Check ($count -eq 0) "${name}: no page while the server is away ($count)"
+        Check ($sent -lt 5MB) "${name}: little is sent into the tunnel meanwhile ($([Math]::Round($sent / 1KB)) KB)"
+        Check ($state.Count -gt $count -and $watch.Elapsed.TotalSeconds -lt 40) "${name}: a page comes again when the server is back"
+        Check (Test-Pages 10) "${name}: and more after it"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        if ($pages) { $state.Stop = $true; $pages | Wait-Job -Timeout 10 | Remove-Job -Force }
+        if ($service) {
+            try { Send-Service $service @{ type = 'deactivate' } } catch { Note "  $($_.Exception.Message)" }
+            Check (Wait-TunnelGone) "${name}: disconnecting removes the tunnel"
+            $service.Pipe.Dispose()
+        }
+        if ($how -ne 'link') {
+            Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -Confirm:$false -ErrorAction SilentlyContinue
+            Invoke-Linux "ip addr del $server/$length dev eth0 2> /dev/null; sysctl -w net.ipv4.ip_forward=0 > /dev/null"
+        }
+    }
+    # Only lines without an address or a key
+    $stream = [IO.File]::Open($tunnelLog, 'Open', 'Read', 'ReadWrite,Delete')
+    try { $reader = New-Object IO.StreamReader $stream, ([Text.Encoding]::ASCII); $log = $reader.ReadToEnd() } finally { $stream.Dispose() }
+    [regex]::Matches($log, '(Binding the|Unable to (bind|read|follow)|A packet of the tunnel|Routine: receive incoming \w+ - stopped)[\x20-\x7e]*').Value |
+        Group-Object | ForEach-Object { Note "  tunnel, $($_.Count) times so far: $($_.Name)" }
+}
+
 function Test-Internet { try { (Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 5 -NoProxy).Content -match 'Microsoft Connect Test' } catch { $false } }
 
 function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [string]$protocol = 'AmneziaWG', [switch]$RouteLeft, [switch]$AdapterOff, [switch]$OnlyList) {
@@ -259,24 +348,28 @@ try {
     $hostAddress, $hostIndex, $hostNetwork = $found[0].IPAddress, $found[0].InterfaceIndex, $found[1].DestinationPrefix
     Note "  the server is at $guestAddress, Windows beside it at $hostAddress in $hostNetwork"
 
-    Test-Server 'same network' $guestAddress $true
-    Test-Server 'same network' $guestAddress $false
-    Test-Server 'same network, route left' $guestAddress $true -RouteLeft
-    Test-Server 'same network' $guestAddress $true 'WireGuard'
-    Test-Server 'same network' $guestAddress $false 'WireGuard'
-    Test-Server 'same network, only a list in the tunnel' $guestAddress $false -OnlyList
-    Test-Server 'same network, adapter off and on' $guestAddress $true -AdapterOff
-    # The range, not the single address: with a route to exactly that address the service would need none of its own.
-    $null = New-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -NextHop $guestAddress -PolicyStore ActiveStore
-    Test-Server 'behind a gateway' $behind $true
-    Test-Server 'behind a gateway' $behind $false
-    Test-Server 'behind a gateway' $behind $true 'WireGuard'
-    Test-Server 'behind a gateway' $behind $false 'WireGuard'
+    if ($Away) {
+        foreach ($how in $Away) { foreach ($killSwitch in $true, $false) { Test-LongAway $how $killSwitch } }
+    } else {
+        Test-Server 'same network' $guestAddress $true
+        Test-Server 'same network' $guestAddress $false
+        Test-Server 'same network, route left' $guestAddress $true -RouteLeft
+        Test-Server 'same network' $guestAddress $true 'WireGuard'
+        Test-Server 'same network' $guestAddress $false 'WireGuard'
+        Test-Server 'same network, only a list in the tunnel' $guestAddress $false -OnlyList
+        Test-Server 'same network, adapter off and on' $guestAddress $true -AdapterOff
+        # The range, not the single address: with a route to exactly that address the service would need none of its own.
+        $null = New-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -NextHop $guestAddress -PolicyStore ActiveStore
+        Test-Server 'behind a gateway' $behind $true
+        Test-Server 'behind a gateway' $behind $false
+        Test-Server 'behind a gateway' $behind $true 'WireGuard'
+        Test-Server 'behind a gateway' $behind $false 'WireGuard'
 
-    Remove-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -Confirm:$false
-    $config = Start-GuestXray
-    Test-XrayServer $true -Import
-    Test-XrayServer $false
+        Remove-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -Confirm:$false
+        $config = Start-GuestXray
+        Test-XrayServer $true -Import
+        Test-XrayServer $false
+    }
 } catch {
     Check $false "stopped: $($_.Exception.Message)"
 } finally {

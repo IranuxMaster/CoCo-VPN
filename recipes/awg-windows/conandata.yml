@@ -2,3 +2,4 @@
 patches:
   - patch_file: "patches/0001-keep-receiving-after-a-reset.patch"
   - patch_file: "patches/0002-tie-the-socket-to-the-servers-interface.patch"
+  - patch_file: "patches/0003-never-send-an-own-packet-again.patch"
