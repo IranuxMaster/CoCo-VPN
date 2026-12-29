@@ -1,0 +1,175 @@
+--- /dev/null
++++ b/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket.go
+@@ -0,0 +1,67 @@
++/* SPDX-License-Identifier: MIT
++ *
++ * Copyright (C) 2017-2025 WireGuard LLC. All Rights Reserved.
++ * Added for CoCo VPN.
++ */
++
++package device
++
++import (
++	"encoding/binary"
++	"net/netip"
++
++	"golang.org/x/net/ipv4"
++	"golang.org/x/net/ipv6"
++)
++
++const (
++	protocolUDP      = 17
++	protocolFragment = 44
++)
++
++// isOwnPacket tells whether a packet that was read from the tunnel's adapter is
++// one that this tunnel has sent to the server itself: UDP to the address and
++// port of the server, or a fragment to that address, which need not show a port.
++// Such a packet belongs on the network adapter and is never sent again.
++func (peer *Peer) isOwnPacket(packet []byte) bool {
++	var destination netip.Addr
++	var isFragment bool
++	var protocol byte
++	var header int
++	switch packet[0] >> 4 {
++	case 4:
++		if len(packet) < ipv4.HeaderLen {
++			return false
++		}
++		destination = netip.AddrFrom4([4]byte(packet[IPv4offsetDst:]))
++		// The bit for "more fragments", and the offset
++		isFragment = binary.BigEndian.Uint16(packet[6:])&0x3fff != 0
++		protocol = packet[9]
++		header = int(packet[0]&0x0f) * 4
++	case 6:
++		if len(packet) < ipv6.HeaderLen {
++			return false
++		}
++		destination = netip.AddrFrom16([16]byte(packet[IPv6offsetDst:]))
++		protocol = packet[6]
++		isFragment = protocol == protocolFragment
++		header = ipv6.HeaderLen
++	default:
++		return false
++	}
++	if !isFragment && (protocol != protocolUDP || len(packet) < header+4) {
++		return false
++	}
++
++	peer.endpoint.Lock()
++	endpoint := peer.endpoint.val
++	peer.endpoint.Unlock()
++	if endpoint == nil || endpoint.DstIP().Unmap().WithZone("") != destination {
++		return false
++	}
++	if isFragment {
++		return true
++	}
++	server, err := netip.ParseAddrPort(endpoint.DstToString())
++	return err == nil && server.Port() == binary.BigEndian.Uint16(packet[header+2:])
++}
+--- /dev/null
++++ b/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/ownpacket_test.go
+@@ -0,0 +1,77 @@
++/* SPDX-License-Identifier: MIT
++ *
++ * Added for CoCo VPN.
++ */
++
++package device
++
++import (
++	"encoding/binary"
++	"net/netip"
++	"testing"
++)
++
++type testEndpoint struct{ netip.AddrPort }
++
++func (e testEndpoint) ClearSrc()           {}
++func (e testEndpoint) SrcToString() string { return "" }
++func (e testEndpoint) DstToString() string { return e.String() }
++func (e testEndpoint) DstToBytes() []byte  { return nil }
++func (e testEndpoint) DstIP() netip.Addr   { return e.Addr() }
++func (e testEndpoint) SrcIP() netip.Addr   { return netip.Addr{} }
++
++// testPacket has the header of IPv4 with 4 bytes of options, so that the ports are not at a fixed place.
++func testPacket(to string, protocol byte, fragment uint16) []byte {
++	server := netip.MustParseAddrPort(to)
++	if server.Addr().Is4() {
++		packet := make([]byte, 24+8)
++		packet[0] = 0x46
++		binary.BigEndian.PutUint16(packet[6:], fragment)
++		packet[9] = protocol
++		copy(packet[IPv4offsetDst:], server.Addr().AsSlice())
++		binary.BigEndian.PutUint16(packet[24+2:], server.Port())
++		return packet
++	}
++	packet := make([]byte, 40+8)
++	packet[0] = 0x60
++	packet[6] = protocol
++	copy(packet[IPv6offsetDst:], server.Addr().AsSlice())
++	binary.BigEndian.PutUint16(packet[40+2:], server.Port())
++	return packet
++}
++
++func TestIsOwnPacket(t *testing.T) {
++	const v4, v6 = "192.0.2.1:51820", "[2001:db8::1]:51820"
++	for _, test := range []struct {
++		name, server string
++		packet       []byte
++		want         bool
++	}{
++		{"to the server", v4, testPacket(v4, 17, 0), true},
++		{"to the server, not to be split", v4, testPacket(v4, 17, 0x4000), true},
++		{"another port", v4, testPacket("192.0.2.1:53", 17, 0), false},
++		{"another address", v4, testPacket("192.0.2.2:51820", 17, 0), false},
++		{"TCP", v4, testPacket(v4, 6, 0), false},
++		{"first fragment", v4, testPacket(v4, 17, 0x2000), true},
++		{"later fragment, no port", v4, testPacket("192.0.2.1:7", 17, 185), true},
++		{"fragment to another address", v4, testPacket("192.0.2.2:51820", 17, 185), false},
++		{"cut before the port", v4, testPacket(v4, 17, 0)[:26], false},
++		{"cut in the header", v4, testPacket(v4, 17, 0)[:12], false},
++		{"IPv6 to the server", v6, testPacket(v6, 17, 0), true},
++		{"IPv6, another port", v6, testPacket("[2001:db8::1]:53", 17, 0), false},
++		{"IPv6, another address", v6, testPacket("[2001:db8::2]:51820", 17, 0), false},
++		{"IPv6 fragment", v6, testPacket(v6, 44, 0), true},
++		{"IPv6, cut", v6, testPacket(v6, 17, 0)[:30], false},
++		{"IPv4 with a server on IPv6", v6, testPacket(v4, 17, 0), false},
++		{"server as an IPv4 address in IPv6", "[::ffff:192.0.2.1]:51820", testPacket(v4, 17, 0), true},
++	} {
++		peer := &Peer{}
++		peer.endpoint.val = testEndpoint{netip.MustParseAddrPort(test.server)}
++		if got := peer.isOwnPacket(test.packet); got != test.want {
++			t.Errorf("%s: %v, not %v", test.name, got, test.want)
++		}
++	}
++	if (&Peer{}).isOwnPacket(testPacket(v4, 17, 0)) {
++		t.Error("without a server there is no packet to it")
++	}
++}
+--- a/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/send.go
++++ b/vendor/github.com/amnezia-vpn/amneziawg-go/v3/device/send.go
+@@ -316,6 +316,8 @@
+ 		elemsByPeer = make(map[*Peer]*QueueOutboundElementsContainer, batchSize)
+ 		count       = 0
+ 		sizes       = make([]int, batchSize)
++
++		ownPacketSeen bool
+ 	)
+ 
+ 	for i := range elems {
+@@ -371,6 +373,13 @@
+ 			if peer == nil {
+ 				continue
+ 			}
++			if peer.isOwnPacket(elem.packet) {
++				if !ownPacketSeen {
++					ownPacketSeen = true
++					device.log.Errorf("A packet of the tunnel itself came back to it, and is not sent again")
++				}
++				continue
++			}
+ 			elemsForPeer, ok := elemsByPeer[peer]
+ 			if !ok {
+ 				elemsForPeer = device.GetOutboundElementsContainer()
