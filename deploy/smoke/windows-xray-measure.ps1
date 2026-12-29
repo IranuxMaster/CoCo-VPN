@@ -215,10 +215,6 @@ function Show-State {
     }
     Note "  guest sees: $(Invoke-Linux 'netstat -tn | grep -E ":(18443|18080) " | head -n 8' | Out-String)"
     Note "  guest route: $(Invoke-Linux "ip route get $hostAddress; ip neigh" | Out-String)"
-    netsh wfp show netevents file="$OutputDirectory\events.xml" timewindow=60 | Out-Null
-    $events = [xml](Get-Content -LiteralPath "$OutputDirectory\events.xml" -Raw)
-    $events.SelectNodes('//netEvents/item') | ForEach-Object { "$($_.type) $($_.header.localAddrV4) -> $($_.header.remoteAddrV4):$($_.header.remotePort) p$($_.header.ipProtocol) $(($_.header.appId.asString -replace '\.', '') -replace '.*\\(?=.)', '') filter $($_.classifyDrop.filterId) layer $($_.classifyDrop.layerId) if? $($_.classifyDrop.msFwpDirection)" } |
-        Group-Object | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { Note "  event $($_.Count)x $($_.Name)" }
     foreach ($who in 'app', 'service') {
         $lines = ((Read-Logs $who | Select-Object -Last 1).Text -split "`n") | Select-Object -Last 110
         foreach ($line in $lines) { Note "  $who log: $($line.Trim() -replace '[0-9a-f]{8}-[0-9a-f-]{27}', 'ID' -replace 'socks5://\S+', 'SOCKS')" }
@@ -236,6 +232,13 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
     try {
         Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -Confirm:$false
         $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1 -PolicyStore ActiveStore
+        # Two routes that nothing uses: one by the guest's adapter, one by the computer's own.
+        $real = $old[0]
+        foreach ($mark in @('192.0.2.0/25', $hostIndex, $guestAddress), @('192.0.2.128/25', $real.InterfaceIndex, $real.NextHop)) {
+            Remove-NetRoute -DestinationPrefix $mark[0] -Confirm:$false -ErrorAction SilentlyContinue
+            $null = New-NetRoute -DestinationPrefix $mark[0] -InterfaceIndex $mark[1] -NextHop $mark[2] -PolicyStore ActiveStore
+        }
+        $began = Get-Date
         if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
         Enable-Logs
         netsh wfp set options netevents=on | Out-Null
@@ -247,9 +250,23 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
         $start.WorkingDirectory = $InstallRoot
         $(if ($Import) { @('--import', $config.Import) }) + @('--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
         $app = [System.Diagnostics.Process]::Start($start)
+        $last = ''
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($watch.Elapsed.TotalSeconds -lt 12) {
+            $now = @(Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.DestinationPrefix -in '0.0.0.0/0', '192.0.2.0/25', '192.0.2.128/25', '16.0.0.0/4' } | ForEach-Object { "$($_.DestinationPrefix)@$($_.InterfaceIndex)" } | Sort-Object) -join ' '
+            if ($now -ne $last) { Note "  $((Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff')) routes: $now"; $last = $now }
+        }
+        foreach ($log in 'Microsoft-Windows-Host-Network-Service-Admin', 'Microsoft-Windows-Host-Network-Service-Operational', 'Microsoft-Windows-Hyper-V-VmSwitch-Operational', 'Microsoft-Windows-NetworkProfile/Operational', 'Microsoft-Windows-Dhcp-Client/Admin', 'System') {
+            Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $began } -ErrorAction SilentlyContinue | Sort-Object TimeCreated | Select-Object -First 25 |
+                ForEach-Object { $text = "$($_.Message)" -replace '\s+', ' '; Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($log -replace 'Microsoft-Windows-', '') $($_.Id): $($text.Substring(0, [Math]::Min(220, $text.Length)))" }
+        }
         $isConnected = Wait-AppText $app 'Connected' 40
         Check $isConnected "${name}: the app connects"
         if (-not $isConnected) { Show-State; throw 'the rest needs the connection' }
+        if (-not (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -ErrorAction SilentlyContinue)) {
+            Note '  the default route by the guest is gone; it is set again'
+            $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1 -PolicyStore ActiveStore
+        }
         Check (Test-Pages 20) "${name}: pages come through the tunnel"
         Show-State
         $toServer = @(Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)

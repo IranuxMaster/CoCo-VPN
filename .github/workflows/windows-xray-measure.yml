@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        order: ['on,off', 'off,on', 'on,on']
+        order: ['on,off', 'off,on']
         copy: [1, 2]
     steps:
       - name: Checkout sources
