@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         env:
           WITHOUT: ${{ matrix.without }}
-        run: '& .\deploy\smoke\build-tunnel.ps1 -Without ($env:WITHOUT -split ",")'
+        run: '& .\deploy\smoke\windows-tunnel-dll.ps1 -Without ($env:WITHOUT -split ",")'
 
       - name: The server goes away for longer
         shell: pwsh
