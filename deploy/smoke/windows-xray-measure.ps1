@@ -231,7 +231,7 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
     Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $behind"
     try {
         Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -Confirm:$false
-        $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1 -PolicyStore ActiveStore
+        $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1
         # Two routes that nothing uses: one by the guest's adapter, one by the computer's own.
         $real = $old[0]
         foreach ($mark in @('192.0.2.0/25', $hostIndex, $guestAddress), @('192.0.2.128/25', $real.InterfaceIndex, $real.NextHop)) {
@@ -263,10 +263,6 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
         $isConnected = Wait-AppText $app 'Connected' 40
         Check $isConnected "${name}: the app connects"
         if (-not $isConnected) { Show-State; throw 'the rest needs the connection' }
-        if (-not (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -ErrorAction SilentlyContinue)) {
-            Note '  the default route by the guest is gone; it is set again'
-            $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1 -PolicyStore ActiveStore
-        }
         Check (Test-Pages 20) "${name}: pages come through the tunnel"
         Show-State
         $toServer = @(Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)
