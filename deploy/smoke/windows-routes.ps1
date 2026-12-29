@@ -225,21 +225,23 @@ function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
         $app = [System.Diagnostics.Process]::Start($start)
         $isConnected = Wait-AppText $app 'Connected' 40
         Check $isConnected "${name}: the app connects"
+        if (-not $isConnected) { throw 'the rest needs the connection' }
         Check (Test-Pages 20) "${name}: pages come through the tunnel"
         $toServer = @(Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)
+        Note "  routes to exactly the server: $($toServer.Count), by the network adapter: $(@($toServer | Where-Object InterfaceIndex -eq $hostIndex).Count)"
         Check (-not @($toServer | Where-Object InterfaceIndex -ne $hostIndex)) "${name}: no route leads to the server through the tunnel"
         Remove-NetNeighbor -InterfaceIndex $hostIndex -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
         Check (Test-Pages 10) "${name}: pages also come after Windows has forgotten its neighbours"
-        if ($isConnected) { Check (Invoke-AppButton $app 'Connected') "${name}: the button disconnects" }
+        Check (Invoke-AppButton $app 'Connected') "${name}: the button disconnects"
         for ($i = 0; $i -lt 40 -and (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
         Check (-not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue)) "${name}: disconnecting ends the tunnel"
         Check (-not (Test-Page)) "${name}: then no page comes any more"
     } catch {
         Check $false "${name}: $($_.Exception.Message)"
     } finally {
-        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit(5000) | Out-Null }
         Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -Confirm:$false -ErrorAction SilentlyContinue
         foreach ($route in $old) { $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $route.InterfaceIndex -NextHop $route.NextHop -RouteMetric $route.RouteMetric -PolicyStore ActiveStore -ErrorAction SilentlyContinue }
+        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit(5000) | Out-Null }
     }
     $isOnline = $false
     foreach ($i in 1..10) { if (Test-Internet) { $isOnline = $true; break }; Start-Sleep -Seconds 1 }

@@ -1,5 +1,5 @@
 # What the tests with a Linux guest need before they connect: the guest, and the installed app. Each is a step of its own in
-# the workflow, so that the times of the steps say where a machine stopped that sends no log any more.
+# the workflow, so that the times of the steps show how far a job came.
 param([Parameter(Mandatory)] [ValidateSet('guest', 'app')] [string]$Part, [string]$InstallerDirectory = 'installer', [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
 
