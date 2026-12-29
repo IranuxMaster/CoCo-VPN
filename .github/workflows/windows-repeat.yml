@@ -1,0 +1,50 @@
+name: Windows OpenVPN round, repeated
+
+# For measuring only, not for main: the OpenVPN job of windows-build.yml, once on each machine, with an installer that is there already.
+on:
+  pull_request:
+    paths: ['.github/workflows/windows-repeat.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The Windows run of main at f957c12
+  BUILD_RUN: '52423019802'
+
+jobs:
+  Repeat:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      # Leaves machines for other work
+      max-parallel: 12
+      matrix:
+        # Two more than needed, in case a machine is lost while the guest is made
+        copy: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Get the installer
+        uses: actions/download-artifact@v8
+        with:
+          pattern: 'CoCoVPN_*_windows_x64.exe'
+          path: installer
+          merge-multiple: true
+          run-id: ${{ env.BUILD_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Create the Linux guest
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part guest'
+
+      - name: Install the app
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-guest-setup.ps1 -Part app'
+
+      - name: Data through OpenVPN
+        shell: pwsh
+        run: '& .\deploy\smoke\windows-openvpn.ps1 -OutputDirectory "$env:RUNNER_TEMP\openvpn"'
