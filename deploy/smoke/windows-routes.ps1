@@ -1,17 +1,20 @@
-# Data through AmneziaWG and WireGuard from a server that is another computer: a small Linux guest (openvpn-guest/guest.ps1) in which
-# tunnel-peer/ runs. The service gets all traffic, as from the app, and connects to the guest's own address, on a network this
-# computer is attached to, and to an address behind the guest, which is then the gateway; each with the kill switch on and off.
+# Data through AmneziaWG, WireGuard and XRay from a server that is another computer: a small Linux guest (openvpn-guest/guest.ps1)
+# in which tunnel-peer/ runs. The service gets all traffic, as from the app, and connects to the guest's own address, on a network
+# this computer is attached to, and to an address behind the guest, which is then the gateway; each with the kill switch on and off.
 # Then the server goes away for 45 s and comes back, while Windows stays attached to its network. Once the adapter that leads
 # to the server is switched off and on instead, and once only a list of networks goes into the tunnel, the server's among them.
-# A job of its own runs it, because the machine is offline while the tunnel is up.
-# Not covered: the app's window, a way over the real internet, Wi-Fi, IPv6.
-param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
+# With XRay the installed app connects, to an address that only the default route leads to; that route goes by the guest then.
+# A job of its own runs it, because the machine is offline while the tunnel is up. windows-guest-setup.ps1 comes before it.
+# Not covered: the app's window with WireGuard, XRay on the server's own network, a way over the real internet, Wi-Fi.
+param([Parameter(Mandatory)] [string]$OutputDirectory, [string]$InstallRoot = 'C:\CoCo VPN smoke')
 $ErrorActionPreference = 'Stop'
 
 $serviceName = 'CoCoVPN-service'
 $appName = 'CoCoVPN'
 $behind = '10.99.0.1'
 $ports = @{ AmneziaWG = 31893; WireGuard = 31894 }
+$appExe = Join-Path $InstallRoot 'CoCoVPN.exe'
+$settings = 'HKCU:\Software\CoCoVPN\CoCoVPN\Conf'
 
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
@@ -24,14 +27,25 @@ function Check([bool]$passed, [string]$what) { if ($passed) { Note "PASS $what" 
 
 function Invoke-Linux([string]$command) { & wsl.exe -d $guestName --exec sh -c $command }
 
+function Copy-ToGuest([string]$file, [string]$to) {
+    $path = (& wsl.exe -d $guestName --exec wslpath -a ($file -replace '\\', '/')).Trim()
+    Invoke-Linux "cp '$path' $to && chmod +x $to"
+    if ($LASTEXITCODE -ne 0) { throw "$to was not copied into the guest" }
+}
+
+# Builds one of the test's own programs for the guest.
+function Copy-ProgramToGuest([string]$name, [string]$to) {
+    $exe = Join-Path $env:TEMP "$name-linux"
+    $env:GOOS = 'linux'; $env:CGO_ENABLED = '0'
+    Push-Location (Join-Path $PSScriptRoot $name)
+    try { & go build -mod=readonly -o $exe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location; $env:GOOS = $env:CGO_ENABLED = '' }
+    Copy-ToGuest $exe $to
+}
+
 # Starts the servers in the guest and returns the client's side of the configuration of each.
 function Start-GuestPeers {
-    $exe = Join-Path $env:TEMP 'tunnel-peer-linux'
-    $env:GOOS = 'linux'; $env:CGO_ENABLED = '0'
-    Push-Location (Join-Path $PSScriptRoot 'tunnel-peer')
-    try { & go build -mod=readonly -o $exe . 2>&1 | ForEach-Object { Write-Host $_ } } finally { Pop-Location; $env:GOOS = $env:CGO_ENABLED = '' }
-    $path = (& wsl.exe -d $guestName --exec wslpath -a ($exe -replace '\\', '/')).Trim()
-    Invoke-Linux "cp '$path' /root/peer && chmod +x /root/peer && ip addr add $behind/32 dev lo"
+    Copy-ProgramToGuest 'tunnel-peer' '/root/peer'
+    Invoke-Linux "ip addr add $behind/32 dev lo"
     $configs = @{}
     foreach ($protocol in $ports.Keys) {
         $awg = if ($protocol -eq 'AmneziaWG') { '-awg' }
@@ -46,6 +60,32 @@ function Start-GuestPeers {
     return $configs
 }
 
+# Starts an XRay server in the guest, with a stand-in for the internet behind it, and returns what the app imports.
+function Start-GuestXray {
+    $id = [guid]::NewGuid().ToString()
+    $token = [guid]::NewGuid().ToString('n')
+    $directory = Join-Path $env:TEMP 'xray-linux'
+    $zip = "$directory.zip"
+    Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.3.27/Xray-linux-64.zip' -OutFile $zip -TimeoutSec 120 -MaximumRetryCount 3 -RetryIntervalSec 5
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '23cd9af937744d97776ee35ecad4972cf4b2109d1e0fe6be9930467608f7c8ae') { throw 'the XRay download has another hash' }
+    Expand-Archive $zip $directory -Force
+    @{ log       = @{ loglevel = 'none'; access = 'none'; error = 'none' }
+       inbounds  = @(@{ listen = '0.0.0.0'; port = 18443; protocol = 'vless'; settings = @{ clients = @(@{ id = $id }); decryption = 'none' } })
+       outbounds = @(@{ protocol = 'freedom'; settings = @{ redirect = '127.0.0.1:18080' } }) } | ConvertTo-Json -Depth 8 | Set-Content "$directory\server.json"
+    Copy-ToGuest "$directory\xray" '/root/xray'
+    Copy-ToGuest "$directory\server.json" '/root/xray.json'
+    Copy-ProgramToGuest 'xray-target' '/root/target'
+    foreach ($command in "/root/target -port 18080 -token $token", '/root/xray run -c /root/xray.json') {
+        $null = Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', $guestName, '--exec', 'sh', '-c', "`"$command > /dev/null 2>&1`""
+    }
+    $isReady = $false
+    for ($i = 0; $i -lt 20 -and -not $isReady; $i++) { Start-Sleep -Milliseconds 500; $isReady = "$(Invoke-Linux 'netstat -ltn | grep -cE ":(18080|18443) "')" -eq '2' }
+    if (-not $isReady) { throw 'the XRay server did not start' }
+    # A documentation address: only the test's server answers for it.
+    return [pscustomobject]@{ Import = "vless://$id@${behind}:18443?type=tcp&security=none&encryption=none#Test"; peerIp = '198.51.100.1'; token = $token }
+}
+
+# From the server that $config describes at the time
 function Test-Page { try { [string](Invoke-WebRequest "http://$($config.peerIp)/" -TimeoutSec 3 -NoProxy).Content -eq $config.token } catch { $false } }
 
 # The page has to come within $seconds, and then five times in a row.
@@ -163,20 +203,61 @@ function Test-Server([string]$name, [string]$server, [bool]$killSwitch, [string]
     Start-Sleep -Seconds 30   # GitHub hears from the machine again
 }
 
+# XRay sends by the adapter that has a gateway. As on an ordinary computer that is the only way to the server, so for this
+# case the guest takes the place of the gateway.
+function Test-XrayServer([bool]$killSwitch, [switch]$Import) {
+    $name = "XRay, behind the gateway, kill switch $(if ($killSwitch) { 'on' } else { 'off' })"
+    Note "Part: $name"
+    $app = $null
+    $old = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object InterfaceIndex, NextHop, RouteMetric)
+    Invoke-Linux "ip route replace $hostAddress/32 dev eth0 src $behind"
+    try {
+        Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -Confirm:$false
+        # Stored, as an ordinary computer's is: when the tunnel's driver is installed for the first time, Windows restarts the
+        # guest's adapter, and a route that is only in memory is gone after that.
+        $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -NextHop $guestAddress -RouteMetric 1
+        if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
+        New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value "$killSwitch".ToLowerInvariant() -Force | Out-Null
+        Start-Sleep -Seconds 2
+        Check (-not (Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)) "${name}: before, there is no route to the server's address"
+
+        $start = New-Object System.Diagnostics.ProcessStartInfo $appExe
+        $start.WorkingDirectory = $InstallRoot
+        $(if ($Import) { @('--import', $config.Import) }) + @('--connect', '0') | ForEach-Object { $start.ArgumentList.Add($_) }
+        $app = [System.Diagnostics.Process]::Start($start)
+        $isConnected = Wait-AppText $app 'Connected' 40
+        Check $isConnected "${name}: the app connects"
+        if (-not $isConnected) { throw 'the rest needs the connection' }
+        if ($Import) { Start-Sleep -Seconds 5 }   # the restart of the guest's adapter, see above
+        Check (Test-Pages 20) "${name}: pages come through the tunnel"
+        $toServer = @(Get-NetRoute -DestinationPrefix "$behind/32" -ErrorAction SilentlyContinue)
+        Note "  routes to exactly the server: $($toServer.Count), by the network adapter: $(@($toServer | Where-Object InterfaceIndex -eq $hostIndex).Count)"
+        Check (-not @($toServer | Where-Object InterfaceIndex -ne $hostIndex)) "${name}: no route leads to the server through the tunnel"
+        Remove-NetNeighbor -InterfaceIndex $hostIndex -AddressFamily IPv4 -Confirm:$false -ErrorAction SilentlyContinue
+        Check (Test-Pages 10) "${name}: pages also come after Windows has forgotten its neighbours"
+        Check (Invoke-AppButton $app 'Connected') "${name}: the button disconnects"
+        for ($i = 0; $i -lt 40 -and (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
+        Check (-not (Get-Process -Name 'tun2socks' -ErrorAction SilentlyContinue)) "${name}: disconnecting ends the tunnel"
+        Check (-not (Test-Page)) "${name}: then no page comes any more"
+    } catch {
+        Check $false "${name}: $($_.Exception.Message)"
+    } finally {
+        Remove-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $hostIndex -Confirm:$false -ErrorAction SilentlyContinue
+        foreach ($route in $old) { $null = New-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $route.InterfaceIndex -NextHop $route.NextHop -RouteMetric $route.RouteMetric -PolicyStore ActiveStore -ErrorAction SilentlyContinue }
+        if ($app -and -not $app.HasExited) { $app.Kill(); $app.WaitForExit(5000) | Out-Null }
+    }
+    $isOnline = $false
+    foreach ($i in 1..10) { if (Test-Internet) { $isOnline = $true; break }; Start-Sleep -Seconds 1 }
+    Check $isOnline "${name}: the internet works after it"
+    Start-Sleep -Seconds 30   # GitHub hears from the machine again
+}
+
 try {
-    New-Guest
     $configs = Start-GuestPeers
     $guestAddress = [regex]::Match("$(Invoke-Linux 'ip -4 -o addr show dev eth0')", 'inet ([\d.]+)').Groups[1].Value
     $found = Find-NetRoute -RemoteIPAddress $guestAddress
     $hostAddress, $hostIndex, $hostNetwork = $found[0].IPAddress, $found[0].InterfaceIndex, $found[1].DestinationPrefix
     Note "  the server is at $guestAddress, Windows beside it at $hostAddress in $hostNetwork"
-
-    $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
-        -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
-    Check ($install.WaitForExit(600000)) 'the app was installed'
-    if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
-    Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 3
 
     Test-Server 'same network' $guestAddress $true
     Test-Server 'same network' $guestAddress $false
@@ -191,6 +272,11 @@ try {
     Test-Server 'behind a gateway' $behind $false
     Test-Server 'behind a gateway' $behind $true 'WireGuard'
     Test-Server 'behind a gateway' $behind $false 'WireGuard'
+
+    Remove-NetRoute -DestinationPrefix '10.99.0.0/24' -InterfaceIndex $hostIndex -Confirm:$false
+    $config = Start-GuestXray
+    Test-XrayServer $true -Import
+    Test-XrayServer $false
 } catch {
     Check $false "stopped: $($_.Exception.Message)"
 } finally {

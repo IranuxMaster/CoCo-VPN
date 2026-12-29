@@ -1,10 +1,10 @@
 # Real data through OpenVPN: the installed app connects, with the kill switch on and all traffic in the tunnel, to a server
 # with a network stack of its own (openvpn-guest/), and a web page that exists only there is read and written to. A job of
-# its own runs it, because the machine is offline while the app is connected.
+# its own runs it, because the machine is offline while the app is connected. windows-guest-setup.ps1 comes before it.
 # curl.exe asks for the page and not the app, because the kill switch lets the app itself through.
 # -Without takes the page or the kill switch away, to see that the test notices: it then succeeds when the round fails there.
 # Not covered: a way over the real internet, the server's way on to the internet (TunnelTrafficTest), IPv6, Wi-Fi, sleep.
-param([Parameter(Mandatory)] [string]$InstallerPath, [Parameter(Mandatory)] [string]$OutputDirectory,
+param([Parameter(Mandatory)] [string]$OutputDirectory,
     [string]$InstallRoot = 'C:\CoCo VPN smoke',
     [ValidateSet('nothing', 'page', 'kill switch')] [string]$Without = 'nothing')
 $ErrorActionPreference = 'Stop'
@@ -233,11 +233,6 @@ try {
     if ($Without -eq 'page') { $null = Invoke-Guest 'without-page' }
     Note "  the server is at $($guest.Address), Windows beside it at $($guest.HostAddress)"
 
-    $install = Start-Process -FilePath $InstallerPath -PassThru -RedirectStandardOutput "$OutputDirectory\install.log" -RedirectStandardError "$OutputDirectory\install.err" `
-        -ArgumentList @('install', '--root', "`"$InstallRoot`"", '--accept-licenses', '--default-answer', '--confirm-command')
-    Check ($install.WaitForExit(600000)) 'the app was installed'
-    if ((Get-Service $serviceName).Status -ne 'Running') { Start-Service $serviceName }
-    Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
     if (-not (Test-Path -LiteralPath $settings)) { New-Item -Path $settings -Force | Out-Null }
     New-ItemProperty -LiteralPath $settings -Name 'killSwitchEnabled' -PropertyType String -Value "$($Without -ne 'kill switch')".ToLowerInvariant() -Force | Out-Null
     New-ItemProperty -LiteralPath $settings -Name 'saveLogs' -PropertyType String -Value 'true' -Force | Out-Null
