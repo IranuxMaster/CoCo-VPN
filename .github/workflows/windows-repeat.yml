@@ -21,7 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         away: [address, router]
-        without: ['none', '0003', '0002', '0002,0003']
+        without: ['none', '0003']
+        traffic: ['-AllTraffic', '-AllTraffic -OneGateway']
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
@@ -53,4 +54,4 @@ jobs:
         shell: pwsh
         env:
           AWAY: ${{ matrix.away }}
-        run: '& .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes" -Away $env:AWAY'
+        run: '& .\deploy\smoke\windows-routes.ps1 -OutputDirectory "$env:RUNNER_TEMP\routes" -Away $env:AWAY ${{ matrix.traffic }}'
