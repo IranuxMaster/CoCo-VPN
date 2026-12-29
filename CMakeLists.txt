@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(PROJECT AmneziaVPN)
 if(NOT AMNEZIAVPN_VERSION)
     # CoCo's own version, always four numbers (the last one counts betas); the release tag is v<version>
-    set(AMNEZIAVPN_VERSION 0.1.0.0 CACHE STRING "Client app version")
+    set(AMNEZIAVPN_VERSION 0.1.0.1 CACHE STRING "Client app version")
 endif()
 
 set(QT_CREATOR_SKIP_PACKAGE_MANAGER_SETUP ON CACHE BOOL "" FORCE)
@@ -35,7 +35,7 @@ set(RELEASE_DATE "${CURRENT_DATE}")
 set(APP_MAJOR_VERSION ${CMAKE_PROJECT_VERSION_MAJOR}.${CMAKE_PROJECT_VERSION_MINOR}.${CMAKE_PROJECT_VERSION_PATCH})
 
 # CoCo: +1 on every release. It continues Amnezia's count (2171), so it always rises although the version started again
-set(APP_ANDROID_VERSION_CODE 2172)
+set(APP_ANDROID_VERSION_CODE 2173)
 if(DEFINED APP_ANDROID_VERSION_CODE_OFFSET)
     math(EXPR APP_ANDROID_VERSION_CODE "${APP_ANDROID_VERSION_CODE} + ${APP_ANDROID_VERSION_CODE_OFFSET}")
 endif()
