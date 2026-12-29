@@ -63,7 +63,9 @@ WindowsRouteMonitor::WindowsRouteMonitor(quint64 luid, QObject* parent)
   MZ_COUNT_CTOR(WindowsRouteMonitor);
   logger.debug() << "WindowsRouteMonitor created.";
 
-  NotifyRouteChange2(AF_INET, routeChangeCallback, this, FALSE, &m_routeHandle);
+  // CoCo: IPv6 as well, not IPv4 alone. routeChanged() reads both.
+  NotifyRouteChange2(AF_UNSPEC, routeChangeCallback, this, FALSE,
+                     &m_routeHandle);
 }
 
 WindowsRouteMonitor::~WindowsRouteMonitor() {
