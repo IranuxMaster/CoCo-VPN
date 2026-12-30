@@ -7,7 +7,8 @@ release. Publishing is the owner's own step, by hand, on GitHub.
 ## Version
 
 - `AMNEZIAVPN_VERSION` in `CMakeLists.txt`: always four numbers, because the Windows version resources need them.
-  0.1 is `0.1.0.0`; the next beta of it is `0.1.0.1`. The tag is `v` and the version: `v0.1.0.0`.
+  The first published version is `0.1.0.1` (`0.1.0.0` was not published); the next beta is `0.1.0.2`. The tag is `v` and
+  the version: `v0.1.0.1`.
 - `APP_ANDROID_VERSION_CODE` in the same file: +1 on every release. It continues Amnezia's count (2171), so it always
   rises although the visible version started again.
 
@@ -20,19 +21,22 @@ the pull request: `gh workflow run release.yml --ref <branch>`.
 ## Making a draft
 
 1. In one pull request: the version, the version code, `docs/releases/v<version>.md` (Persian and English,
-   without its `<!-- unfinished -->` line), the version in a `CHANGELOG.md` heading, and the ports table in `docs/UPSTREAM.md`.
+   without its `<!-- unfinished -->` line; the file name and the source tag in it name the new version) and the version in a `CHANGELOG.md` heading.
 2. While that commit is the head of `main`, start `from-source.yml` and `android-emulator.yml` there by hand. Both must pass
-   on exactly that commit; runs of a pull request do not count.
+   on exactly that commit; runs of a pull request do not count. Start `windows-build.yml` by hand too: a push that touches
+   only the version and documents skips its jobs with a Linux guest.
 3. Only when both are green, tag that commit, then rehearse and start:
 
    ```bash
-   gh workflow run release.yml --ref v0.1.0.0                      # rehearsal: everything, but no release
-   gh workflow run release.yml --ref v0.1.0.0 -f dry_run=false     # creates the draft
+   gh workflow run release.yml --ref v0.1.0.2                      # rehearsal: everything, but no release
+   gh workflow run release.yml --ref v0.1.0.2 -f dry_run=false     # creates the draft
    ```
 
    `-f platforms=windows` leaves Android out, and the notes then say so.
 4. Someone who did not write the changes installs the files of the draft and walks through them as a user would.
 5. The owner publishes the draft.
+6. Right after that, one documents pull request: the ports table in `docs/UPSTREAM.md`, and the rows of
+   `docs/ai/KNOWN_ISSUES.md` that end with this release.
 
 If a run fails after it created a draft, delete that draft by hand and start again.
 
